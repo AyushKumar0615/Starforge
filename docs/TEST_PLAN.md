@@ -198,3 +198,12 @@
   - Partial repairs pushed zones into the main corridor.
   - Swap candidates grew with the square of the zone count (about 35,000 per round), so the 200-zone run hit the clock.
   - Some explanation wording was misleading.
+
+## Review fixes after M4 (2026-11-19)
+
+- 133 tests pass (128 + 5 regression tests).
+- **Preset:** the efficiency reason follows `result.preset`. With synthetic gains of evacuation −10 % and walking −5 %, the "circulation" preset says "Shortens daily walking" and "safety" says "Shortens evacuation walking".
+- **Make-room text:** states the gate guarantee (no new or larger error, no route worse, longest walk not longer), lists every trade-off, and the guarantee is verified on the step itself.
+- **Repair order:** no partial repair in the demo unless it is a make-room step, and all repairs come before improvements. Mutation check: putting back the old order makes this test fail.
+- **No reintroduced errors:** no step adds a new error id, and the error count never rises.
+- **Partial-repair fallback:** a case where the overlap can only shrink (5 × 3 m habitat) uses partial repairs, each shrinking the error.

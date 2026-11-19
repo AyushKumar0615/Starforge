@@ -159,6 +159,6 @@ src/components/  React UI (canvas, panels, route analysis, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 128 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 133 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

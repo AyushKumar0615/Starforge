@@ -22,7 +22,8 @@ export type Phase = "repair" | "door" | "improve";
 // `makesRoomFor`: this step only clears space so the next step can repair an error (2-step repair).
 export type Step = { phase: Phase; move: Move; before: Evaluation; after: Evaluation; makesRoomFor?: string[] };
 export type SearchStatus = "complete" | "partial-budget" | "partial-time" | "cancelled";
-export type SearchResult = { baseline: Evaluation; steps: Step[]; final: Evaluation; status: SearchStatus; evaluations: number; workUsed: number; notes: string[] };
+// `preset` records the goal the search optimized for, so explanations always use the same weights.
+export type SearchResult = { preset: PresetId; baseline: Evaluation; steps: Step[]; final: Evaluation; status: SearchStatus; evaluations: number; workUsed: number; notes: string[] };
 
 export const DEFAULT_WORK_BUDGET = 3_000_000; // ≈ 208 full evaluations at 60 m (14 400 cells) ≈ 4 s here; ≈ 7 800 on the demo
 const EPS = 0.005;
@@ -184,7 +185,7 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
   }
   if (steps.length >= maxSteps && status === "complete") { status = "partial-budget"; notes.push(`Stopped after ${maxSteps} suggestions.`); }
 
-  return { baseline, steps, final: cur, status, evaluations, workUsed, notes };
+  return { preset: opts.preset, baseline, steps, final: cur, status, evaluations, workUsed, notes };
 }
 
 // Zones that get candidate moves this round: all unlocked zones for small layouts (≤ FOCUS_MAX); for

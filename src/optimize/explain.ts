@@ -1,7 +1,7 @@
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import type { HabitatScenario, HabitatZone } from "../domain/types";
 import type { Evaluation } from "./constraints";
-import type { Metrics } from "./metrics";
+import { PRESETS, type Metrics, type Weights } from "./metrics";
 import type { Move } from "./moves";
 import type { Phase, SearchResult, Step } from "./search";
 
@@ -94,7 +94,7 @@ function describe(move: Move, before: HabitatScenario): string {
   return `${z.name}: door ${z.door ? z.door.side : "not set (any side)"} → ${move.door.side}, centred ${fmt(move.door.offset)} m ${along}`;
 }
 
-function why(step: Step, improves: Delta[], a: Assumptions, weights?: { e: number; c: number; s: number; m: number }): { text: string; assumptions: string[] } {
+function why(step: Step, improves: Delta[], worsens: Delta[], a: Assumptions, w: Weights): { text: string; assumptions: string[] } {
   const b = step.before, x = step.after;
   const ids = (e: Evaluation, sev: string) => new Map(e.audit.findings.filter((f) => f.severity === sev).map((f) => [f.id, f]));
   const fixed = (sev: string) => { const after = ids(x, sev); return [...ids(b, sev).values()].filter((f) => !after.has(f.id)); };
@@ -107,7 +107,8 @@ function why(step: Step, improves: Delta[], a: Assumptions, weights?: { e: numbe
 
   if (step.makesRoomFor) {
     const names = step.makesRoomFor.map((id) => zoneOf(b.scenario, id).name).join(", ");
-    return { text: `Makes room so the next suggestion can fix an error involving ${names}. On its own it changes nothing for the worse under the safety rules.`, assumptions: [] };
+    const costs = worsens.length ? `Trade-offs: ${worsens.map((d) => `${d.label} ${d.before ?? "none"} → ${d.after ?? "none"}${d.unit && d.before !== null && d.after !== null ? " " + d.unit : ""}`).join("; ")}.` : "No measured trade-offs.";
+    return { text: `Makes room so the next suggestion can fix an error involving ${names}. It passes every safety rule: no new or larger error, no evacuation route gets worse, and the longest evacuation walk does not get longer. ${costs}`, assumptions: [] };
   }
   if (step.phase === "door") {
     const z = zoneOf(b.scenario, (step.move as { zoneId: string }).zoneId);
@@ -122,8 +123,7 @@ function why(step: Step, improves: Delta[], a: Assumptions, weights?: { e: numbe
     const sizes = shrunk.map((d) => `${d.label} ${fmt(d.before!)} → ${fmt(d.after!)}${d.unit ? " " + d.unit : ""}`);
     return { text: `Reduces an existing ${step.phase === "repair" ? "error" : "warning"} (${sizes.join("; ")}) without creating a new one.`, assumptions: cite(shrunk.map((d) => d.key.slice(5))) };
   }
-  // Efficiency: name the term with the largest weighted relative gain.
-  const w = weights ?? { e: 0.25, c: 0.25, s: 0.25, m: 0.25 };
+  // Efficiency: name the term with the largest gain, weighted by the preset the search used.
   const mb = b.metrics, ma = x.metrics;
   const E = (m: Metrics) => 0.5 * m.evacuation.longestM + 0.5 * m.evacuation.meanM;
   const rel = (p: number, q: number) => (p > 0 ? (p - q) / p : 0);
@@ -137,10 +137,11 @@ function why(step: Step, improves: Delta[], a: Assumptions, weights?: { e: numbe
   return { text: `${best.text} The safety rules are unchanged, and the longest evacuation walk did not get longer.`, assumptions: best.as };
 }
 
-export function explain(result: SearchResult, weights?: { e: number; c: number; s: number; m: number }, a: Assumptions = ASSUMPTIONS): Recommendation[] {
+export function explain(result: SearchResult, a: Assumptions = ASSUMPTIONS): Recommendation[] {
+  const weights = PRESETS[result.preset].weights;
   return result.steps.map((step, index) => {
     const { improves, worsens } = compare(step.before, step.after);
-    const w = why(step, improves, a, weights);
+    const w = why(step, improves, worsens, a, weights);
     const zoneIds = step.move.kind === "swap" ? [...step.move.zoneIds] : [step.move.zoneId];
     return {
       id: `${index}:${step.move.kind}:${zoneIds.join("+")}`, index, phase: step.phase, kind: step.move.kind, zoneIds,

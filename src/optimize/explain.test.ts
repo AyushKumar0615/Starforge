@@ -2,13 +2,12 @@ import { describe, expect, it } from "vitest";
 import { demoScenario } from "../domain/sample";
 import { evaluateFull } from "./constraints";
 import { compare, explain, measurements, SUGGESTION_DISCLAIMER } from "./explain";
-import { PRESETS } from "./metrics";
 import { ALL_MOVES } from "./moves";
 import { optimize } from "./search";
 
 const T = "2026-01-01T00:00:00.000Z";
 const result = optimize(demoScenario(T), { ...ALL_MOVES, preset: "balanced" });
-const recs = explain(result, PRESETS.balanced.weights);
+const recs = explain(result);
 
 describe("recommendation records", () => {
   it("one per step, in order, with what / why filled in", () => {
@@ -88,6 +87,33 @@ describe("recommendation records", () => {
     const c = compare(evaluateFull(s), evaluateFull(blocked));
     expect(c.worsens.map((d) => d.key)).toContain("route:z-food");
     expect(compare(evaluateFull(blocked), evaluateFull(s)).improves.map((d) => d.key)).toContain("route:z-food");
+  });
+
+  it("REGRESSION: the efficiency reason follows the preset stored in the result", () => {
+    // Take a real efficiency step and set its gains: evacuation −10 %, daily walking −5 %.
+    const step = result.steps.find((x) => x.phase === "improve" && x.after.metrics.warnings === x.before.metrics.warnings)!;
+    const b = structuredClone(step.before.metrics), a = structuredClone(step.after.metrics);
+    b.evacuation.longestM = b.evacuation.meanM = 10; a.evacuation.longestM = a.evacuation.meanM = 9;
+    b.circulation.perCrewMPerDay = 100; a.circulation.perCrewMPerDay = 95;
+    b.space.wastedM2 = a.space.wastedM2 = 0; b.marginShortfallM = a.marginShortfallM = 0;
+    const one = (preset: "circulation" | "safety") => explain({ ...result, preset, steps: [{ ...step, before: { ...step.before, metrics: b }, after: { ...step.after, metrics: a } }] })[0].why;
+    expect(one("circulation")).toMatch(/^Shortens daily walking/); // 0.6 × 5 % > 0.2 × 10 %
+    expect(one("safety")).toMatch(/^Shortens evacuation walking/); // 0.6 × 10 % > 0.1 × 5 %
+    expect(optimize(demoScenario(T), { ...ALL_MOVES, preset: "compact" }).preset).toBe("compact");
+  });
+
+  it("REGRESSION: make-room text states the safety guarantee and lists every trade-off", () => {
+    const room = recs.find((r) => r.makesRoomFor)!;
+    expect(room.why).toMatch(/passes every safety rule: no new or larger error, no evacuation route gets worse, and the longest evacuation walk does not get longer/);
+    expect(room.why).not.toMatch(/changes nothing for the worse/);
+    if (room.worsens.length) {
+      expect(room.why).toMatch(/Trade-offs: /);
+      for (const d of room.worsens) expect(room.why).toContain(d.label);
+    } else expect(room.why).toMatch(/No measured trade-offs\./);
+    // The guarantee in the text must actually hold for this step.
+    expect(room.after.metrics.errors).toBeLessThanOrEqual(room.before.metrics.errors);
+    expect(room.after.metrics.evacuation.longestM).toBeLessThanOrEqual(room.before.metrics.evacuation.longestM + 0.005);
+    expect(room.worsens.map((d) => d.key).filter((k) => k.startsWith("evac:clear") || k === "evac:longest")).toEqual([]);
   });
 
   it("ships a disclaimer that never claims optimality", () => {

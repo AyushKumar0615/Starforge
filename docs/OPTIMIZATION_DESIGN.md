@@ -312,4 +312,8 @@ Also: safety constraints are hard gates, never weights. Evacuation is never trad
 - **Large layouts:** focus capped at 40 zones; swap partners limited to the 8 nearest similar-size zones.
 - **Tests:** 14 search tests, including invariants on 12 random layouts. |
 | M4 Explanations | **done**. `explain.ts`: one record per step with what / why / improves / could get worse / assumptions. Every value is measured from full evaluations. `SUGGESTION_DISCLAIMER`. 9 tests. Repair preference refined: remove an error, then make room, then shrink. |
-| M5 Worker + performance | not started (next: first architectural change, worker + caching) |
+| Review fixes (after M4) | **done**:
+- `SearchResult.preset` is stored, and `explain()` reads its weights, so the reason always matches the goal searched for.
+- Make-room text states the exact safety guarantee and lists every trade-off.
+- Regression tests cover repair order and that no step reintroduces an error. The repair-order test was checked to fail against the old order. |
+| M5 Worker + performance | in progress |

@@ -43,6 +43,34 @@ describe("search on the demo layout", () => {
     expect(r.steps.findIndex((s) => s.phase === "improve")).toBeGreaterThan(lastRepair);
     expect(r.status).toBe("complete");
   });
+  it("REGRESSION: repair order — full repairs and make-room pairs before any partial repair or improvement", () => {
+    const repairs = r.steps.filter((s) => s.phase === "repair");
+    // No partial repair (same error count) unless it is a make-room step: the corridor detour must not come back.
+    expect(repairs.filter((s) => !s.makesRoomFor && s.after.metrics.errors === s.before.metrics.errors)).toEqual([]);
+    // Every repair step happens before every improvement step.
+    const firstImprove = r.steps.findIndex((s) => s.phase === "improve");
+    const lastRepair = r.steps.map((s) => s.phase).lastIndexOf("repair");
+    expect(firstImprove === -1 || firstImprove > lastRepair).toBe(true);
+  });
+
+  it("REGRESSION: no step ever reintroduces an error (no new error id, count never rises)", () => {
+    for (const s of r.steps) {
+      const before = new Set(s.before.audit.findings.filter((f) => f.severity === "error").map((f) => f.id));
+      for (const f of s.after.audit.findings.filter((x) => x.severity === "error")) expect(before.has(f.id)).toBe(true);
+      expect(s.after.metrics.errors).toBeLessThanOrEqual(s.before.metrics.errors);
+    }
+  });
+
+  it("REGRESSION: partial repair is used only when nothing better exists, and it shrinks the error every time", () => {
+    // 5 × 3 habitat, two 3 × 3 zones overlapping by 2 m: the overlap can only shrink to 1 m, never vanish.
+    const s: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 5, length: 3, clearHeight: 2.5 }, exits: [{ id: "e", position: { x: 2.5, y: 0 }, width: 1 }],
+      zones: [{ id: "a", type: "storage", name: "A", rect: { x: 0, y: 0, width: 3, length: 3 }, door: { side: "north", offset: 1 } }, { id: "b", type: "work", name: "B", rect: { x: 1, y: 0, width: 3, length: 3 }, door: { side: "north", offset: 2 } }] };
+    const p = optimize(s, opts);
+    const partial = p.steps.filter((x) => x.phase === "repair" && x.after.metrics.errors === x.before.metrics.errors);
+    expect(partial.length).toBeGreaterThan(0);
+    for (const x of partial) expect(x.after.metrics.errorSize).toBeLessThan(x.before.metrics.errorSize);
+  });
+
   it("efficiency steps never lengthen the longest evacuation route", () => {
     for (const s of r.steps.filter((x) => x.phase === "improve" && x.after.metrics.warnings === x.before.metrics.warnings))
       expect(s.after.metrics.evacuation.longestM).toBeLessThanOrEqual(s.before.metrics.evacuation.longestM + 0.005);
