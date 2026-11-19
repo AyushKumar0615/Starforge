@@ -79,7 +79,8 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
   const stopped = () => status !== "complete";
 
   // ---- one round: best acceptable single move from `cur` ----
-  const round = (allow: Verdict[]): { e: Evaluation; move: Move; verdict: Verdict } | null => {
+  // `fullRepairOnly`: accept repairs only if they remove an error (not just shrink one).
+  const round = (allow: Verdict[], fullRepairOnly = false): { e: Evaluation; move: Move; verdict: Verdict } | null => {
     const moves = generateMoves(cur.scenario, opts, focusZones(cur), a);
     const all = moves.length * cellsPerEval <= budget / 20;
     const ranked = all ? moves : rankBySurrogate(cur, moves, a).slice(0, topK);
@@ -95,7 +96,7 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
       if (!verdict || !allow.includes(verdict)) continue;
       // A partial repair (same error count, smaller size) may not add warnings or lengthen evacuation.
       const partial = verdict === "repair" && e.metrics.errors === cur.metrics.errors;
-      if (partial && e.metrics.warnings > cur.metrics.warnings) continue;
+      if (partial && (fullRepairOnly || e.metrics.warnings > cur.metrics.warnings)) continue;
       if (!gate(cur, e, verdict === "efficiency" || partial).ok) continue;
       const k = key(e.metrics, jc);
       if (!best || lexLess(k, best.k)) best = { e, move, verdict, k };
@@ -139,15 +140,21 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     cur = e;
   };
 
-  // 1. Repair: only moves that remove or shrink an error; if none exists, try "make room, then repair".
+  // 1. Repair, in order of preference: a move that removes an error; "make room, then remove an error";
+  //    a move that only shrinks an error.
   while (steps.length < maxSteps && cur.metrics.errors > 0 && !stopped()) {
-    const best = round(["repair"]);
-    if (best) { accept("repair", best.move, best.e); continue; }
+    const full = round(["repair"], true);
+    if (full) { accept("repair", full.move, full.e); continue; }
     const pair = !stopped() && makeRoom();
-    if (!pair) break;
-    accept("repair", pair.m1, pair.e1);
-    steps[steps.length - 1].makesRoomFor = pair.forZones;
-    accept("repair", pair.m2, pair.e2);
+    if (pair) {
+      accept("repair", pair.m1, pair.e1);
+      steps[steps.length - 1].makesRoomFor = pair.forZones;
+      accept("repair", pair.m2, pair.e2);
+      continue;
+    }
+    const partial = !stopped() && round(["repair"]);
+    if (!partial) break;
+    accept("repair", partial.move, partial.e);
   }
   if (!stopped() && cur.metrics.errors > 0)
     notes.push(`${cur.metrics.errors} error(s) could not be fixed by single moves within the safety constraints. They need a manual change (for example resizing or removing a zone).`);

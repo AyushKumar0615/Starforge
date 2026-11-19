@@ -151,13 +151,14 @@ src/domain/      pure, unit-tested logic (no React)
   sample.ts        demo scenario (3 intentional issues)
 src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
-src/optimize/     ORBITAL 2.1 optimizer (in progress): metrics.ts = evaluate() + efficiency cost
+src/optimize/     ORBITAL 2.1 optimizer (no UI yet): metrics (evaluate, cost), moves (move/door/rotate/swap),
+                 constraints (hard safety gate), search (deterministic, budgeted), explain (recommendations)
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
 src/components/  React UI (canvas, panels, route analysis, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 80 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 128 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

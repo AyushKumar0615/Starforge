@@ -81,3 +81,14 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - The daily-trip table lives in `assumptions.ts`, with an optional per-layout copy so saved and exported layouts reproduce their results.
 
 **Reason:** one source of truth for rules and walking geometry. The metrics cannot drift from what the audit and route panel show.
+
+## D-017 — Search design details (2.1 M2–M4)
+**Decisions:**
+- **Repair order:** prefer a move that removes an error, then a two-step "make room, then repair", and only then a move that merely shrinks an error. A partial repair may not add warnings or lengthen evacuation.
+- **Pure efficiency moves** must pass the strict evacuation gate: the longest route and the group estimate may not get longer.
+- **Rotation** turns about the centre (snapped to 0.5 m), and the door turns with the zone.
+- **Swaps:** limited to the 8 nearest zones with a similar footprint (±25 %).
+- **Large layouts:** focus capped at 40 zones (errors first, then warnings, then the longest routes).
+- **Budget:** default work budget 3 M grid cell-evaluations.
+
+**Reason:** the earlier simpler versions produced confusing detours (zones pushed into the corridor), could not fix the demo overlap, or ran out of time at 200 zones. That made results machine-dependent.

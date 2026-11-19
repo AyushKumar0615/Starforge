@@ -164,3 +164,37 @@
 - Determinism (identical metrics for identical input) and data model (`locked` and `dailyTrips` validate and survive export/import; bad values are rejected).
 - Performance: `evaluate()` 0.3 ms on the demo, 18.5 ms at 60 m with 200 zones (Node 22, Apple silicon).
 - Found and fixed while testing: the per-crew daily distance was computed from an already-rounded mean (18.63 instead of 18.62).
+
+## ORBITAL 2.1 M2–M4: moves, safety gate, search, explanations (2026-11-19)
+
+- Unit tests: 128 pass (80 before + 13 moves + 12 gate + 14 search + 9 explanations).
+- **Moves:**
+  - The input is never mutated.
+  - Move and door change exactly one thing.
+  - Rotation swaps width and length about the centre, stays on the grid, and turns the door with the zone (checked geometrically for all 4 sides × 3 offsets). Four rotations restore the original.
+  - Swap exchanges centres and keeps sizes, doors and list order; swapping twice restores the original.
+  - Generation is deterministic, never touches locked zones (not even as a swap partner), respects the allowed-move switches, keeps every zone inside the habitat and on the grid, and lists each swap once.
+- **Gate:**
+  - Rejects: a new overlap, leaving the habitat, entering the exit keep-clear area, blocking a door, turning a route narrow, touching a locked zone, resizing, changing a zone's type, removing a zone, changing crew or the trip table, and (strict mode only) a longer longest evacuation route.
+  - Accepts: harmless door changes, rotations, and partial repair of an existing error.
+- **Search:**
+  - Demo: both errors fixed (one through a make-room step), the noise warning fixed, efficiency steps never lengthen the longest evacuation walk.
+  - Deterministic; optimizing its own result suggests nothing (no churn); all four presets satisfy the invariants.
+  - Locked zones are never moved; door suggestions appear for doorless zones only (never locked ones); move-kind switches are respected.
+  - An unfixable error is reported in the notes.
+  - Work budget gives a partial-budget result; a fake clock gives partial-time; cancel works.
+  - Invariants hold on 12 random layouts.
+- **Explanations:**
+  - Every record has what and why; every non-door step improves something.
+  - Before/after values equal a fresh evaluation.
+  - "Could get worse" lists every measured quantity that got worse (recomputed independently).
+  - Efficiency steps cite their assumption and never lengthen the longest walk; a lost route counts as worse.
+- **Demo result (balanced):** 7 recommendations, ending with 0 errors, 0 warnings and score 100. Longest evacuation walk 10.31 → 9.02 m; daily walking about 56 → 40.6 m per crew member.
+- **Performance:**
+  - Demo: about 1,330 evaluations in about 0.25 s.
+  - 60 m / 200 zones: the default work budget (3 M cell-evaluations ≈ 208 evaluations) ends the run in about 4.2 s, before the 5 s cutoff, so the result is deterministic on this machine. Status "partial-budget", 9 suggestions.
+- **Found and fixed while building:**
+  - Single-step search could not fix the demo overlap (needs two moves).
+  - Partial repairs pushed zones into the main corridor.
+  - Swap candidates grew with the square of the zone count (about 35,000 per round), so the 200-zone run hit the clock.
+  - Some explanation wording was misleading.
