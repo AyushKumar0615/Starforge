@@ -1,0 +1,84 @@
+# Architecture
+
+## 1. Recommended architecture
+
+A local-first single-page application:
+
+`React UI → Application state → Domain services → Rule engine`
+
+Persistence is handled by a small repository adapter over browser localStorage.
+
+## 2. Suggested structure
+
+```text
+src/
+  app/
+    App.tsx
+    routes.tsx                 # optional; avoid routing if one page is enough
+  components/
+    layout/
+    editor/
+    zones/
+    results/
+    comparison/
+    common/
+  features/
+    scenario/
+    habitat-editor/
+    audit/
+    saved-layouts/
+  domain/
+    types.ts
+    geometry.ts
+    rules/
+      bounds.ts
+      overlap.ts
+      area.ts
+      adjacency.ts
+      noise.ts
+      egress.ts
+      index.ts
+    scoring.ts
+    recommendations.ts
+  services/
+    layoutRepository.ts
+  data/
+    defaults.ts
+  test/
+```
+
+Adjust structure to repository size; do not create empty abstractions.
+
+## 3. Domain separation
+
+- UI components render state and collect user actions.
+- Editor operations update scenario/layout state.
+- Pure domain functions calculate geometry, checks, score, and recommendations.
+- Persistence adapter serializes and validates saved scenarios.
+- No network/backend required for MVP.
+
+## 4. Coordinate model
+
+Use logical habitat units (for example metres) for all domain geometry. SVG viewBox or a single transform maps logical units to screen coordinates. Never mix CSS pixels with domain dimensions inside rule-engine functions.
+
+Represent each rectangular zone as `{ x, y, width, length }`. Define whether x/y indicate the top-left corner and document the convention.
+
+## 5. Rule-engine interface
+
+Input: validated `HabitatScenario` and `HabitatLayout`.
+
+Output:
+- `findings[]`: rule ID, severity, title, explanation, affected zone IDs, evidence, recommendation.
+- `metrics`: usable area, occupied area, area per crew member, egress reachability.
+- `score`: numeric score plus category breakdown.
+- `overallStatus`: safe / caution / unsafe (heuristic, not certification).
+
+Rule engine must be deterministic and independently unit-tested.
+
+## 6. Persistence
+
+Use versioned records, e.g. `{ schemaVersion: 1, savedAt, scenarios: [...] }`. Validate on read; if invalid, show a recoverable message rather than crashing. Do not store secrets.
+
+## 7. Suggested implementation dependencies
+
+Keep dependencies minimal. React, TypeScript, Vite, Tailwind, and Vitest are sufficient for the core. Add a drag/resize library only if native pointer handling becomes a bottleneck. Avoid a backend until a real requirement exists.

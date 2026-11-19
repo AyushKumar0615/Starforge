@@ -1,0 +1,90 @@
+# Data Model
+
+Use TypeScript types; adapt names as implementation evolves.
+
+```ts
+type ZoneType =
+  | "sleep"
+  | "exercise"
+  | "hygiene"
+  | "food"
+  | "work"
+  | "medical"
+  | "storage";
+
+type Point = { x: number; y: number };
+
+type Rect = {
+  x: number;       // top-left x in logical habitat units
+  y: number;       // top-left y in logical habitat units
+  width: number;
+  length: number;  // vertical dimension; use consistently
+};
+
+type HabitatZone = {
+  id: string;
+  type: ZoneType;
+  name: string;
+  rect: Rect;
+  notes?: string;
+};
+
+type HabitatScenario = {
+  id: string;
+  name: string;
+  crewSize: number;
+  missionDurationDays: number;
+  habitat: {
+    shape: "rectangle";
+    width: number;
+    length: number;
+    clearHeight: number;
+  };
+  exits: Array<{ id: string; position: Point; width: number }>;
+  zones: HabitatZone[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+type Finding = {
+  id: string;
+  ruleId: string;
+  severity: "error" | "warning" | "info";
+  category: string;
+  title: string;
+  message: string;
+  affectedZoneIds: string[];
+  evidence?: Record<string, string | number | boolean>;
+  recommendation: string;
+};
+
+type AuditResult = {
+  overallStatus: "safe" | "caution" | "unsafe";
+  score: number;
+  scoreBreakdown: Array<{
+    category: string;
+    score: number;
+    maxScore: number;
+    explanation: string;
+  }>;
+  findings: Finding[];
+  metrics: {
+    totalFloorArea: number;
+    occupiedArea: number;
+    areaPerCrewMember: number;
+    reachableZoneCount: number;
+    totalZoneCount: number;
+  };
+  auditedAt: string;
+};
+```
+
+## Validation
+
+- IDs must be unique.
+- Crew size and mission duration must be positive.
+- Habitat dimensions must be positive.
+- Zone width and length must be positive.
+- Coordinates and dimensions must be finite numbers.
+- Exit must be inside or on the habitat boundary according to the documented convention.
+- Persisted records must be schema-versioned and validated when loaded.

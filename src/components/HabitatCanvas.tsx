@@ -1,0 +1,125 @@
+import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { ASSUMPTIONS } from "../domain/assumptions";
+import { exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
+import { round } from "../domain/geometry";
+import type { HabitatScenario, Point, Rect } from "../domain/types";
+import { ZONE_META } from "../zoneMeta";
+
+type Props = {
+  scenario: HabitatScenario;
+  selectedId: string | null;
+  highlightIds: string[];
+  flaggedIds: Set<string>;
+  egress: EgressAnalysis;
+  showRoutes: boolean;
+  snap: boolean;
+  onSelect: (id: string | null) => void;
+  onRectChange: (id: string, rect: Rect) => void;
+  onDelete: (id: string) => void;
+};
+
+const M = 1.2; // margin around the habitat, metres
+const STEP = ASSUMPTIONS.gridStep;
+
+export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onDelete }: Props) {
+  const { width: W, length: L } = scenario.habitat;
+  const svg = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
+
+  // The one place screen pixels become habitat metres.
+  const toMetres = (e: { clientX: number; clientY: number }): Point => {
+    const m = svg.current!.getScreenCTM()!.inverse();
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
+    return { x: p.x, y: p.y };
+  };
+  const q = (v: number) => (snap ? Math.round(v / STEP) * STEP : round(v, 2));
+  const clampMove = (r: Rect): Rect => ({ ...r, x: Math.min(Math.max(q(r.x), 0), Math.max(0, W - r.width)), y: Math.min(Math.max(q(r.y), 0), Math.max(0, L - r.length)) });
+  const clampSize = (r: Rect): Rect => ({ ...r, width: Math.min(Math.max(q(r.width), STEP), W - r.x), length: Math.min(Math.max(q(r.length), STEP), L - r.y) });
+
+  const startDrag = (e: PointerEvent, id: string, mode: "move" | "resize", rect: Rect) => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    drag.current = { id, mode, start: toMetres(e), rect };
+    onSelect(id);
+  };
+  const onMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const p = toMetres(e);
+    const dx = p.x - d.start.x, dy = p.y - d.start.y;
+    onRectChange(d.id, d.mode === "move" ? clampMove({ ...d.rect, x: d.rect.x + dx, y: d.rect.y + dy }) : clampSize({ ...d.rect, width: d.rect.width + dx, length: d.rect.length + dy }));
+  };
+  const onKey = (e: KeyboardEvent, id: string, r: Rect) => {
+    const dir: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onDelete(id); return; }
+    if (e.key === "Escape") { onSelect(null); return; }
+    const v = dir[e.key];
+    if (!v) return;
+    e.preventDefault();
+    const [dx, dy] = v.map((n) => n * STEP);
+    onRectChange(id, e.shiftKey ? clampSize({ ...r, width: r.width + dx, length: r.length + dy }) : clampMove({ ...r, x: r.x + dx, y: r.y + dy }));
+  };
+
+  const grid = [];
+  for (let x = 0; x <= W + 1e-9; x += STEP) grid.push(<line key={"x" + x} x1={x} y1={0} x2={x} y2={L} className={Math.abs(x % 1) < 1e-9 ? "grid major" : "grid"} />);
+  for (let y = 0; y <= L + 1e-9; y += STEP) grid.push(<line key={"y" + y} x1={0} y1={y} x2={W} y2={y} className={Math.abs(y % 1) < 1e-9 ? "grid major" : "grid"} />);
+  const ticks = [];
+  for (let x = 0; x <= W; x += 1) ticks.push(<text key={"tx" + x} x={x} y={-0.35} className="tick" textAnchor="middle">{x}</text>);
+  for (let y = 0; y <= L; y += 1) ticks.push(<text key={"ty" + y} x={-0.3} y={y + 0.12} className="tick" textAnchor="end">{y}</text>);
+  const label = 0.32;
+
+  return (
+    <svg ref={svg} className="canvas" viewBox={`${-M} ${-M} ${W + 2 * M} ${L + 2 * M}`} preserveAspectRatio="xMidYMid meet"
+      role="application" aria-label={`Habitat floor plan, ${W} by ${L} metres. Select a zone, then use arrow keys to move it, Shift+arrows to resize, Delete to remove.`}
+      onPointerMove={onMove} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)} onPointerDown={() => onSelect(null)}>
+      <defs>
+        <pattern id="hatch" width="0.25" height="0.25" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="0.25" className="hatch" />
+        </pattern>
+      </defs>
+      <rect x={0} y={0} width={W} height={L} className="floor" />
+      {grid}
+      {ticks}
+      <text x={W + 0.15} y={-0.35} className="tick">m</text>
+      <rect x={0} y={0} width={W} height={L} className="boundary" />
+
+      {scenario.exits.map((e) => {
+        const c = exitClearance(e, W, L);
+        const vertical = ["west", "east"].includes(exitWall(e, W, L));
+        const h = e.width / 2;
+        return (
+          <g key={e.id}>
+            <rect x={c.x} y={c.y} width={c.width} height={c.length} fill="url(#hatch)" className="clearance" />
+            <line className="exit" x1={vertical ? e.position.x : e.position.x - h} y1={vertical ? e.position.y - h : e.position.y} x2={vertical ? e.position.x : e.position.x + h} y2={vertical ? e.position.y + h : e.position.y} />
+            <text className="exit-label" x={e.position.x + (e.position.x === 0 ? -0.15 : e.position.x === W ? 0.15 : 0)} y={e.position.y + (e.position.y === 0 ? -0.15 : e.position.y === L ? 0.5 : 0.12)} textAnchor={e.position.x === 0 ? "end" : e.position.x === W ? "start" : "middle"}>EXIT</text>
+          </g>
+        );
+      })}
+
+      {scenario.zones.map((z) => {
+        const r = z.rect;
+        const meta = ZONE_META[z.type];
+        const sel = z.id === selectedId;
+        const hl = highlightIds.includes(z.id);
+        const small = r.width < 1.6 || r.length < 1.2;
+        return (
+          <g key={z.id} className={`zone${sel ? " selected" : ""}${hl ? " highlight" : ""}${flaggedIds.has(z.id) ? " flagged" : ""}`}
+            tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${flaggedIds.has(z.id) ? ", has issues" : ""}`}
+            onPointerDown={(e) => startDrag(e, z.id, "move", r)} onKeyDown={(e) => onKey(e, z.id, r)} onFocus={() => onSelect(z.id)}>
+            <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-rect" style={{ fill: meta.color }} />
+            <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-outline" style={{ stroke: meta.color }} />
+            <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}</text>
+            {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
+            {!small && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
+            {!egress.reachable.has(z.id) && scenario.exits.length > 0 && <text x={r.x + r.width - 0.15} y={r.y + 0.42} className="no-route" textAnchor="end">NO ROUTE</text>}
+            {sel && <rect x={r.x + r.width - 0.3} y={r.y + r.length - 0.3} width={0.45} height={0.45} className="handle" onPointerDown={(e) => startDrag(e, z.id, "resize", r)} aria-hidden />}
+          </g>
+        );
+      })}
+
+      {showRoutes && egress.routes.map((rt) => (
+        <polyline key={rt.zoneId} points={rt.points.map((p) => `${p.x},${p.y}`).join(" ")} className={`route${rt.zoneId === selectedId || highlightIds.includes(rt.zoneId) ? " active" : ""}`} />
+      ))}
+    </svg>
+  );
+}

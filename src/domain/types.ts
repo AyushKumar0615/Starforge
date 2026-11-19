@@ -1,0 +1,60 @@
+// Units: metres. Origin is the habitat's top-left corner; x grows right, y grows down.
+// A Rect's (x, y) is its top-left corner.
+
+export type ZoneType = "sleep" | "exercise" | "hygiene" | "food" | "work" | "medical" | "storage";
+
+export const ZONE_TYPES: ZoneType[] = ["sleep", "exercise", "hygiene", "food", "work", "medical", "storage"];
+
+export type Point = { x: number; y: number };
+export type Rect = { x: number; y: number; width: number; length: number };
+
+export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string };
+
+// position = centre of the exit opening, on the habitat boundary.
+export type Exit = { id: string; position: Point; width: number };
+
+export type HabitatScenario = {
+  id: string;
+  name: string;
+  crewSize: number;
+  missionDurationDays: number;
+  habitat: { shape: "rectangle"; width: number; length: number; clearHeight: number };
+  exits: Exit[];
+  zones: HabitatZone[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Severity = "error" | "warning" | "info";
+export type Category = "geometry" | "space" | "adjacency" | "noise" | "egress";
+
+export type Finding = {
+  id: string;
+  ruleId: string;
+  severity: Severity;
+  category: Category;
+  title: string;
+  message: string;
+  affectedZoneIds: string[];
+  evidence?: Record<string, string | number | boolean>;
+  recommendation: string;
+};
+
+export type Route = { zoneId: string; points: Point[] };
+
+export type AuditResult = {
+  overallStatus: "safe" | "caution" | "unsafe";
+  score: number;
+  scoreBreakdown: Array<{ category: Category; label: string; score: number; maxScore: number; explanation: string }>;
+  findings: Finding[];
+  metrics: {
+    totalFloorArea: number;
+    occupiedArea: number;
+    areaPerCrewMember: number;
+    volumePerCrewMember: number;
+    reachableZoneCount: number;
+    totalZoneCount: number;
+  };
+  routes: Route[];
+  auditedAt: string;
+};

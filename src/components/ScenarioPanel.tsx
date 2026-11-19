@@ -1,0 +1,88 @@
+import type { HabitatScenario, Rect, ZoneType } from "../domain/types";
+import { ZONE_TYPES } from "../domain/types";
+import { exitSpec, placeExit, type Wall } from "../scenarioOps";
+import { ZONE_META } from "../zoneMeta";
+import { NumberField } from "./NumberField";
+
+type Props = {
+  scenario: HabitatScenario;
+  onChange: (s: HabitatScenario) => void;
+  onAddZone: (t: ZoneType) => void;
+  selectedId: string | null;
+  onRectChange: (id: string, r: Rect) => void;
+  onDelete: (id: string) => void;
+};
+
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, onRectChange, onDelete }: Props) {
+  const ex = exitSpec(s);
+  const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
+    const next = { ...s, habitat: { ...s.habitat, ...patch } };
+    onChange({ ...next, exits: s.exits.length ? placeExit(next, ex.wall, ex.offset, ex.width) : [] });
+  };
+  const zone = s.zones.find((z) => z.id === selectedId);
+  const updateZone = (patch: Partial<NonNullable<typeof zone>>) => onChange({ ...s, zones: s.zones.map((z) => (z.id === selectedId ? { ...z, ...patch } : z)) });
+
+  return (
+    <aside className="panel left" aria-label="Scenario and zones">
+      <section>
+        <h2>Mission scenario</h2>
+        <label className="field"><span className="field-label">Scenario name</span>
+          <input value={s.name} onChange={(e) => onChange({ ...s, name: e.target.value })} />
+        </label>
+        <div className="row2">
+          <NumberField label="Crew" value={s.crewSize} integer min={1} max={100} onCommit={(n) => onChange({ ...s, crewSize: n })} />
+          <NumberField label="Mission" unit="days" value={s.missionDurationDays} min={1} max={10000} step={1} onCommit={(n) => onChange({ ...s, missionDurationDays: n })} />
+        </div>
+        <div className="row3">
+          <NumberField label="Width" unit="m" value={s.habitat.width} min={2} max={60} onCommit={(n) => setHabitat({ width: n })} />
+          <NumberField label="Length" unit="m" value={s.habitat.length} min={2} max={60} onCommit={(n) => setHabitat({ length: n })} />
+          <NumberField label="Height" unit="m" value={s.habitat.clearHeight} min={1} max={20} step={0.1} onCommit={(n) => setHabitat({ clearHeight: n })} />
+        </div>
+        <p className="hint">Shape: rectangle (MVP). Units are metres; origin is the top-left corner.</p>
+        <h3>Emergency exit</h3>
+        <div className="row3">
+          <label className="field"><span className="field-label">Wall</span>
+            <select value={ex.wall} onChange={(e) => onChange({ ...s, exits: placeExit(s, e.target.value as Wall, ex.offset, ex.width) })}>
+              <option value="north">North</option><option value="south">South</option><option value="west">West</option><option value="east">East</option>
+            </select>
+          </label>
+          <NumberField label="Centre at" unit="m" value={ex.offset} min={0} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, n, ex.width) })} />
+          <NumberField label="Width" unit="m" value={ex.width} min={0.5} max={10} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, ex.offset, n) })} />
+        </div>
+      </section>
+
+      <section>
+        <h2>Add zone</h2>
+        <div className="palette">
+          {ZONE_TYPES.map((t) => (
+            <button key={t} className="palette-btn" onClick={() => onAddZone(t)} title={`Add a ${ZONE_META[t].label} zone`}>
+              <span className="swatch" style={{ background: ZONE_META[t].color }}>{ZONE_META[t].code}</span>+ {ZONE_META[t].label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2>Selected zone</h2>
+        {!zone ? <p className="empty">Click a zone on the canvas to edit it. Drag to move, drag the corner handle to resize. Keyboard: Tab to a zone, arrows move, Shift+arrows resize, Delete removes.</p> : (
+          <div className="inspector">
+            <label className="field"><span className="field-label">Name</span><input value={zone.name} onChange={(e) => updateZone({ name: e.target.value })} /></label>
+            <label className="field"><span className="field-label">Type</span>
+              <select value={zone.type} onChange={(e) => updateZone({ type: e.target.value as ZoneType })}>
+                {ZONE_TYPES.map((t) => <option key={t} value={t}>{ZONE_META[t].label}</option>)}
+              </select>
+            </label>
+            <div className="row2">
+              <NumberField label="X" unit="m" value={zone.rect.x} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, x: n })} />
+              <NumberField label="Y" unit="m" value={zone.rect.y} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, y: n })} />
+              <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
+              <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
+            </div>
+            <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} onChange={(e) => updateZone({ notes: e.target.value })} /></label>
+            <button className="btn danger" onClick={() => onDelete(zone.id)}>Delete zone</button>
+          </div>
+        )}
+      </section>
+    </aside>
+  );
+}
