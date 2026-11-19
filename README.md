@@ -67,6 +67,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Test plan](docs/TEST_PLAN.md)
 - [Demo script](docs/DEMO_SCRIPT.md)
 - [Decision log](docs/DECISIONS.md)
+- [Layout file format and import/export](docs/FILE_FORMAT.md)
 
 ## Important engineering disclaimer
 
@@ -84,6 +85,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
 | Egress | Live route overlay from every zone to the exit; "NO ROUTE" marker on unreachable zones; hatched exit keep-clear area. |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Invalid records are skipped; unreadable data is copied to `orbital.layouts.unreadable-backup` before anything can overwrite it. |
+| Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
 | Compare | Tick two saved layouts: score, status, errors, warnings, floor and volume per crew, zones with an exit route, crew and mission. Better values are marked. |
 
 ### Rules and prototype thresholds
@@ -123,7 +125,7 @@ Limitations (say these out loud in the demo if asked):
 - Undo covers zone delete, add, and move/resize (canvas drag, arrow keys). Edits typed into the inspector or scenario form are not undoable through app undo, and there is no redo. Opening, creating or loading a scenario clears the undo history.
 - Only the bottom-right corner resizes on the canvas. Use the inspector for exact positioning.
 - Volume per crew uses the whole habitat volume, not volume minus zone equipment.
-- Saved layouts live only in this browser profile (localStorage); there is no export yet.
+- Saved layouts live in this browser profile (localStorage). Use **Export all** to back them up or move them to another machine.
 - On touch screens the plan blocks page scrolling so zones can be dragged; scroll using the panels around it.
 
 ### Code map
@@ -139,11 +141,12 @@ src/domain/      pure, unit-tested logic (no React)
   sample.ts        demo scenario (3 intentional issues)
 src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
+src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
 src/components/  React UI (canvas, panels, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 28 unit tests: geometry, rules, placement, persistence, undo
+npm test        # 38 unit tests: geometry, rules, placement, persistence, undo, import/export
 npm run build   # typecheck + production build
 ```

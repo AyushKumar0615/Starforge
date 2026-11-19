@@ -43,3 +43,7 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 ## D-010 — Undo as inverse operations
 **Decision:** The undo stack (`src/undo.ts`, max 100 entries) stores inverse operations: a deleted zone with its list index, an added zone's id, or a zone's previous rect. It does not store whole-scenario snapshots. One entry is recorded per completed drag gesture or arrow-key step. Form and inspector edits are not recorded.
 **Reason:** Undoing one zone edit must never silently revert unrelated edits made later, such as crew size. Snapshots would do that unless every keystroke were recorded.
+
+## D-011 — JSON import/export without overwrite
+**Decision:** The export file reuses the storage envelope plus a `format` marker (`src/transfer.ts`). Import validates the whole file before changing anything, and only appends layouts: identical layouts are skipped, id clashes get a new id, and name clashes get a suffix. Validation now has upper limits that the editor inputs share.
+**Reason:** A file from anywhere must not be able to destroy saved work or freeze the route search with enormous dimensions.

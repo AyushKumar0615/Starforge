@@ -1,35 +1,51 @@
 import { ZONE_TYPES } from "./types";
 
+// Upper limits keep the egress grid search fast and reject absurd imported data.
+// The editor inputs use the same or tighter maxima, so anything typed in the app stays valid.
+export const LIMITS = { habitatSide: 100, clearHeight: 20, crew: 1000, missionDays: 100000, zones: 500, exits: 20, zoneSide: 100, coordinate: 1000, textLength: 2000 };
+
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const pos = (v: unknown) => num(v) && v > 0;
-const str = (v: unknown): v is string => typeof v === "string";
-const obj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null;
+const inRange = (v: unknown, lo: number, hi: number) => num(v) && v >= lo && v <= hi;
+const str = (v: unknown, max = LIMITS.textLength): v is string => typeof v === "string" && v.length <= max;
+const obj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+const date = (v: unknown) => str(v, 100) && !Number.isNaN(Date.parse(v));
 
 // Returns a list of problems; empty means the value is a valid HabitatScenario.
 export function scenarioProblems(v: unknown): string[] {
   if (!obj(v)) return ["not an object"];
   const p: string[] = [];
-  if (!str(v.id) || !v.id) p.push("missing id");
+  if (!str(v.id, 200) || !v.id) p.push("missing id");
   if (!str(v.name)) p.push("missing name");
-  if (!pos(v.crewSize) || !Number.isInteger(v.crewSize)) p.push("crew size must be a positive integer");
-  if (!pos(v.missionDurationDays)) p.push("mission duration must be positive");
+  if (!pos(v.crewSize) || !Number.isInteger(v.crewSize) || v.crewSize > LIMITS.crew) p.push(`crew size must be a whole number from 1 to ${LIMITS.crew}`);
+  if (!pos(v.missionDurationDays) || v.missionDurationDays > LIMITS.missionDays) p.push(`mission duration must be 1 to ${LIMITS.missionDays} days`);
+  if (!date(v.createdAt) || !date(v.updatedAt)) p.push("createdAt/updatedAt must be ISO dates");
   const h = v.habitat;
-  if (!obj(h) || h.shape !== "rectangle" || !pos(h.width) || !pos(h.length) || !pos(h.clearHeight)) p.push("invalid habitat dimensions");
-  if (!Array.isArray(v.exits)) p.push("exits missing");
-  else
+  const habitatOk = obj(h) && h.shape === "rectangle" && pos(h.width) && pos(h.length) && pos(h.clearHeight) && h.width <= LIMITS.habitatSide && h.length <= LIMITS.habitatSide && h.clearHeight <= LIMITS.clearHeight;
+  if (!habitatOk) p.push(`habitat must be a rectangle with positive width/length up to ${LIMITS.habitatSide} m and clear height up to ${LIMITS.clearHeight} m`);
+  if (!Array.isArray(v.exits) || v.exits.length > LIMITS.exits) p.push(`exits must be a list of at most ${LIMITS.exits}`);
+  else {
+    const ids = new Set<string>();
     for (const e of v.exits) {
-      if (!obj(e) || !str(e.id) || !pos(e.width) || !obj(e.position) || !num(e.position.x) || !num(e.position.y)) { p.push("invalid exit"); continue; }
-      if (obj(h) && pos(h.width) && pos(h.length)) {
+      if (!obj(e) || !str(e.id, 200) || !pos(e.width) || !obj(e.position) || !num(e.position.x) || !num(e.position.y)) { p.push("invalid exit"); continue; }
+      if (ids.has(e.id)) p.push(`duplicate exit id ${e.id}`);
+      ids.add(e.id);
+      if (habitatOk) {
         const { x, y } = e.position;
         const onEdge = (x === 0 || x === h.width) ? y >= 0 && y <= h.length : (y === 0 || y === h.length) && x >= 0 && x <= h.width;
         if (!onEdge) p.push("exit must lie on the habitat boundary");
       }
     }
-  if (!Array.isArray(v.zones)) p.push("zones missing");
+  }
+  if (!Array.isArray(v.zones) || v.zones.length > LIMITS.zones) p.push(`zones must be a list of at most ${LIMITS.zones}`);
   else {
     const ids = new Set<string>();
     for (const z of v.zones) {
-      if (!obj(z) || !str(z.id) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !num(z.rect.x) || !num(z.rect.y) || !pos(z.rect.width) || !pos(z.rect.length)) { p.push("invalid zone"); continue; }
+      const c = LIMITS.coordinate;
+      if (!obj(z) || !str(z.id, 200) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !inRange(z.rect.x, -c, c) || !inRange(z.rect.y, -c, c) || !pos(z.rect.width) || !pos(z.rect.length) || z.rect.width > LIMITS.zoneSide || z.rect.length > LIMITS.zoneSide || (z.notes !== undefined && !str(z.notes))) {
+        p.push(`invalid zone${obj(z) && typeof z.name === "string" ? ` “${z.name.slice(0, 40)}”` : ""}`);
+        continue;
+      }
       if (ids.has(z.id)) p.push(`duplicate zone id ${z.id}`);
       ids.add(z.id);
     }

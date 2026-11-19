@@ -1,0 +1,71 @@
+# Layout File Format and Import/Export
+
+ORBITAL can save layouts to `.json` files and read them back. Everything happens in the browser: export uses a normal file download, and import uses the browser's file picker. No server is involved.
+
+## Workflow
+
+Open **Layouts** in the top bar.
+
+- **Export one layout:** press **Export** on its row. The browser downloads `orbital-<layout-name>-<YYYY-MM-DD>.json`.
+- **Export all:** press **Export all (n)**. The browser downloads `orbital-layouts-<YYYY-MM-DD>.json`.
+- **Import:** press **Import JSON…** and choose a file exported by ORBITAL. A green message lists what was imported and any renames. A red message explains why the file was rejected.
+
+Only **saved** layouts can be exported. Press **Save** first to include unsaved changes.
+
+## File structure
+
+Files are UTF-8, pretty-printed JSON (2-space indent), so they can be read and diffed by hand.
+
+```json
+{
+  "format": "orbital-layouts",
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-19T14:48:50.198Z",
+  "scenarios": [
+    {
+      "id": "6a79ec7e-…",
+      "name": "Lunar outpost",
+      "crewSize": 4,
+      "missionDurationDays": 180,
+      "habitat": { "shape": "rectangle", "width": 12, "length": 8, "clearHeight": 2.4 },
+      "exits": [{ "id": "exit-1", "position": { "x": 0, "y": 4 }, "width": 1 }],
+      "zones": [
+        { "id": "z-sleep", "type": "sleep", "name": "Crew quarters",
+          "rect": { "x": 8, "y": 0, "width": 4, "length": 3 }, "notes": "optional" }
+      ],
+      "createdAt": "2026-11-19T14:20:00.000Z",
+      "updatedAt": "2026-11-19T14:45:00.000Z"
+    }
+  ]
+}
+```
+
+A single-layout export is the same structure with one entry in `scenarios`. Each entry is stored exactly as it is in the browser, so names, notes, ids, exits, zones and timestamps all survive a round trip unchanged. Units are metres. The origin is the habitat's top-left corner; a zone's `x`/`y` is its top-left corner and `length` is its vertical size. An exit's `position` is the centre of the opening, on the boundary. The full model is described in [DATA_MODEL.md](DATA_MODEL.md).
+
+## Validation on import
+
+The whole file is rejected, and nothing is imported, if any of these apply:
+
+- It is not valid JSON, is larger than 5 MB, or lacks `"format": "orbital-layouts"`.
+- `schemaVersion` is not `1`. Other versions are refused rather than guessed at.
+- `scenarios` is empty or has more than 500 entries.
+- Two layouts in the file share an `id`.
+- Any layout fails validation (`src/domain/validate.ts`):
+  - **Layout fields:** id and name are strings. Crew is a whole number from 1 to 1000. Mission is 1 to 100,000 days. `createdAt` and `updatedAt` are ISO dates.
+  - **Habitat:** a rectangle with width and length above 0 and at most 100 m, and clear height above 0 and at most 20 m.
+  - **Exits:** at most 20, with unique ids, positive width, and centred on the boundary.
+  - **Zones:** at most 500, with unique ids and one of the seven types. Width and length are above 0 and at most 100 m, x/y are within ±1000 m, and notes are text if present.
+
+The error message names the first invalid layout and up to three problems. The same validation runs when saved layouts are loaded from browser storage.
+
+## Duplicates: nothing is ever overwritten
+
+Import only **adds** layouts. It never changes or replaces a saved one.
+
+| Situation | Result |
+|---|---|
+| Same `id` and identical content as a saved layout | Skipped, reported as "already saved". |
+| Same `id`, different content | Imported with a **new id**; the saved layout is untouched. |
+| Name already used | Renamed to `Name (imported)`, then `Name (imported 2)`, and so on. |
+
+Every skip and rename is listed in the success message.

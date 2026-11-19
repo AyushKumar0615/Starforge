@@ -73,10 +73,10 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, on
               </select>
             </label>
             <div className="row2">
-              <NumberField label="X" unit="m" value={zone.rect.x} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, x: n })} />
-              <NumberField label="Y" unit="m" value={zone.rect.y} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, y: n })} />
-              <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
-              <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
+              <NumberField label="X" unit="m" value={zone.rect.x} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, x: n })} />
+              <NumberField label="Y" unit="m" value={zone.rect.y} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, y: n })} />
+              <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
+              <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
             </div>
             <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} onChange={(e) => updateZone({ notes: e.target.value })} /></label>
             <button className="btn danger" onClick={() => onDelete(zone.id)}>Delete zone</button>

@@ -7,7 +7,7 @@ const mem = () => { const m = new Map<string, string>(); return { m, getItem: (k
 describe("storage", () => {
   it("round-trips", () => {
     const s = mem();
-    const a = demoScenario("t");
+    const a = demoScenario("2026-01-01T00:00:00.000Z");
     expect(saveLayouts([a], s)).toBeUndefined();
     expect(loadLayouts(s)).toEqual({ scenarios: [a], warning: undefined });
   });
@@ -25,7 +25,7 @@ describe("storage", () => {
   });
   it("skips duplicate ids and invalid records", () => {
     const s = mem();
-    const a = demoScenario("t");
+    const a = demoScenario("2026-01-01T00:00:00.000Z");
     s.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, scenarios: [a, { ...a, name: "dup" }, { ...a, id: "x", crewSize: -1 }] }));
     const r = loadLayouts(s);
     expect(r.scenarios).toEqual([a]);

@@ -76,3 +76,23 @@
   - Ctrl+Z / Cmd+Z inside the scenario name field did not trigger app undo.
   - Mouse drag → Undo button restored the position, and a second click restored an earlier delete.
   - No console errors.
+
+## Import / export (2026-11-19)
+
+- Unit (`src/transfer.test.ts`, 10 tests):
+  - Export format and file names.
+  - Round trip of one layout and of all layouts, including notes and timestamps.
+  - Unchanged duplicates are skipped.
+  - An id clash gets a new id and the saved layout is not changed.
+  - Name clashes are numbered "(imported)", "(imported 2)".
+  - Malformed, foreign and empty files are rejected.
+  - Schema version 2 and "1" are rejected.
+  - Rejected data: negative or huge dimensions, fractional crew, zero-size zones, unknown zone types, duplicate zone ids, exits off the boundary, bad dates, missing zones.
+  - Duplicate layout ids inside one file are rejected.
+- Browser:
+  - Row export downloaded the expected file name with 7 zones.
+  - Re-importing the same file → "nothing new".
+  - Importing an edited copy → added as "(imported)" with a new id; the original was unchanged.
+  - Schema v2, negative width and non-JSON files → red messages, nothing imported.
+  - Export all → cleared storage → import → stored data byte-for-byte identical.
+  - No console errors.

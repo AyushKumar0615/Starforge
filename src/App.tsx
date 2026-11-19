@@ -138,7 +138,8 @@ export function App() {
         onOpen={(s) => { if (replaceScenario(s)) setLibOpen(false); }}
         onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: `${s.name} (copy)`, createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}
         onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === scenario.id) { setScenario((s) => ({ ...s, name })); setBaseline((b) => JSON.stringify({ ...JSON.parse(b), name })); } }}
-        onDelete={(id) => persist(library.filter((l) => l.id !== id))} />
+        onDelete={(id) => persist(library.filter((l) => l.id !== id))}
+        onImport={(added) => persist([...library, ...added])} />
     </div>
   );
 }
