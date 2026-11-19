@@ -73,3 +73,11 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - Doors stop routes from leaving a zone through an arbitrary wall.
 
 **Behaviour change:** layouts whose only connection is a 0.5 m gap used to get EGR-01 (error) and now get EGR-04 (warning).
+
+## D-016 — Optimization metrics reuse the audit and the engine grid
+**Decision:**
+- `evaluate()` reads violation sizes from audit evidence instead of re-implementing the rules.
+- The evacuation engine's grid, Dijkstra and door-cell logic are exported (`buildGrid`, `shortestPaths`, `doorCells`, `startPoint`) and reused for daily walking and space metrics.
+- The daily-trip table lives in `assumptions.ts`, with an optional per-layout copy so saved and exported layouts reproduce their results.
+
+**Reason:** one source of truth for rules and walking geometry. The metrics cannot drift from what the audit and route panel show.

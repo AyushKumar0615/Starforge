@@ -99,3 +99,7 @@ The MVP uses a flatter structure than §2 because the app is small: `src/domain/
 `audit.ts` turns this into EGR-01/04/05/06 findings. `App.tsx` computes it once per completed edit (`routeSource` freezes while `dragging`), and passes the result to the canvas (`HabitatCanvas`: routes, doors, bottlenecks) and to `RouteAnalysis` (the table in the right panel). `scenarioOps.addZone` uses the same engine to choose a placement and door side for new zones.
 
 `HabitatZone.door` is optional, so the storage and file schema stay at version 1. Old layouts load unchanged and are routed from any side.
+
+## 10. Optimization (2.1, in progress)
+
+`src/optimize/` is pure domain code next to `src/domain/`. `metrics.ts` (M1) calls `audit()` and `analyseEgress()`, and reuses the exported engine helpers `buildGrid`, `shortestPaths`, `doorCells` and `startPoint`. Later milestones add the constraint gate, moves, search, explanations and a Web Worker wrapper. See `docs/OPTIMIZATION_DESIGN.md`.

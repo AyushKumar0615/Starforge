@@ -14,7 +14,12 @@ export type Door = { side: Side; offset: number };
 
 // `door` is optional for backward compatibility: zones saved before doors existed are treated as
 // accessible from any side (and flagged with EGR-05).
-export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string; door?: Door };
+// `locked` (optional): the optimizer must never move, rotate, swap, re-door or delete this zone.
+export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string; door?: Door; locked?: boolean };
+
+// One-way walking trips per crew member per day between two zone types. USER-CONFIGURABLE ASSUMPTION,
+// not researched human-factors data. Used only for the optimizer's daily-walking metric.
+export type DailyTrip = { a: ZoneType; b: ZoneType; perCrewPerDay: number };
 
 // position = centre of the exit opening, on the habitat boundary.
 export type Exit = { id: string; position: Point; width: number };
@@ -27,6 +32,7 @@ export type HabitatScenario = {
   habitat: { shape: "rectangle"; width: number; length: number; clearHeight: number };
   exits: Exit[];
   zones: HabitatZone[];
+  dailyTrips?: DailyTrip[]; // per-layout copy of the trip table; absent = ASSUMPTIONS.dailyTrips
   createdAt: string;
   updatedAt: string;
 };

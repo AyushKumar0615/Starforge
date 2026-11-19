@@ -1,4 +1,4 @@
-import type { Category, ZoneType } from "./types";
+import type { Category, DailyTrip, ZoneType } from "./types";
 
 // PROTOTYPE ASSUMPTIONS — every number here is a hackathon design heuristic chosen by the team.
 // None of them come from NASA, ESA or any flight-safety standard. Edit freely.
@@ -28,6 +28,17 @@ export const ASSUMPTIONS = {
   ] as [ZoneType, ZoneType][],
   quietZones: ["sleep", "work", "medical"] as ZoneType[],
   noisyZones: ["exercise"] as ZoneType[],
+  // DAILY TRIPS — a team guess for the optimizer's daily-walking metric, NOT researched data.
+  // Users can edit a per-layout copy (HabitatScenario.dailyTrips).
+  dailyTrips: [
+    { a: "sleep", b: "hygiene", perCrewPerDay: 3 },
+    { a: "sleep", b: "food", perCrewPerDay: 3 },
+    { a: "food", b: "work", perCrewPerDay: 2 },
+    { a: "work", b: "storage", perCrewPerDay: 2 },
+    { a: "sleep", b: "exercise", perCrewPerDay: 1 },
+    { a: "work", b: "medical", perCrewPerDay: 0.2 },
+  ] as DailyTrip[],
+  marginFactor: 1.25, // optimizer prefers noise/adjacency gaps of 1.25 × their threshold (soft margin)
   categoryMax: { geometry: 25, space: 20, adjacency: 15, noise: 15, egress: 25 } as Record<Category, number>,
   deduction: { error: 15, warning: 5, info: 0 },
 };

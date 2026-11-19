@@ -148,3 +148,19 @@
   - 375 px phone width: no horizontal overflow.
   - No console errors.
 - Multiple exits: not tested end to end, because validation allows exactly one (limitation kept).
+
+## ORBITAL 2.1 M1: optimization metrics (2026-11-19)
+
+- Unit tests: 80 pass (63 existing + 17 in `src/optimize/metrics.test.ts`). The engine refactor kept all 63 existing tests green, including the hand-calculated route distances.
+- Hand-calculated cases:
+  - **Daily walking:** door-to-door 0.354 + 11 × 0.5 + 0.354 = 6.207 m, giving 18.62 m per crew member per day and 74.49 m for the whole crew. It is the same in both directions. Missing zone types and blocked doors are listed and left out of the total.
+  - **Space:**
+    - empty 4 × 4 m habitat: 16 m² usable, nothing wasted
+    - a sealing wall: 12 m² unreachable, 2 regions, largest free rectangle 12 m²
+    - a 0.5 m strip nobody walks through: 2.5 m² sliver
+  - **Violation sizes:** demo overlap 1.5 m², exit keep-clear intrusion 0.25 m², noise deficit 1.0; GEO-01 counts the area outside the habitat.
+  - **Soft margin:** a 2 m gap falls 0.5 m short of 1.25 × 2 m.
+  - **Efficiency cost J:** 1.0 for the baseline under every preset; drops when a term improves; falls back to the floor value when the baseline is 0.
+- Determinism (identical metrics for identical input) and data model (`locked` and `dailyTrips` validate and survive export/import; bad values are rejected).
+- Performance: `evaluate()` 0.3 ms on the demo, 18.5 ms at 60 m with 200 zones (Node 22, Apple silicon).
+- Found and fixed while testing: the per-crew daily distance was computed from an already-rounded mean (18.63 instead of 18.62).

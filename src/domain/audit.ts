@@ -24,7 +24,7 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
   // GEO-01
   for (const z of s.zones)
     if (!insideBounds(z.rect, W, L))
-      f.push(finding("GEO-01", "error", "geometry", [z], `${z.name} is outside the habitat`, `${z.name} extends beyond the ${W} × ${L} m habitat boundary.`, `Move or shrink ${z.name} so it sits fully inside the boundary.`));
+      f.push(finding("GEO-01", "error", "geometry", [z], `${z.name} is outside the habitat`, `${z.name} extends beyond the ${W} × ${L} m habitat boundary.`, `Move or shrink ${z.name} so it sits fully inside the boundary.`, { outsideM2: round(area(z.rect) - overlapArea(z.rect, { x: 0, y: 0, width: W, length: L })) }));
 
   // GEO-02
   for (const [x, y] of pairs(s.zones))

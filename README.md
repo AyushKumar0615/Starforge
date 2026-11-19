@@ -69,6 +69,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Decision log](docs/DECISIONS.md)
 - [Layout file format and import/export](docs/FILE_FORMAT.md)
 - [Phase 1 QA report](docs/QA_REPORT_PHASE1.md)
+- [2.1 optimization design](docs/OPTIMIZATION_DESIGN.md)
 
 ## Important engineering disclaimer
 
@@ -150,12 +151,13 @@ src/domain/      pure, unit-tested logic (no React)
   sample.ts        demo scenario (3 intentional issues)
 src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
+src/optimize/     ORBITAL 2.1 optimizer (in progress): metrics.ts = evaluate() + efficiency cost
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
 src/components/  React UI (canvas, panels, route analysis, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 63 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 80 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

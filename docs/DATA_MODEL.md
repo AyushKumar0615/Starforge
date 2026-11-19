@@ -97,3 +97,15 @@ type Door = { side: Side; offset: number }; // door centre, metres from the left
 type HabitatZone = { /* … */ door?: Door };   // optional: absent = any side (older layouts)
 ```
 The door is a 1 m opening (`ASSUMPTIONS.doorWidth`). Its offset must be 0–100 m and is clamped to the side when used.
+
+## Optimization fields (ORBITAL 2.1, optional)
+
+```ts
+type HabitatZone = { /* … */ locked?: boolean };  // optimizer must never move, rotate, swap, re-door or delete it
+type DailyTrip = { a: ZoneType; b: ZoneType; perCrewPerDay: number };  // one-way trips per crew member per day
+type HabitatScenario = { /* … */ dailyTrips?: DailyTrip[] };  // per-layout copy; absent = ASSUMPTIONS.dailyTrips
+```
+The daily-trip numbers are **user-configurable assumptions, not researched facts**. Validation:
+- `a` and `b` must be two different zone types, and each pair may appear only once (in either order).
+- `perCrewPerDay` must be 0–50.
+- `locked` must be a boolean if present.

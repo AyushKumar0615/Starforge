@@ -48,13 +48,24 @@ export function scenarioProblems(v: unknown): string[] {
     const ids = new Set<string>();
     for (const z of v.zones) {
       const c = LIMITS.coordinate;
-      if (!obj(z) || !str(z.id, 200) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !inRange(z.rect.x, -c, c) || !inRange(z.rect.y, -c, c) || !pos(z.rect.width) || !pos(z.rect.length) || z.rect.width > LIMITS.zoneSide || z.rect.length > LIMITS.zoneSide || (z.notes !== undefined && !str(z.notes)) || (z.door !== undefined && !(obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide)))) {
+      if (!obj(z) || !str(z.id, 200) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !inRange(z.rect.x, -c, c) || !inRange(z.rect.y, -c, c) || !pos(z.rect.width) || !pos(z.rect.length) || z.rect.width > LIMITS.zoneSide || z.rect.length > LIMITS.zoneSide || (z.notes !== undefined && !str(z.notes)) || (z.door !== undefined && !(obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide))) || (z.locked !== undefined && typeof z.locked !== "boolean")) {
         p.push(`invalid zone${obj(z) && typeof z.name === "string" ? ` “${z.name.slice(0, 40)}”` : ""}`);
         continue;
       }
       if (ids.has(z.id)) p.push(`duplicate zone id ${z.id}`);
       ids.add(z.id);
     }
+  }
+  if (v.dailyTrips !== undefined) {
+    const pairs = new Set<string>();
+    if (!Array.isArray(v.dailyTrips) || v.dailyTrips.length > ZONE_TYPES.length ** 2) p.push("dailyTrips must be a list");
+    else
+      for (const t of v.dailyTrips) {
+        if (!obj(t) || !ZONE_TYPES.includes(t.a) || !ZONE_TYPES.includes(t.b) || t.a === t.b || !inRange(t.perCrewPerDay, 0, 50)) { p.push("invalid daily trip (two different zone types, 0–50 trips per crew per day)"); continue; }
+        const key = [t.a, t.b].sort().join("|");
+        if (pairs.has(key)) p.push(`duplicate daily trip ${key}`);
+        pairs.add(key);
+      }
   }
   return p;
 }
