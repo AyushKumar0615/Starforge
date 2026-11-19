@@ -70,6 +70,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Layout file format and import/export](docs/FILE_FORMAT.md)
 - [Phase 1 QA report](docs/QA_REPORT_PHASE1.md)
 - [2.1 optimization design](docs/OPTIMIZATION_DESIGN.md)
+- [Manual UI regression checklist](docs/UI_REGRESSION_CHECKLIST.md)
 
 ## Important engineering disclaimer
 
@@ -140,6 +141,8 @@ Limitations (say these out loud in the demo if asked):
 
 ### Other known limitations
 
+- **No automated UI interaction tests.** Vitest covers the domain logic, and two server-render tests check the app structure. Clicks, keys, preview/apply, undo/redo, tab switching and mobile layout must be checked by hand with [docs/UI_REGRESSION_CHECKLIST.md](docs/UI_REGRESSION_CHECKLIST.md) before UI changes are committed (decision D-020).
+
 - Undo/redo covers zone delete, add, move/resize (canvas drag, arrow keys) and applied optimizer suggestions. Edits typed into the inspector or scenario form (including door, lock and trip-table changes) are not undoable through app undo. Opening, creating or loading a scenario clears both histories. A new edit clears redo.
 - Only the bottom-right corner resizes on the canvas. Use the inspector for exact positioning.
 - Volume per crew uses the whole habitat volume, not volume minus zone equipment.
@@ -169,6 +172,6 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 ```
 
 ```bash
-npm test        # 161 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 163 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

@@ -1,0 +1,82 @@
+# Manual UI Regression Checklist
+
+**Why this exists:** the React UI has **no automated interaction tests**. By decision (2026-11-19) no DOM test library is added for now: no jsdom, no Testing Library, no Playwright. Vitest covers the domain logic (rules, engine, optimizer, apply/undo logic, storage, file format). Two server-render tests in `src/App.test.tsx` check the app's structure: both right-hand panels are mounted, and the route table is memoized. Everything a person does with mouse, keyboard or touch must be checked by hand with this list **before every commit that touches `src/App.tsx`, `src/components/` or `src/styles.css`**.
+
+**How to use it:** run `npm run dev` and open the app in Chrome (and Safari/Firefox before a demo). Tick each item, and note the browser, the screen size and anything that failed.
+
+**Setup files:**
+- the built-in demo (**Load demo**)
+- a 200-zone layout: create it with the snippet at the end of this file
+
+## A. Optimization
+
+1. **Run:** open **Optimize**. *Find improvements* is enabled, with goal *Balanced* and all four changes ticked.
+2. **Results:** click *Find improvements* on the demo. The progress bar moves; the result says "7 suggestions found. Nothing has been changed yet."
+3. **Nothing applied yet:** the plan has **not** changed. Medical bay is still at x 1, y 4.
+4. **Grouping and status:** suggestions are grouped as *Safety repairs (3)* and *Improvements (4)*. The status line says *Complete*, and the disclaimer is visible.
+5. **Card contents:** each card shows **What** (title), **Why**, *Based on* assumptions, and a *Before / after* section listing both improvements and things that could get worse.
+6. **Cancel:** on the 200-zone layout, start a run and press **Cancel**. It stops within about a second, and any suggestions found so far remain.
+7. **No changes allowed:** untick all allowed changes. *Find improvements* is disabled.
+8. **Locked zone:** lock Medical bay (inspector → *Locked*). The plan shows 🔒. Run again: no suggestion mentions Medical bay, and a note says some errors could not be fixed (mentions unlocking).
+
+## B. Tab switching (regression for the bug fixed on 2026-11-19)
+
+1. **Results survive a switch:** run on the demo, switch to **Audit & routes**, then back to **Optimize**. The same suggestions, statuses and messages are still there.
+2. **A running search survives a switch:** on the 200-zone layout, start a run and switch to Audit while the progress bar is moving. Switch back after 1–2 s: progress has advanced, and it finishes with suggestions.
+3. **No duplicate searches:** returning to Optimize does **not** start a new search; the progress count does not reset. Only *Find improvements* starts one.
+4. **Keyboard:** focus the *Audit & routes* tab and press **→**. The Optimize tab is selected **and keeps focus**. **←** goes back. **Tab** moves into the panel's first control (Goal).
+5. **Preview cleared:** switching tabs closes any open preview.
+
+## C. Preview, apply, reject
+
+1. **Preview:** *Preview* on suggestion 1 draws a dashed **PROPOSED** outline, an arrow and the new routes. The button says *Hide preview*.
+2. **Escape:** with focus outside text fields, Escape closes the preview.
+3. **Not valid out of order:** *Preview* suggestion 3 first. The outline is red, **NOT VALID NOW** is shown, the card shows the reason (new overlap), and its *Apply* is disabled.
+4. **Apply:** apply 1, then 2, then 3. Each card shows **Applied**, and the plan changes only after each click. The message says "Applied: …".
+5. **Reject:** *Reject* dims a card and shows *Restore*; *Restore* brings it back.
+6. **Stale:** move any zone by hand (drag or arrow key). The stale banner appears, all *Apply* buttons are disabled, and *Run again* is offered.
+7. **Comparison:** the *Compare layouts* table shows Original / Current / All applied, each metric labelled *measured* or *estimate*. *Efficiency cost* is 1.00 for the first column.
+
+## D. Undo and redo
+
+1. **Undo an apply:** after applying a suggestion, the Undo tooltip reads "Undo apply: …". ⌘Z / Ctrl+Z restores the plan **and** that card returns to pending, not stale.
+2. **Redo:** ⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y re-applies it, and the card shows *Applied* again.
+3. **Undo a manual edit:** after a manual edit, undo removes the stale banner and the earlier statuses come back.
+4. **A new edit clears redo:** after an undo, any new edit disables Redo.
+5. **Text fields:** inside a text field, ⌘Z / Ctrl+Z does **not** trigger app undo.
+6. **Swaps:** an applied **swap** is one undo step (both zones move back together).
+
+## E. Save, load, files
+
+1. **Persistence:** lock a zone and edit a daily-trip number (Optimize → *Daily trip assumptions*). The daily-walking estimate changes. Save, reload the page, and open the layout: the lock and the trip number are kept.
+2. **Export / import:** export the layout and import it again. Locks and trips are kept, and a duplicate name becomes "(imported)".
+3. **Discard prompt:** after applying suggestions, *Load demo* asks to discard unsaved changes.
+
+## F. Mobile and responsive (375 × 812, and 768 × 1024)
+
+1. **No sideways scroll:** no horizontal scrolling. The plan is at the top; then the scenario panel, the tab bar and the active panel.
+2. **Cards:** recommendation cards and their buttons are readable and tappable.
+3. **Preview on mobile:** *Preview* scrolls the plan into view.
+4. **Comparison table:** fits the width (it may wrap, but must not overflow).
+
+## G. General
+
+1. **Console:** no errors in the browser console during A–F.
+2. **Page height at 1366 × 768:** the page itself does not scroll (only the panels do). In the console, `document.documentElement.scrollHeight === innerHeight` should be true.
+
+## Record of runs
+
+| Date | Who | Browser / size | Result |
+|---|---|---|---|
+| 2026-11-19 | Claude (browser automation: real clicks and keys plus scripted checks; **not a human tester**) | Chromium, 1366×768 and 375×812 | A1–A8, B1–B5, C1–C7, D1–D3, D6, E1, F1–F3 and G1–G2 passed during M6 and the review fixes. A **human run has not been done yet.** |
+
+## Snippet: 200-zone test layout
+
+Paste in the browser console on the app page, then use **Layouts → Import JSON…** with the downloaded file:
+
+```js
+const types = ["sleep","hygiene","food","work","storage","exercise","medical"], T = new Date().toISOString();
+const zones = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
+const s = { id: "big200", name: "Big station (200 zones)", crewSize: 40, missionDurationDays: 365, habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], zones, createdAt: T, updatedAt: T };
+const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: "orbital-layouts", schemaVersion: 1, scenarios: [s] })])); a.download = "big200.json"; a.click();
+```

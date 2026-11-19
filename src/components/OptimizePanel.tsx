@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ASSUMPTIONS } from "../domain/assumptions";
+import { round } from "../domain/geometry";
 import type { DailyTrip, HabitatScenario, HabitatZone, Route } from "../domain/types";
 import { checkRecommendation, historyView, pushApplied, startHistory, type ApplyHistory, type Check } from "../optimize/apply";
 import { evaluationKey } from "../optimize/cache";
@@ -15,6 +16,7 @@ import { PlanThumb } from "./PlanThumb";
 export type PreviewData = { recId: string; from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean };
 
 type Props = {
+  visible: boolean; // hidden panels keep their state (run, worker, suggestions) but skip current-layout metrics
   scenario: HabitatScenario; // frozen during a drag, so nothing here recomputes on pointer moves
   dragging: boolean;
   previewId: string | null;
@@ -35,12 +37,12 @@ const GROUPS: { phase: Phase; title: string; hint: string }[] = [
   { phase: "improve", title: "Improvements", hint: "Fewer warnings, then shorter walking, less wasted floor and more comfort margin. Never a longer evacuation." },
 ];
 
-const fmt = (v: number | null, unit = "") => (v === null ? "—" : `${Math.round(v * 100) / 100}${unit ? " " + unit : ""}`);
+const fmt = (v: number | null, unit = "") => (v === null ? "—" : `${round(v)}${unit ? " " + unit : ""}`);
 const MoveSwitches: { key: keyof MoveOptions; label: string }[] = [
   { key: "allowMove", label: "Move zones" }, { key: "allowDoor", label: "Change doors" }, { key: "allowRotate", label: "Rotate 90°" }, { key: "allowSwap", label: "Swap zones" },
 ];
 
-export function OptimizePanel({ scenario, dragging, previewId, onPreview, onApply, onTripsChange }: Props) {
+export function OptimizePanel({ visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange }: Props) {
   const client = useRef<OptimizerClient | null>(null);
   const [preset, setPreset] = useState<PresetId>("balanced");
   const [moves, setMoves] = useState<MoveOptions>({ allowMove: true, allowDoor: true, allowRotate: true, allowSwap: true });
@@ -101,14 +103,14 @@ export function OptimizePanel({ scenario, dragging, previewId, onPreview, onAppl
   const reject = (rec: Recommendation) => { if (previewId === rec.id) onPreview(null); setRejected((r) => new Set(r).add(rec.id)); };
 
   // Current-layout metrics: evaluated once per completed edit, never during a drag.
-  const current = useMemo(() => evaluateFull(scenario), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const current = useMemo(() => (visible ? evaluateFull(scenario) : null), [key, visible]); // eslint-disable-line react-hooks/exhaustive-deps
   const original: Evaluation | null = run?.result?.baseline ?? null;
   const optimized: Evaluation | null = run?.result?.final ?? null;
   const weights = PRESETS[run?.preset ?? preset].weights;
-  const J = (e: Evaluation) => efficiencyCost(e.metrics, (original ?? current).metrics, weights);
+  const J = (e: Evaluation) => efficiencyCost(e.metrics, (original ?? current ?? e).metrics, weights);
 
   return (
-    <aside className="panel right" role="tabpanel" aria-labelledby="tab-optimize">
+    <aside className="panel right" role="tabpanel" aria-labelledby="tab-optimize" hidden={!visible}>
       <section aria-labelledby="opt-setup">
         <h2 id="opt-setup">Find improvements</h2>
         <label className="field"><span className="field-label">Goal</span>
@@ -168,7 +170,7 @@ export function OptimizePanel({ scenario, dragging, previewId, onPreview, onAppl
         </section>
       )}
 
-      <MetricsSection current={current} original={original} optimized={optimized} J={J} originalScenario={run?.result?.baseline.scenario ?? null} optimizedScenario={run?.result?.final.scenario ?? null} currentScenario={scenario} />
+      {current && <MetricsSection current={current} original={original} optimized={optimized} J={J} originalScenario={run?.result?.baseline.scenario ?? null} optimizedScenario={run?.result?.final.scenario ?? null} currentScenario={scenario} />}
 
       <TripEditor scenario={scenario} onChange={onTripsChange} />
     </aside>

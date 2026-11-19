@@ -112,3 +112,14 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **The right-panel tab bar** is rendered once above both panels, so keyboard focus survives a tab switch.
 
 **Reason:** never apply anything unchecked or silently; keep undo and redo reliable; make the comparison honest.
+
+## D-020 — Audit fixes before M7: tabs, helpers, no UI test library
+**Decisions:**
+- **Both right-hand panels stay mounted.** The inactive one gets `hidden`, so switching tabs never cancels a search, disposes of the worker or drops suggestions. The hidden Optimize panel skips its current-layout metrics (`visible` flag).
+- **No DOM test library is added for now** (no jsdom / Testing Library / Playwright). UI behaviour is covered by `docs/UI_REGRESSION_CHECKLIST.md` (manual) plus `src/App.test.tsx`, which renders the real App with the existing `react-dom/server` to check structure.
+- **One rounding and one distance helper:** `round()` and `distance()` in `src/domain/geometry.ts`. The copies in egress, metrics, explain and OptimizePanel are removed.
+- **`RouteAnalysis` is `React.memo`** and receives the frozen route scenario and a stable select callback, so it does not re-render on drag moves.
+
+**Reason:** the audit found that a tab switch lost user work. The project owner chose not to add dependencies yet.
+
+**Accepted risk:** UI regressions are only caught when someone runs the checklist.

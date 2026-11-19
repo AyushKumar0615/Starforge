@@ -1,4 +1,5 @@
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
+import { distance, round } from "./geometry";
 import type { Door, Exit, HabitatScenario, HabitatZone, Point, Rect, Route, Side } from "./types";
 
 // EVACUATION ROUTE MODEL (prototype; every number comes from assumptions.ts)
@@ -249,7 +250,7 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
     const startOf = (k: number) => startPoint(grid, z, k, a);
     // Choose the first cell by total length, including the short leg from the door to that cell.
     const pick = (run: typeof wideRun, ks: number[]) => ks.reduce((m, k) => {
-      const t = run.dist[k] + dist(startOf(k), centre(k));
+      const t = run.dist[k] + distance(startOf(k), centre(k));
       return t < m.t ? { k, t } : m;
     }, { k: -1, t: Infinity });
     let run = wideRun, status: Route["status"] = "clear";
@@ -264,28 +265,26 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
     const start = startOf(best);
     const end = exitPoint.get(path[path.length - 1])!;
     const pts = [start, ...path.map(centre), end];
-    const distanceM = round2(run.dist[best] + dist(start, centre(best)) + dist(centre(path[path.length - 1]), end));
+    const distanceM = round(run.dist[best] + distance(start, centre(best)) + distance(centre(path[path.length - 1]), end));
     for (const k of path) routeCells[k] = 1;
     const narrow = path.filter((k) => !wide[k]);
     narrow.forEach((k) => bottleneckSet.add(k));
     reachable.add(z.id);
-    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round2(distanceM / a.walkingSpeed), narrowCells: narrow.map(toRect) });
+    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round(distanceM / a.walkingSpeed), narrowCells: narrow.map(toRect) });
   }
 
   const longest = routes.reduce((m, r) => Math.max(m, r.distanceM), 0);
-  const longestTimeS = round2(longest / a.walkingSpeed);
+  const longestTimeS = round(longest / a.walkingSpeed);
   const evacuation: Evacuation = {
     longestRouteM: longest,
     longestTimeS,
     // Undefined when any zone has no route: the crew there cannot evacuate under this model.
-    groupEstimateS: routes.length && !unreachable.size ? round2(a.responseTime + longestTimeS + (s.crewSize - 1) * a.exitHeadway) : null,
+    groupEstimateS: routes.length && !unreachable.size ? round(a.responseTime + longestTimeS + (s.crewSize - 1) * a.exitHeadway) : null,
   };
   return { reachable, routes, unreachable, doors, bottlenecks: [...bottleneckSet].sort((p, q) => p - q).map(toRect), blockedExitIds, evacuation, grid, anyDist: anyRun.dist, routeCells };
 }
 
-const dist = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
 const midpoint = ([p, q]: [Point, Point]): Point => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // Drop points that lie on a straight line between their neighbours (drawing only).
 function simplify(pts: Point[]): Point[] {

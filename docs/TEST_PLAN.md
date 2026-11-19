@@ -282,3 +282,17 @@
 - The unfixable-error note now mentions unlocking.
 
 **Not tested by a person:** a manual walk-through by a human tester, touch input, Safari/Firefox, screen readers (only the accessibility tree was inspected), and on-screen frame rate.
+
+## Audit fixes before M7 (2026-11-19)
+
+- **Unit tests:** 163 pass (161 + 2 in `src/App.test.tsx`, rendering the real App via `react-dom/server`). Neither needs a new dependency.
+  - Regression: both right-hand panels are mounted and only the inactive one is hidden. Mutation check: putting back the old conditional rendering makes the test fail.
+  - `RouteAnalysis` is memoized.
+  - The helper consolidation changed no results: all earlier tests, including the hand-calculated distances, pass unchanged.
+- **Browser** (real Web Worker; tab switches by page script to land mid-run, because tool round-trips are slower than the search; `Worker` constructor instrumented to count workers, run requests and terminations):
+  - Started a 200-zone run and switched to Audit after 0.5 s, when the search had checked 96 layouts. While hidden it kept running.
+  - Back on Optimize, 175 had been checked; it finished with 9 suggestions ("Partial: … work budget").
+  - **Exactly 1 run request, no new worker, 0 terminations.** Returning to Optimize did not start a duplicate search.
+  - Earlier in the session, a run that finished while the Audit tab was open kept its 9 suggestions after switching back.
+- **Drag on the 200-zone layout with the route table visible:** median 6.9 ms per pointer move (was 9.2 ms), p95 8.5 ms, max 12.4 ms. The route table did not change during the drag (MutationObserver: 0 changes).
+- **Manual checklist added:** `docs/UI_REGRESSION_CHECKLIST.md`. Not yet run by a human.

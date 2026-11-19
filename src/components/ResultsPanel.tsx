@@ -3,15 +3,15 @@ import type { AuditResult, Finding } from "../domain/types";
 
 import type { ReactNode } from "react";
 
-type Props = { routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
+type Props = { hidden?: boolean; routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ routes, result, stale, onRun, onFinding, activeFindingId }: Props) {
+export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, activeFindingId }: Props) {
   if (!result)
     return (
-      <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit">
+      <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
           {routes}
       <h2>Layout audit</h2>
         <div className="empty-state">
@@ -26,7 +26,7 @@ export function ResultsPanel({ routes, result, stale, onRun, onFinding, activeFi
   const warnings = result.findings.filter((f) => f.severity !== "error");
   const m = result.metrics;
   return (
-    <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit">
+    <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
       {routes}
       <h2>Layout audit</h2>
       {stale && (

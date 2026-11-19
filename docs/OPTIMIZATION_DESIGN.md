@@ -329,4 +329,5 @@ Also: safety constraints are hard gates, never weights. Evacuation is never trad
 - **Undo:** `undo.ts` gains a multi-zone snapshot step and **redo**.
 - **Canvas:** ghosts, arrows, proposed doors and routes.
 - **Tests:** 11 new. |
+| Audit fixes (before M7) | **done**: panels stay mounted across tab switches (no lost results or cancelled searches); shared `round`/`distance` helpers; memoized route table; manual UI regression checklist; 2 server-render regression tests. |
 | M7 Alternatives | not started |

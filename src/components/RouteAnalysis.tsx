@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import type { EgressAnalysis } from "../domain/egress";
 import type { HabitatScenario } from "../domain/types";
@@ -7,7 +8,9 @@ type Props = { scenario: HabitatScenario; egress: EgressAnalysis; dragging: bool
 const REASON = { "door-blocked": "Door blocked", "no-path": "No route", "no-exit": "No exit" } as const;
 
 // Live route table: recalculated after each completed edit (not during a drag).
-export function RouteAnalysis({ scenario, egress, dragging, selectedId, onSelect }: Props) {
+// Memoized: during a drag App passes the frozen scenario and the same egress, so the table does not
+// re-render on every pointer move.
+export const RouteAnalysis = memo(function RouteAnalysis({ scenario, egress, dragging, selectedId, onSelect }: Props) {
   const a = ASSUMPTIONS;
   const byId = new Map(egress.routes.map((r) => [r.zoneId, r]));
   const rows = [...scenario.zones].sort((p, q) => (byId.get(q.id)?.distanceM ?? Infinity) - (byId.get(p.id)?.distanceM ?? Infinity));
@@ -50,4 +53,4 @@ export function RouteAnalysis({ scenario, egress, dragging, selectedId, onSelect
       )}
     </section>
   );
-}
+});

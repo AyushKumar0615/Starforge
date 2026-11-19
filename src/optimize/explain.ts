@@ -1,4 +1,5 @@
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
+import { round } from "../domain/geometry";
 import type { HabitatScenario, HabitatZone } from "../domain/types";
 import type { Evaluation } from "./constraints";
 import { PRESETS, type Metrics, type Weights } from "./metrics";
@@ -28,8 +29,7 @@ export type Recommendation = {
   after: Evaluation;
 };
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
-const fmt = (n: number) => String(r2(n));
+const fmt = (n: number) => String(round(n));
 const zoneOf = (s: HabitatScenario, id: string) => s.zones.find((z) => z.id === id)!;
 
 // Every quantity we compare, in a fixed order. Null = not available (e.g. no route).

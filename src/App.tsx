@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HabitatCanvas } from "./components/HabitatCanvas";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { OptimizePanel, type PreviewData } from "./components/OptimizePanel";
@@ -133,6 +133,10 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const select = (id: string | null) => { setSelectedId(id); if (!id || !highlight.ids.includes(id)) setHighlight({ ids: [], findingId: null }); };
+  // Same function identity on every render, so the memoized route table is not re-rendered needlessly.
+  const selectRef = useRef(select);
+  selectRef.current = select;
+  const stableSelect = useCallback((id: string) => selectRef.current(id), []);
   const showFinding = (f: Finding) => { setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
 
   const tabBar = (
@@ -183,11 +187,10 @@ export function App() {
         </section>
         <div className="right-col">
         {tabBar}
-        {tab === "optimize" ? (
-          <OptimizePanel scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips} />
-        ) : (
-        <ResultsPanel routes={<RouteAnalysis scenario={scenario} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={select} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
-        )}
+        {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
+            search or loses suggestions, progress or the apply history. */}
+        <OptimizePanel visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips} />
+        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeSource.current} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>
 

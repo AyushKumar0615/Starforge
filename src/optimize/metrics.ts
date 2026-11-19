@@ -1,8 +1,8 @@
 import { audit } from "../domain/audit";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { analyseEgress, cellCentre, doorCells, shortestPaths, startPoint, type EgressAnalysis } from "../domain/egress";
-import { gap } from "../domain/geometry";
-import type { AuditResult, DailyTrip, HabitatScenario, Point, ZoneType } from "../domain/types";
+import { distance, gap, round } from "../domain/geometry";
+import type { AuditResult, DailyTrip, HabitatScenario, ZoneType } from "../domain/types";
 
 // OPTIMIZATION METRICS (ORBITAL 2.1, milestone M1). Pure, deterministic, no UI.
 // Every value is a measurement on the current layout under the prototype assumptions; none is a
@@ -36,8 +36,6 @@ export const PRESETS: Record<PresetId, { label: string; weights: Weights }> = {
   balanced: { label: "Balanced", weights: { e: 0.3, c: 0.3, s: 0.2, m: 0.2 } },
 };
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
-const dist = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
 
 export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, precomputed?: { audit?: AuditResult; egress?: EgressAnalysis }): Metrics {
   const eg = precomputed?.egress ?? analyseEgress(s, a);
@@ -48,7 +46,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
   // ---- violation sizes, read from audit evidence ----
   const num = (v: unknown) => (typeof v === "number" ? v : 0);
   const sizes: Record<string, number> = {};
-  const add = (id: string, v: number) => (sizes[id] = r2((sizes[id] ?? 0) + Math.max(0, v)));
+  const add = (id: string, v: number) => (sizes[id] = round((sizes[id] ?? 0) + Math.max(0, v)));
   for (const f of result.findings) {
     const e = f.evidence ?? {};
     switch (f.ruleId) {
@@ -65,14 +63,14 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
       default: add(f.ruleId, 1); // EGR-01, EGR-03: no natural size; count
     }
   }
-  const errorSize = r2((sizes["GEO-01"] ?? 0) + (sizes["GEO-02"] ?? 0) + (sizes["EGR-02"] ?? 0));
-  const warningSize = r2(result.findings.filter((f) => f.severity === "warning").reduce((t, f, i, all) => (all.findIndex((x) => x.ruleId === f.ruleId) === i ? t + (sizes[f.ruleId] ?? 0) : t), 0));
+  const errorSize = round((sizes["GEO-01"] ?? 0) + (sizes["GEO-02"] ?? 0) + (sizes["EGR-02"] ?? 0));
+  const warningSize = round(result.findings.filter((f) => f.severity === "warning").reduce((t, f, i, all) => (all.findIndex((x) => x.ruleId === f.ruleId) === i ? t + (sizes[f.ruleId] ?? 0) : t), 0));
 
   // ---- E: evacuation ----
   const routes = eg.routes;
   const evacuation = {
     longestM: eg.evacuation.longestRouteM,
-    meanM: routes.length ? r2(routes.reduce((t, r) => t + r.distanceM, 0) / routes.length) : 0,
+    meanM: routes.length ? round(routes.reduce((t, r) => t + r.distanceM, 0) / routes.length) : 0,
     routes: routes.length,
     clear: routes.filter((r) => r.status === "clear").length,
     restricted: routes.filter((r) => r.status === "restricted").length,
@@ -88,7 +86,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     if (!fieldCache.has(t)) {
       const legs = new Map<number, number>();
       for (const z of s.zones.filter((z) => z.type === t))
-        for (const k of doorCells(g, z, a)) if (g.free[k]) legs.set(k, Math.min(legs.get(k) ?? Infinity, dist(startPoint(g, z, k, a), cellCentre(g, k))));
+        for (const k of doorCells(g, z, a)) if (g.free[k]) legs.set(k, Math.min(legs.get(k) ?? Infinity, distance(startPoint(g, z, k, a), cellCentre(g, k))));
       fieldCache.set(t, shortestPaths(g, g.free, [...legs.keys()].sort((p, q) => p - q), (k) => legs.get(k)!).dist);
     }
     return fieldCache.get(t)!;
@@ -98,13 +96,13 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     const from = s.zones.filter((z) => z.type === t.a);
     if (!from.length || !s.zones.some((z) => z.type === t.b)) return { ...t, meanDistanceM: null, status: "missing-type" };
     const field = fieldFrom(t.b);
-    const ds = from.map((z) => doorCells(g, z, a).filter((k) => g.free[k]).reduce((m, k) => Math.min(m, field[k] + dist(startPoint(g, z, k, a), cellCentre(g, k))), Infinity));
+    const ds = from.map((z) => doorCells(g, z, a).filter((k) => g.free[k]).reduce((m, k) => Math.min(m, field[k] + distance(startPoint(g, z, k, a), cellCentre(g, k))), Infinity));
     if (ds.some((d) => d === Infinity)) return { ...t, meanDistanceM: null, status: "unreachable" };
     const mean = ds.reduce((x, y) => x + y, 0) / ds.length;
     perCrew += mean * t.perCrewPerDay;
-    return { ...t, meanDistanceM: r2(mean), status: "ok" };
+    return { ...t, meanDistanceM: round(mean), status: "ok" };
   });
-  const circulation = { perCrewMPerDay: r2(perCrew), totalMPerDay: r2(perCrew * s.crewSize), pairs };
+  const circulation = { perCrewMPerDay: round(perCrew), totalMPerDay: round(perCrew * s.crewSize), pairs };
 
   // ---- S: space utilization ----
   let free = 0, unreachable = 0, sliver = 0, usable = 0;
@@ -117,15 +115,15 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
   }
   const reachableFree = free - unreachable;
   const space = {
-    floorM2: r2(g.N * cellM2),
-    occupiedM2: r2((g.N - free) * cellM2),
-    usableFreeM2: r2(usable * cellM2),
-    unreachableM2: r2(unreachable * cellM2),
-    sliverM2: r2(sliver * cellM2),
-    wastedM2: r2((unreachable + sliver) * cellM2),
+    floorM2: round(g.N * cellM2),
+    occupiedM2: round((g.N - free) * cellM2),
+    usableFreeM2: round(usable * cellM2),
+    unreachableM2: round(unreachable * cellM2),
+    sliverM2: round(sliver * cellM2),
+    wastedM2: round((unreachable + sliver) * cellM2),
     freeRegions: countRegions(g.free, g.nx, g.ny),
-    largestFreeRectM2: r2(largestRect(g.free, g.nx, g.ny) * cellM2),
-    circulationShare: reachableFree ? r2(eg.routeCells.reduce((t, v) => t + v, 0) / reachableFree) : 0,
+    largestFreeRectM2: round(largestRect(g.free, g.nx, g.ny) * cellM2),
+    circulationShare: reachableFree ? round(eg.routeCells.reduce((t, v) => t + v, 0) / reachableFree) : 0,
   };
 
   // ---- M: soft margin shortfall ----
@@ -142,7 +140,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
   return {
     errors: result.findings.filter((f) => f.severity === "error").length,
     warnings: result.findings.filter((f) => f.severity === "warning").length,
-    errorSize, warningSize, violationSizes: sizes, evacuation, circulation, space, marginShortfallM: r2(margin),
+    errorSize, warningSize, violationSizes: sizes, evacuation, circulation, space, marginShortfallM: round(margin),
   };
 }
 

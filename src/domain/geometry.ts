@@ -1,4 +1,4 @@
-import type { Rect } from "./types";
+import type { Point, Rect } from "./types";
 
 const EPS = 1e-9;
 
@@ -27,3 +27,4 @@ export function insideBounds(r: Rect, width: number, length: number): boolean {
 }
 
 export const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
+export const distance = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
