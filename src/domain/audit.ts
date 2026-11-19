@@ -1,5 +1,5 @@
 import { ASSUMPTIONS, volumeTarget, type Assumptions } from "./assumptions";
-import { analyseEgress, exitClearance } from "./egress";
+import { analyseEgress, exitClearance, type EgressAnalysis } from "./egress";
 import { area, gap, insideBounds, overlapArea, overlaps, round } from "./geometry";
 import { ZONE_TYPES, type AuditResult, type Category, type Finding, type HabitatScenario, type HabitatZone, type Severity } from "./types";
 
@@ -17,7 +17,8 @@ function finding(ruleId: string, severity: Severity, category: Category, zones: 
 
 const pairs = <T,>(xs: T[]) => xs.flatMap((a, i) => xs.slice(i + 1).map((b) => [a, b] as const));
 
-export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date()): AuditResult {
+// `egress` may be passed in when the caller already analysed this exact scenario (saves a second run).
+export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date(), egress?: EgressAnalysis): AuditResult {
   const { width: W, length: L, clearHeight: H } = s.habitat;
   const f: Finding[] = [];
 
@@ -77,7 +78,7 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
 
   // EGR-01 / 04 / 05 / 06 (route model in egress.ts), EGR-02 / 03 (exit geometry)
-  const eg = analyseEgress(s, a);
+  const eg = egress ?? analyseEgress(s, a);
   if (!s.exits.length) f.push(finding("EGR-01", "error", "egress", [], "No emergency exit defined", "The habitat has no exit, so no zone can be evacuated.", "Add an exit in Scenario setup."));
   else
     for (const z of s.zones) {

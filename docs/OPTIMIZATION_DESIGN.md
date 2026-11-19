@@ -316,4 +316,11 @@ Also: safety constraints are hard gates, never weights. Evacuation is never trad
 - `SearchResult.preset` is stored, and `explain()` reads its weights, so the reason always matches the goal searched for.
 - Make-room text states the exact safety guarantee and lists every trade-off.
 - Regression tests cover repair order and that no step reintroduces an error. The repair-order test was checked to fail against the old order. |
-| M5 Worker + performance | in progress |
+| M5 Worker + performance | **done**:
+- **Worker protocol:** `protocol.ts` (pure handler), `worker.ts` (thin Web Worker), `client.ts` (`OptimizerClient`).
+- **Runs:** one run at a time; run IDs drop messages from older runs; `isStale()` compares layout keys; cancel terminates the worker and keeps the steps already received; progress and step streaming.
+- **Failures:** watchdog. If the worker cannot start, crashes, goes silent or cannot receive the layout, the search runs in the page with a 500 k budget and says so. An optimizer error is reported as failed.
+- **Cache:** `cache.ts`, keyed on every input that affects an evaluation plus an assumptions fingerprint; scoped to the starting layout; fill-then-stop at 1 M cells. Work is counted for cache hits, so results never change.
+- **Engine:** `Grid` is plain data now (`cellRect`/`cellCentre` are functions). The audit can reuse a precomputed route analysis (one engine run per evaluation). `routeCells` is a byte array.
+- **Tests:** 17 new. |
+| M6 UI: recommendations | not started |

@@ -11,8 +11,8 @@ import { evaluate, type Metrics } from "./metrics";
 export type Evaluation = { scenario: HabitatScenario; audit: AuditResult; egress: EgressAnalysis; metrics: Metrics };
 
 export function evaluateFull(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Evaluation {
-  const result = audit(s, a, new Date(0));
   const egress = analyseEgress(s, a);
+  const result = audit(s, a, new Date(0), egress); // one engine run shared by audit and metrics
   return { scenario: s, audit: result, egress, metrics: evaluate(s, a, { audit: result, egress }) };
 }
 

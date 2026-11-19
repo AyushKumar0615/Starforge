@@ -60,7 +60,7 @@ export type EgressAnalysis = {
   // For optimization metrics: the grid, distance from the exit over any free floor, and cells used by routes.
   grid: Grid;
   anyDist: Float64Array;
-  routeCells: Set<number>;
+  routeCells: Uint8Array; // 1 = some route passes this cell (compact: one byte per cell)
 };
 
 // Minimal binary heap of [cost, index] for Dijkstra.
@@ -105,9 +105,10 @@ export type Grid = {
   exitCells: number[];
   exitPoint: Map<number, Point>;
   blockedExitIds: string[];
-  cellRect: (k: number) => Rect;
-  centre: (k: number) => Point;
 };
+// Plain data only (no functions), so analyses can be copied to and from a Web Worker.
+export const cellRect = (g: Grid, k: number): Rect => ({ x: (k % g.nx) * g.st, y: Math.floor(k / g.nx) * g.st, width: g.st, length: g.st });
+export const cellCentre = (g: Grid, k: number): Point => ({ x: (k % g.nx + 0.5) * g.st, y: (Math.floor(k / g.nx) + 0.5) * g.st });
 
 export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Grid {
   const { width: W, length: L } = s.habitat;
@@ -115,7 +116,6 @@ export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Gri
   const nx = Math.max(0, Math.floor(W / st + EPS));
   const ny = Math.max(0, Math.floor(L / st + EPS));
   const N = nx * ny;
-  const cellRect = (k: number): Rect => ({ x: (k % nx) * st, y: Math.floor(k / nx) * st, width: st, length: st });
   const centre = (k: number): Point => ({ x: (k % nx + 0.5) * st, y: (Math.floor(k / nx) + 0.5) * st });
 
   // Rasterise zones: any positive overlap blocks the cell.
@@ -159,7 +159,7 @@ export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Gri
     }
     if (!any) blockedExitIds.push(e.id);
   }
-  return { nx, ny, st, N, free, wide, exitCells, exitPoint, blockedExitIds, cellRect, centre };
+  return { nx, ny, st, N, free, wide, exitCells, exitPoint, blockedExitIds };
 }
 
 // Multi-source Dijkstra over `allowed` cells, 8-connected without corner cutting.
@@ -223,16 +223,18 @@ export function doorCells(g: Grid, z: HabitatZone, a: Assumptions = ASSUMPTIONS)
 // Where a walk from zone z through first cell k starts: the door midpoint, or (no door) the nearest point of the zone.
 export function startPoint(g: Grid, z: HabitatZone, k: number, a: Assumptions = ASSUMPTIONS): Point {
   if (z.door) return midpoint(doorSegment(z.rect, z.door, a));
-  const p = g.centre(k), r = z.rect;
+  const p = cellCentre(g, k), r = z.rect;
   return { x: Math.min(Math.max(p.x, r.x), r.x + r.width), y: Math.min(Math.max(p.y, r.y), r.y + r.length) };
 }
 
 export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): EgressAnalysis {
   const grid = buildGrid(s, a);
-  const { free, wide, exitCells, exitPoint, blockedExitIds, cellRect, centre } = grid;
+  const { free, wide, exitCells, exitPoint, blockedExitIds } = grid;
+  const centre = (k: number) => cellCentre(grid, k);
+  const toRect = (k: number) => cellRect(grid, k);
   const wideRun = shortestPaths(grid, wide, exitCells);
   const anyRun = shortestPaths(grid, free, exitCells);
-  const routeCells = new Set<number>();
+  const routeCells = new Uint8Array(grid.N);
 
   const reachable = new Set<string>();
   const routes: Route[] = [];
@@ -263,11 +265,11 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
     const end = exitPoint.get(path[path.length - 1])!;
     const pts = [start, ...path.map(centre), end];
     const distanceM = round2(run.dist[best] + dist(start, centre(best)) + dist(centre(path[path.length - 1]), end));
-    path.forEach((k) => routeCells.add(k));
+    for (const k of path) routeCells[k] = 1;
     const narrow = path.filter((k) => !wide[k]);
     narrow.forEach((k) => bottleneckSet.add(k));
     reachable.add(z.id);
-    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round2(distanceM / a.walkingSpeed), narrowCells: narrow.map(cellRect) });
+    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round2(distanceM / a.walkingSpeed), narrowCells: narrow.map(toRect) });
   }
 
   const longest = routes.reduce((m, r) => Math.max(m, r.distanceM), 0);
@@ -278,7 +280,7 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
     // Undefined when any zone has no route: the crew there cannot evacuate under this model.
     groupEstimateS: routes.length && !unreachable.size ? round2(a.responseTime + longestTimeS + (s.crewSize - 1) * a.exitHeadway) : null,
   };
-  return { reachable, routes, unreachable, doors, bottlenecks: [...bottleneckSet].sort((p, q) => p - q).map(cellRect), blockedExitIds, evacuation, grid, anyDist: anyRun.dist, routeCells };
+  return { reachable, routes, unreachable, doors, bottlenecks: [...bottleneckSet].sort((p, q) => p - q).map(toRect), blockedExitIds, evacuation, grid, anyDist: anyRun.dist, routeCells };
 }
 
 const dist = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);

@@ -92,3 +92,12 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Budget:** default work budget 3 M grid cell-evaluations.
 
 **Reason:** the earlier simpler versions produced confusing detours (zones pushed into the corridor), could not fix the demo overlap, or ran out of time at 200 zones. That made results machine-dependent.
+
+## D-018 — Worker, cancellation and cache policy (2.1 M5)
+**Decisions:**
+- The optimizer runs in a module Web Worker. **Cancel terminates the worker:** a synchronous search cannot read a cancel message mid-run, and a shared-memory flag (SharedArrayBuffer) would need cross-origin isolation headers. Steps streamed before the cancel are kept; the next run starts a fresh worker (its cache is lost).
+- **Worker failures:** if the worker cannot start, crashes, goes silent for 15 s, or cannot receive the layout, the search runs in the page with a budget capped at 500 k cell-evaluations and says so. Optimizer exceptions are reported, not retried.
+- **Cache:** scoped to the starting layout and filled until 1 M grid cells, then no more additions. LRU eviction thrashed when a run was larger than the cache (the warm run was no faster). The work budget counts cache hits, so a warm cache never changes results.
+- One route analysis per evaluation is shared by `audit()` and `evaluate()`. `Grid` is plain data so results can be copied between threads.
+
+**Reason:** a responsive UI at the 200-zone limit (main thread pauses ≤ 5 ms measured), repeatable results, and a working feature even without workers.

@@ -207,3 +207,34 @@
 - **Repair order:** no partial repair in the demo unless it is a make-room step, and all repairs come before improvements. Mutation check: putting back the old order makes this test fail.
 - **No reintroduced errors:** no step adds a new error id, and the error count never rises.
 - **Partial-repair fallback:** a case where the overlap can only shrink (5 × 3 m habitat) uses partial repairs, each shrinking the error.
+
+## ORBITAL 2.1 M5: worker, cache, cancellation (2026-11-19)
+
+**Automated:** 150 tests pass (133 + 6 cache + 11 client/worker).
+- **Cache:**
+  - Every evaluation input (position, door, name, type, lock, crew, mission, habitat, exit, trip table, assumptions) changes the key.
+  - Layout id, name and dates don't, but a hit returns the caller's own scenario.
+  - Fill-then-stop at the limit; cleared when the starting layout changes.
+  - Cold, warm and no cache give identical suggestions.
+  - Results and recommendations survive `structuredClone`.
+- **Client** (fake worker that runs the real handler and copies every message with `structuredClone`):
+  - Same suggestions as a direct run; steps streamed in order; progress monotonic.
+  - Stale detection: a layout change is stale, a rename is not.
+  - Cancel mid-run keeps the steps received and drops later messages.
+  - A new run cancels the old one, and the old run's messages are ignored.
+  - Worker cannot start, crashes, goes silent (watchdog), or posting fails: each falls back to running in the page with a capped budget and a note.
+  - An optimizer error gives "failed" and the client keeps working.
+  - 200-zone run: progress reported, valid result; the warm re-run is faster with identical suggestions; cancel mid-run works.
+
+**Real browser** (Chromium, real Web Worker via the dev server; pane hidden, so these are main-thread timings, not frame rate):
+- **Demo:** done in the worker in 199 ms, 7 suggestions, 60 progress messages, 7 streamed steps, not stale.
+- **200 zones (60 m):** 2.9 s, 208 evaluations (partial-budget), 9 suggestions, 17 progress messages. The longest main-thread gap during the run was **5 ms**.
+- **Cancel:** after 3 progress messages, stopped within 67 ms, kept 2 steps. A new run afterwards works with a fresh worker.
+- **Warm re-run:** 1.8 s against 2.9 s cold, identical suggestions.
+- **Missing worker script:** fell back to the page and labelled it ("background worker was unavailable"), 6 suggestions with the reduced budget. The app kept working. The only console error was the expected failed load of the missing script.
+
+**Production build:** with the client imported, Vite emits the worker as a separate chunk (`worker-*.js`, 42 kB). Not yet imported by the app (M6).
+
+**Measured along the way:**
+- About 1.16 MB per cached evaluation at 60 m / 200 zones. That was 1.5 MB before sharing one route analysis between audit and metrics and storing `routeCells` as bytes.
+- `evaluateFull` at the limit: 13.8 ms (was about 18.5 ms).

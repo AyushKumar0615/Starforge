@@ -1,6 +1,6 @@
 import { audit } from "../domain/audit";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
-import { analyseEgress, doorCells, shortestPaths, startPoint, type EgressAnalysis } from "../domain/egress";
+import { analyseEgress, cellCentre, doorCells, shortestPaths, startPoint, type EgressAnalysis } from "../domain/egress";
 import { gap } from "../domain/geometry";
 import type { AuditResult, DailyTrip, HabitatScenario, Point, ZoneType } from "../domain/types";
 
@@ -40,8 +40,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const dist = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
 
 export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, precomputed?: { audit?: AuditResult; egress?: EgressAnalysis }): Metrics {
-  const result = precomputed?.audit ?? audit(s, a, new Date(0));
   const eg = precomputed?.egress ?? analyseEgress(s, a);
+  const result = precomputed?.audit ?? audit(s, a, new Date(0), eg);
   const g = eg.grid;
   const cellM2 = g.st * g.st;
 
@@ -88,7 +88,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     if (!fieldCache.has(t)) {
       const legs = new Map<number, number>();
       for (const z of s.zones.filter((z) => z.type === t))
-        for (const k of doorCells(g, z, a)) if (g.free[k]) legs.set(k, Math.min(legs.get(k) ?? Infinity, dist(startPoint(g, z, k, a), g.centre(k))));
+        for (const k of doorCells(g, z, a)) if (g.free[k]) legs.set(k, Math.min(legs.get(k) ?? Infinity, dist(startPoint(g, z, k, a), cellCentre(g, k))));
       fieldCache.set(t, shortestPaths(g, g.free, [...legs.keys()].sort((p, q) => p - q), (k) => legs.get(k)!).dist);
     }
     return fieldCache.get(t)!;
@@ -98,7 +98,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     const from = s.zones.filter((z) => z.type === t.a);
     if (!from.length || !s.zones.some((z) => z.type === t.b)) return { ...t, meanDistanceM: null, status: "missing-type" };
     const field = fieldFrom(t.b);
-    const ds = from.map((z) => doorCells(g, z, a).filter((k) => g.free[k]).reduce((m, k) => Math.min(m, field[k] + dist(startPoint(g, z, k, a), g.centre(k))), Infinity));
+    const ds = from.map((z) => doorCells(g, z, a).filter((k) => g.free[k]).reduce((m, k) => Math.min(m, field[k] + dist(startPoint(g, z, k, a), cellCentre(g, k))), Infinity));
     if (ds.some((d) => d === Infinity)) return { ...t, meanDistanceM: null, status: "unreachable" };
     const mean = ds.reduce((x, y) => x + y, 0) / ds.length;
     perCrew += mean * t.perCrewPerDay;
@@ -112,7 +112,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     if (!g.free[k]) continue;
     free++;
     if (eg.anyDist[k] === Infinity) unreachable++;
-    else if (!g.wide[k] && !eg.routeCells.has(k)) sliver++;
+    else if (!g.wide[k] && !eg.routeCells[k]) sliver++;
     else if (g.wide[k]) usable++;
   }
   const reachableFree = free - unreachable;
@@ -125,7 +125,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     wastedM2: r2((unreachable + sliver) * cellM2),
     freeRegions: countRegions(g.free, g.nx, g.ny),
     largestFreeRectM2: r2(largestRect(g.free, g.nx, g.ny) * cellM2),
-    circulationShare: reachableFree ? r2(eg.routeCells.size / reachableFree) : 0,
+    circulationShare: reachableFree ? r2(eg.routeCells.reduce((t, v) => t + v, 0) / reachableFree) : 0,
   };
 
   // ---- M: soft margin shortfall ----

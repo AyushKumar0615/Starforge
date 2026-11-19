@@ -103,3 +103,11 @@ The MVP uses a flatter structure than §2 because the app is small: `src/domain/
 ## 10. Optimization (2.1, in progress)
 
 `src/optimize/` is pure domain code next to `src/domain/`. `metrics.ts` (M1) calls `audit()` and `analyseEgress()`, and reuses the exported engine helpers `buildGrid`, `shortestPaths`, `doorCells` and `startPoint`. Later milestones add the constraint gate, moves, search, explanations and a Web Worker wrapper. See `docs/OPTIMIZATION_DESIGN.md`.
+
+### 10.1 Threads (M5)
+
+`client.ts` (main thread) ⇄ `worker.ts` (Web Worker) ⇄ `protocol.ts` (`createHandler`: runs `optimize()` and `explain()` with an `EvaluationCache`). Messages are plain data:
+- to the worker: `run`, `clear-cache`
+- from the worker: `progress`, `step`, `done`, `error`
+
+The client drops messages whose `runId` is not the active run and records `inputKey` for `isStale()`. If the worker is unavailable it runs `optimize()` in the page with a reduced budget.

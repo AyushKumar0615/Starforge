@@ -5,6 +5,7 @@ import type { HabitatScenario, HabitatZone, Point, Rect, Side } from "../domain/
 import { evaluateFull, gate, type Evaluation } from "./constraints";
 import { efficiencyCost, PRESETS, type Metrics, type PresetId } from "./metrics";
 import { applyMove, generateMoves, type Move, type MoveOptions } from "./moves";
+import { evaluationKey, type EvaluationCache } from "./cache";
 
 // DETERMINISTIC LOCAL SEARCH (ORBITAL 2.1, M3). Suggests improvements from the given layout; it does
 // NOT find a globally optimal layout. Same input + options → same output (unless cut by wall clock or cancel).
@@ -17,7 +18,12 @@ export type SearchOptions = MoveOptions & {
   maxSteps?: number;
   now?: () => number;
   shouldCancel?: () => boolean;
+  cache?: EvaluationCache; // speeds repeated evaluations; never changes results (work is counted either way)
+  onProgress?: (p: Progress) => void; // called about every PROGRESS_EVERY evaluations and after each accepted step
+  onStep?: (step: Step, index: number) => void; // called once per accepted step, in order
 };
+export type Progress = { phase: Phase; evaluations: number; workUsed: number; workBudget: number; steps: number; elapsedMs: number };
+const PROGRESS_EVERY = 25;
 export type Phase = "repair" | "door" | "improve";
 // `makesRoomFor`: this step only clears space so the next step can repair an error (2-step repair).
 export type Step = { phase: Phase; move: Move; before: Evaluation; after: Evaluation; makesRoomFor?: string[] };
@@ -58,7 +64,11 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
   const maxSteps = opts.maxSteps ?? 60;
   const w = PRESETS[opts.preset].weights;
 
-  const baseline = evaluateFull(input, a);
+  opts.cache?.beginRun(evaluationKey(input, a));
+  const evaluateAny = (s: HabitatScenario) => (opts.cache ? opts.cache.evaluate(s, a) : evaluateFull(s, a));
+  const baseline = evaluateAny(input);
+  let phase: Phase = "repair";
+  const progress = () => opts.onProgress?.({ phase, evaluations, workUsed, workBudget: budget, steps: steps.length, elapsedMs: now() - t0 });
   const cellsPerEval = Math.max(1, baseline.egress.grid.N);
   const J = (m: Metrics) => efficiencyCost(m, baseline.metrics, w);
   let cur = baseline;
@@ -74,8 +84,9 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     if (now() - t0 > deadline) { status = "partial-time"; return null; }
     if (workUsed + cellsPerEval > budget) { status = "partial-budget"; return null; }
     evaluations++;
-    workUsed += cellsPerEval;
-    return evaluateFull(s, a);
+    workUsed += cellsPerEval; // counted for cache hits too, so a warm cache never changes the result
+    if (evaluations % PROGRESS_EVERY === 0) progress();
+    return evaluateAny(s);
   };
   const stopped = () => status !== "complete";
 
@@ -135,10 +146,12 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     return best && { ...best, forZones: [...affected].sort() };
   };
 
-  const accept = (phase: Phase, move: Move, e: Evaluation) => {
-    steps.push({ phase, move, before: cur, after: e });
+  const accept = (p: Phase, move: Move, e: Evaluation, makesRoomFor?: string[]) => {
+    steps.push({ phase: p, move, before: cur, after: e, ...(makesRoomFor ? { makesRoomFor } : {}) });
     seen.add(stateKey(e.scenario));
     cur = e;
+    opts.onStep?.(steps[steps.length - 1], steps.length - 1);
+    progress();
   };
 
   // 1. Repair, in order of preference: a move that removes an error; "make room, then remove an error";
@@ -148,8 +161,7 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     if (full) { accept("repair", full.move, full.e); continue; }
     const pair = !stopped() && makeRoom();
     if (pair) {
-      accept("repair", pair.m1, pair.e1);
-      steps[steps.length - 1].makesRoomFor = pair.forZones;
+      accept("repair", pair.m1, pair.e1, pair.forZones);
       accept("repair", pair.m2, pair.e2);
       continue;
     }
@@ -161,6 +173,7 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     notes.push(`${cur.metrics.errors} error(s) could not be fixed by single moves within the safety constraints. They need a manual change (for example resizing or removing a zone).`);
 
   // 2. Door suggestions for unlocked zones without a door (older layouts).
+  phase = "door";
   for (const z of cur.scenario.zones.filter((x) => !x.door && !x.locked)) {
     if (stopped() || steps.length >= maxSteps) break;
     let best: { e: Evaluation; move: Move; k: number[] } | null = null;
@@ -178,6 +191,7 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
   }
 
   // 3. Improve: fewer/smaller warnings, then efficiency (strict evacuation gate).
+  phase = "improve";
   while (!stopped() && steps.length < maxSteps) {
     const best = round(["repair", "warning", "efficiency"]);
     if (!best) break;
