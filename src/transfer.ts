@@ -1,5 +1,5 @@
 import type { HabitatScenario } from "./domain/types";
-import { scenarioProblems } from "./domain/validate";
+import { scenarioProblems, withSuffix } from "./domain/validate";
 import { SCHEMA_VERSION } from "./storage";
 
 export const FILE_FORMAT = "orbital-layouts";
@@ -27,7 +27,7 @@ export type ImportResult =
 const uniqueName = (name: string, taken: Set<string>) => {
   if (!taken.has(name)) return name;
   for (let i = 1; ; i++) {
-    const n = `${name} (imported${i > 1 ? ` ${i}` : ""})`;
+    const n = withSuffix(name, ` (imported${i > 1 ? ` ${i}` : ""})`);
     if (!taken.has(n)) return n;
   }
 };

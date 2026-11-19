@@ -96,3 +96,22 @@
   - Schema v2, negative width and non-JSON files → red messages, nothing imported.
   - Export all → cleared storage → import → stored data byte-for-byte identical.
   - No console errors.
+
+## Review fixes: data integrity, import safety, performance (2026-11-19)
+
+- Unit tests: 45 pass.
+  - Records that fail validation, including a 3,000-character note and a duplicate id, survive repeated load/save cycles, even saving an empty library.
+  - Suffixed names stay within 2,000 characters and stay valid.
+  - Rejected exits: zero, two, a non-list, width 0 or 11, opening past a corner, off the wall, null position.
+  - 60.5 m habitat and 201 zones rejected.
+  - Mutation test: 198 junk variants never throw, never change saved layouts, and every accepted layout can be audited and opened.
+  - Audit at 60 m with 200 zones runs under 1 s (measured about 47 ms per route calculation).
+- Browser (Chromium, 1366×768):
+  - Zero-exit file rejected; storage untouched.
+  - 200-zone, 60 m layout imported, opened, all routes shown; palette disabled with a limit message.
+  - Drag on that layout: median 4.6 ms per pointer move (p95 13.7, max 23); route recalculation runs once on release (36 ms). The label reads "Routes update when you release" during the drag.
+  - Invalid stored layout with a 3,000-character note: banner shown, kept unchanged through two reload/save cycles.
+  - Name and notes inputs cap at 2,000 characters.
+  - Export all → import into an empty store: identical except the documented "(imported)" rename of a duplicate name.
+  - No console errors.
+- Measured with synthetic pointer events while the browser pane was hidden; the timings are main-thread work per move, not on-screen frame rate.

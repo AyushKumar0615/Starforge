@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { audit } from "../domain/audit";
+import { LIMITS } from "../domain/validate";
 import { newId } from "../scenarioOps";
 import { exportFileName, exportJson, MAX_IMPORT_BYTES, parseImport } from "../transfer";
 import type { AuditResult, HabitatScenario } from "../domain/types";
@@ -101,7 +102,7 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
                       <button className="btn small" onClick={() => onOpen(l)}>Open</button>
                       <button className="btn small" onClick={() => onDuplicate(l)}>Duplicate</button>
                       <button className="btn small" onClick={() => doExport([l])}>Export</button>
-                      <button className="btn small" onClick={() => { const n = prompt("Rename layout", l.name); if (n?.trim()) onRename(l.id, n.trim()); }}>Rename</button>
+                      <button className="btn small" onClick={() => { const n = prompt("Rename layout", l.name); if (n?.trim()) onRename(l.id, n.trim().slice(0, LIMITS.textLength)); }}>Rename</button>
                       <button className="btn small danger" onClick={() => { if (confirm(`Delete “${l.name}”? This cannot be undone.`)) onDelete(l.id); }}>Delete</button>
                     </td>
                   </tr>

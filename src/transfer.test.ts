@@ -51,6 +51,21 @@ describe("import", () => {
     expect(r.ok && r.added[0]).toMatchObject({ id: "b", name: "Alpha (imported 2)" });
   });
 
+  it("keeps suffixed names within the text limit so they stay valid after reload", async () => {
+    const { LIMITS, scenarioProblems } = await import("./domain/validate");
+    const long = "N".repeat(LIMITS.textLength);
+    const r = parseImport(exportJson([{ ...b(), name: long }]), [{ ...a(), name: long }], newId);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.added[0].name).toHaveLength(LIMITS.textLength);
+    expect(r.added[0].name.endsWith(" (imported)")).toBe(true);
+    expect(scenarioProblems(r.added[0])).toEqual([]);
+  });
+
+  it("rejects names and notes over the text limit", () => {
+    expect(err(file([{ ...a(), name: "n".repeat(2001) }]))).toMatch(/name must be text/);
+    expect(err(file([{ ...a(), zones: a().zones.map((z) => ({ ...z, notes: "x".repeat(2001) })) }]))).toMatch(/invalid zone/);
+  });
+
   it("rejects malformed and foreign files", () => {
     expect(err("{not json")).toMatch(/not valid JSON/);
     expect(err("[]")).toMatch(/not an ORBITAL layout file/);
@@ -71,9 +86,53 @@ describe("import", () => {
     expect(bad((s) => (s.zones[0].rect.width = 0))).toMatch(/invalid zone/);
     expect(bad((s) => (s.zones[0].type = "lounge"))).toMatch(/invalid zone/);
     expect(bad((s) => (s.zones[1].id = s.zones[0].id))).toMatch(/duplicate zone id/);
-    expect(bad((s) => (s.exits[0].position = { x: 3, y: 3 }))).toMatch(/boundary/);
+    expect(bad((s) => (s.exits[0].position = { x: 3, y: 3 }))).toMatch(/on one habitat wall/);
     expect(bad((s) => (s.createdAt = "yesterday"))).toMatch(/ISO dates/);
     expect(bad((s) => delete s.zones)).toMatch(/zones/);
+  });
+
+  it("requires exactly one valid exit that fits on a wall", () => {
+    const bad = (exits: unknown) => err(file([{ ...a(), exits }]));
+    const e = a().exits[0]; // west wall, centre y = 4, width 1, habitat 12 × 8
+    expect(bad([])).toMatch(/exactly one exit/);
+    expect(bad([e, { ...e, id: "exit-2", position: { x: 12, y: 4 } }])).toMatch(/exactly one exit/);
+    expect(bad("west")).toMatch(/exactly one exit/);
+    expect(bad([{ ...e, width: 0 }])).toMatch(/exit needs/);
+    expect(bad([{ ...e, width: 11 }])).toMatch(/exit needs/);
+    expect(bad([{ ...e, position: { x: 0, y: 7.8 } }])).toMatch(/on one habitat wall/); // opening sticks past the corner
+    expect(bad([{ ...e, position: { x: 0, y: -1 } }])).toMatch(/on one habitat wall/);
+    expect(bad([{ ...e, position: null }])).toMatch(/exit needs/);
+  });
+
+  it("enforces the 60 m habitat and 200 zone limits", () => {
+    expect(err(file([{ ...a(), habitat: { ...a().habitat, width: 60.5 } }]))).toMatch(/up to 60 m/);
+    const z = a().zones[0];
+    const many = Array.from({ length: 201 }, (_, i) => ({ ...z, id: `z${i}` }));
+    expect(err(file([{ ...a(), zones: many }]))).toMatch(/at most 200/);
+  });
+
+  it("never throws, never changes saved layouts, and only accepts layouts the editor can open", async () => {
+    const { audit } = await import("./domain/audit");
+    const { exitSpec } = await import("./scenarioOps");
+    const saved = Object.freeze([Object.freeze(a())]);
+    const before = JSON.stringify(saved);
+    const junk = [null, undefined, 0, -1, 1e9, NaN, "", "x", [], {}, true];
+    const paths: string[][] = [["id"], ["name"], ["crewSize"], ["missionDurationDays"], ["habitat"], ["habitat", "width"], ["habitat", "shape"], ["exits"], ["exits", "0"], ["exits", "0", "width"], ["exits", "0", "position"], ["exits", "0", "position", "x"], ["zones"], ["zones", "0"], ["zones", "0", "type"], ["zones", "0", "rect"], ["zones", "0", "rect", "width"], ["createdAt"]];
+    let accepted = 0;
+    for (const path of paths)
+      for (const value of junk) {
+        const s: any = structuredClone(b());
+        let o = s;
+        for (const k of path.slice(0, -1)) o = o[k];
+        o[path.at(-1)!] = value;
+        const r = parseImport(JSON.stringify({ format: "orbital-layouts", schemaVersion: 1, scenarios: [s] }), saved as any, newId);
+        if (r.ok) {
+          accepted++;
+          for (const l of r.added) { expect(() => audit(l)).not.toThrow(); expect(() => exitSpec(l)).not.toThrow(); }
+        }
+      }
+    expect(JSON.stringify(saved)).toBe(before);
+    expect(accepted).toBeLessThan(paths.length * junk.length); // the junk really was rejected, not waved through
   });
 
   it("rejects duplicate layout ids inside one file", () => {

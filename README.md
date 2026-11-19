@@ -83,8 +83,8 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo** (toolbar button, ⌘Z / Ctrl+Z) reverses zone delete, add and move/resize, newest first, and reselects the affected zone; it is disabled when there is nothing to undo, and the shortcut is ignored inside text fields and while the saved-layouts dialog is open. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
 | Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
-| Egress | Live route overlay from every zone to the exit; "NO ROUTE" marker on unreachable zones; hatched exit keep-clear area. |
-| Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Invalid records are skipped; unreadable data is copied to `orbital.layouts.unreadable-backup` before anything can overwrite it. |
+| Egress | Route overlay from every zone to the exit, recalculated after each completed edit (drag release, key press, typed value) and hidden while a drag is in progress; "NO ROUTE" marker on unreachable zones; hatched exit keep-clear area. |
+| Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
 | Compare | Tick two saved layouts: score, status, errors, warnings, floor and volume per crew, zones with an exit route, crew and mission. Better values are marked. |
 
@@ -116,7 +116,8 @@ Limitations (say these out loud in the demo if asked):
 - Zones are solid blocks enterable from **any side**: no doors, internal walls, furniture, or hatches.
 - Passage width is checked only on the 0.5 m grid. A 1 m gap that is not aligned to the grid, for example x = 2.25 to 3.25 when snap is off, is treated as blocked, which is the conservative result.
 - Route length, travel time, smoke, lighting, crew mobility, and the number of people evacuating at once are **not** modelled. Only "is there a path" is checked.
-- One exit is editable in the UI; the data model and rule engine support several.
+- Exactly one exit per layout. The rule engine could handle several, but the editor edits one, so validation requires exactly one.
+- Size limits: habitat up to 60 m × 60 m, 200 zones, and 2,000 characters for names and notes. The editor enforces the same limits; the zone palette is disabled at 200 zones.
 - Rectangular, single-level habitat only. Clear height is used only for volume per crew.
 - If an exit is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
 
@@ -147,6 +148,6 @@ src/components/  React UI (canvas, panels, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 38 unit tests: geometry, rules, placement, persistence, undo, import/export
+npm test        # 45 unit tests: geometry, rules, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

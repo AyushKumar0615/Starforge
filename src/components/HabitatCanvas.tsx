@@ -17,13 +17,14 @@ type Props = {
   onSelect: (id: string | null) => void;
   onRectChange: (id: string, rect: Rect) => void;
   onRecordRect: (id: string, before: Rect) => void; // once per completed move/resize, for undo
+  onDragActive: (active: boolean) => void;
   onDelete: (id: string) => void;
 };
 
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDelete }: Props) {
+export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete }: Props) {
   const { width: W, length: L } = scenario.habitat;
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
@@ -42,6 +43,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     drag.current = { id, mode, start: toMetres(e), rect };
+    onDragActive(true);
     onSelect(id);
   };
   const onMove = (e: PointerEvent) => {
@@ -54,6 +56,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
   const endDrag = () => {
     const d = drag.current;
     drag.current = null;
+    if (d) onDragActive(false);
     const z = d && scenario.zones.find((z) => z.id === d.id);
     if (d && z && !sameRect(z.rect, d.rect)) onRecordRect(d.id, d.rect);
   };

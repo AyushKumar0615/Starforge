@@ -104,3 +104,15 @@ describe("addZone placement", () => {
     expect(r.metrics.reachableZoneCount).toBe(7);
   });
 });
+
+describe("performance at the limits", () => {
+  it("audits a 60 m × 60 m habitat with 200 zones quickly", () => {
+    const zones = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: "storage" as const, name: `Z${i}`, rect: { x: (i % 20) * 3, y: Math.floor(i / 20) * 6, width: 2, length: 2 } }));
+    const s: HabitatScenario = { ...demoScenario("t"), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 2.4 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], zones };
+    const t0 = performance.now();
+    const r = audit(s, undefined, T);
+    const ms = performance.now() - t0;
+    expect(r.metrics.reachableZoneCount).toBe(200);
+    expect(ms).toBeLessThan(1000); // generous for slow CI; typically well under 100 ms
+  });
+});

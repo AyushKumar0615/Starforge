@@ -8,6 +8,7 @@ import { analyseEgress } from "./domain/egress";
 import { demoScenario } from "./domain/sample";
 import type { AuditResult, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
 import { addZone, blankScenario, newId } from "./scenarioOps";
+import { LIMITS, withSuffix } from "./domain/validate";
 import { loadLayouts, saveLayouts } from "./storage";
 import { applyUndo, pushUndo, undoLabel, type UndoEntry } from "./undo";
 
@@ -31,11 +32,15 @@ export function App() {
   const saved = library.find((l) => l.id === scenario.id);
   const dirty = !saved || JSON.stringify(saved) !== json;
   const stale = !!result && result.json !== json;
-  const egress = useMemo(() => analyseEgress(scenario), [scenario]);
+  // Routes are recomputed after each completed edit, not on every pointer move of a drag.
+  const [dragging, setDragging] = useState(false);
+  const routeSource = useRef(scenario);
+  if (!dragging) routeSource.current = scenario;
+  const egress = useMemo(() => analyseEgress(routeSource.current), [routeSource.current]);
   const flagged = useMemo(() => new Set(result && !stale ? result.audit.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : []), [result, stale]);
 
   const persist = (next: HabitatScenario[]) => {
-    const err = saveLayouts(next);
+    const err = saveLayouts(next, localStorage, initialLibrary.kept);
     if (err) { setNotice(err); return false; }
     setLibrary(next);
     setNotice(undefined);
@@ -65,7 +70,9 @@ export function App() {
     setScenario((s) => ({ ...s, zones: s.zones.filter((z) => z.id !== id) }));
     setSelectedId(null);
   };
+  const canAdd = scenario.zones.length < LIMITS.zones;
   const add = (t: ZoneType) => {
+    if (!canAdd) return;
     const r = addZone(scenario, t);
     record({ kind: "add", zoneId: r.id, name: r.scenario.zones.at(-1)!.name });
     setScenario(r.scenario);
@@ -116,7 +123,7 @@ export function App() {
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
 
       <main className="workspace">
-        <ScenarioPanel scenario={scenario} onChange={setScenario} onAddZone={add} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} />
+        <ScenarioPanel scenario={scenario} onChange={setScenario} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} />
         <section className="stage" aria-label="Habitat editor">
           <div className="stage-bar">
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
@@ -124,11 +131,11 @@ export function App() {
             <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>
             <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show egress routes</label>
             <span className="legend"><span className="lg-route" /> Route to exit (simplified 1 m-wide grid model) <span className="lg-clear" /> Exit keep-clear</span>
-            <span className="legend right">{egress.reachable.size}/{scenario.zones.length} zones reach an exit</span>
+            <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${scenario.zones.length} zones reach an exit`}</span>
           </div>
           <div className="canvas-wrap">
             {scenario.zones.length === 0 && <div className="canvas-empty">Empty habitat. Add zones from the palette on the left.</div>}
-            <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes} snap={snap} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
+            <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
           </div>
         </section>
         <ResultsPanel result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
@@ -136,7 +143,7 @@ export function App() {
 
       <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={scenario.id} warning={notice}
         onOpen={(s) => { if (replaceScenario(s)) setLibOpen(false); }}
-        onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: `${s.name} (copy)`, createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}
+        onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: withSuffix(s.name, " (copy)"), createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}
         onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === scenario.id) { setScenario((s) => ({ ...s, name })); setBaseline((b) => JSON.stringify({ ...JSON.parse(b), name })); } }}
         onDelete={(id) => persist(library.filter((l) => l.id !== id))}
         onImport={(added) => persist([...library, ...added])} />

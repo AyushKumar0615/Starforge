@@ -1,5 +1,6 @@
 import type { HabitatScenario, Rect, ZoneType } from "../domain/types";
 import { ZONE_TYPES } from "../domain/types";
+import { LIMITS } from "../domain/validate";
 import { exitSpec, placeExit, type Wall } from "../scenarioOps";
 import { ZONE_META } from "../zoneMeta";
 import { NumberField } from "./NumberField";
@@ -8,12 +9,13 @@ type Props = {
   scenario: HabitatScenario;
   onChange: (s: HabitatScenario) => void;
   onAddZone: (t: ZoneType) => void;
+  canAdd: boolean;
   selectedId: string | null;
   onRectChange: (id: string, r: Rect) => void;
   onDelete: (id: string) => void;
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, onRectChange, onDelete }: Props) {
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete }: Props) {
   const ex = exitSpec(s);
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
     const next = { ...s, habitat: { ...s.habitat, ...patch } };
@@ -27,7 +29,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, on
       <section>
         <h2>Mission scenario</h2>
         <label className="field"><span className="field-label">Scenario name</span>
-          <input value={s.name} onChange={(e) => onChange({ ...s, name: e.target.value })} />
+          <input value={s.name} maxLength={LIMITS.textLength} onChange={(e) => onChange({ ...s, name: e.target.value })} />
         </label>
         <div className="row2">
           <NumberField label="Crew" value={s.crewSize} integer min={1} max={100} onCommit={(n) => onChange({ ...s, crewSize: n })} />
@@ -55,18 +57,19 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, on
         <h2>Add zone</h2>
         <div className="palette">
           {ZONE_TYPES.map((t) => (
-            <button key={t} className="palette-btn" onClick={() => onAddZone(t)} title={`Add a ${ZONE_META[t].label} zone`}>
+            <button key={t} className="palette-btn" disabled={!canAdd} onClick={() => onAddZone(t)} title={`Add a ${ZONE_META[t].label} zone`}>
               <span className="swatch" style={{ background: ZONE_META[t].color }}>{ZONE_META[t].code}</span>+ {ZONE_META[t].label}
             </button>
           ))}
         </div>
+        {!canAdd && <p className="hint">Zone limit reached ({LIMITS.zones}). Delete a zone to add another.</p>}
       </section>
 
       <section>
         <h2>Selected zone</h2>
         {!zone ? <p className="empty">Click a zone on the canvas to edit it. Drag to move, drag the corner handle to resize. Keyboard: Tab to a zone, arrows move, Shift+arrows resize, Delete removes.</p> : (
           <div className="inspector">
-            <label className="field"><span className="field-label">Name</span><input value={zone.name} onChange={(e) => updateZone({ name: e.target.value })} /></label>
+            <label className="field"><span className="field-label">Name</span><input value={zone.name} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ name: e.target.value })} /></label>
             <label className="field"><span className="field-label">Type</span>
               <select value={zone.type} onChange={(e) => updateZone({ type: e.target.value as ZoneType })}>
                 {ZONE_TYPES.map((t) => <option key={t} value={t}>{ZONE_META[t].label}</option>)}
@@ -78,7 +81,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, on
               <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
               <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
             </div>
-            <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} onChange={(e) => updateZone({ notes: e.target.value })} /></label>
+            <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ notes: e.target.value })} /></label>
             <button className="btn danger" onClick={() => onDelete(zone.id)}>Delete zone</button>
           </div>
         )}

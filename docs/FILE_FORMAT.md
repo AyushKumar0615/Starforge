@@ -51,10 +51,10 @@ The whole file is rejected, and nothing is imported, if any of these apply:
 - `scenarios` is empty or has more than 500 entries.
 - Two layouts in the file share an `id`.
 - Any layout fails validation (`src/domain/validate.ts`):
-  - **Layout fields:** id and name are strings. Crew is a whole number from 1 to 1000. Mission is 1 to 100,000 days. `createdAt` and `updatedAt` are ISO dates.
-  - **Habitat:** a rectangle with width and length above 0 and at most 100 m, and clear height above 0 and at most 20 m.
-  - **Exits:** at most 20, with unique ids, positive width, and centred on the boundary.
-  - **Zones:** at most 500, with unique ids and one of the seven types. Width and length are above 0 and at most 100 m, x/y are within ±1000 m, and notes are text if present.
+  - **Layout fields:** a non-empty id, and a name of at most 2,000 characters. Crew is a whole number from 1 to 1000. Mission is 1 to 100,000 days. `createdAt` and `updatedAt` are ISO dates.
+  - **Habitat:** a rectangle with width and length above 0 and at most 60 m, and clear height above 0 and at most 20 m.
+  - **Exit:** exactly one, with an id and a width above 0 and at most 10 m. The whole opening (centre ± width/2) must lie on one wall: x = 0 or the habitat width, or y = 0 or the habitat length. Files with zero or several exits are rejected because the editor edits one.
+  - **Zones:** at most 200, with unique ids and one of the seven types. Width and length are above 0 and at most 100 m, x/y are within ±1000 m, and the name and notes are at most 2,000 characters.
 
 The error message names the first invalid layout and up to three problems. The same validation runs when saved layouts are loaded from browser storage.
 

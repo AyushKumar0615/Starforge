@@ -47,3 +47,15 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 ## D-011 — JSON import/export without overwrite
 **Decision:** The export file reuses the storage envelope plus a `format` marker (`src/transfer.ts`). Import validates the whole file before changing anything, and only appends layouts: identical layouts are skipped, id clashes get a new id, and name clashes get a suffix. Validation now has upper limits that the editor inputs share.
 **Reason:** A file from anywhere must not be able to destroy saved work or freeze the route search with enormous dimensions.
+
+## D-012 — Never drop stored layouts that fail validation
+**Decision:** `loadLayouts` keeps records that fail validation in a `kept` list, and `saveLayouts` writes them back unchanged under `unloadable` on every save. Names and notes are limited to 2,000 characters in both the inputs and validation, and suffixes such as "(copy)" or "(imported)" are clipped to fit.
+**Reason:** Before this, a too-long note made a layout invalid on reload, and the next save erased it.
+
+## D-013 — Exactly one exit
+**Decision:** Validation requires exactly one exit, whose whole opening lies on one wall (marked `shortcut:` in `validate.ts`).
+**Reason:** The editor reads and writes `exits[0]` only. Zero exits crashed the page on open; extra exits were silently dropped on the next edit.
+
+## D-014 — Size limits and route timing
+**Decision:** Habitat at most 60 m per side and at most 200 zones, matching the editor. Routes are recalculated after each completed edit, not on every pointer move while dragging; the overlay is hidden during a drag. This supersedes the "updates live" part of D-007.
+**Reason:** One route calculation takes about 47 ms at 60 m with 200 zones, and about 160 ms at the old 100 m / 500-zone limits. Running it on every pointer move made dragging stutter.
