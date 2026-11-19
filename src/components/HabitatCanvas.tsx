@@ -87,6 +87,9 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
       role="application" aria-label={`Habitat floor plan, ${W} by ${L} metres. Select a zone, then use arrow keys to move it, Shift+arrows to resize, Delete to remove.`}
       onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerDown={() => onSelect(null)}>
       <defs>
+        <pattern id="bhatch" width="0.2" height="0.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <line x1="0" y1="0" x2="0" y2="0.2" className="bhatch" />
+        </pattern>
         <pattern id="hatch" width="0.25" height="0.25" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2="0.25" className="hatch" />
         </pattern>
@@ -117,6 +120,8 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
         const hl = highlightIds.includes(z.id);
         const small = r.width < 1.6 || r.length < 1.2;
         const noRoute = scenario.exits.length > 0 && !egress.reachable.has(z.id);
+        const why = egress.unreachable.get(z.id);
+        const door = egress.doors.get(z.id);
         return (
           <g key={z.id} className={`zone${sel ? " selected" : ""}${hl ? " highlight" : ""}${flaggedIds.has(z.id) ? " flagged" : ""}`}
             tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${flaggedIds.has(z.id) ? ", has issues" : ""}`}
@@ -126,15 +131,25 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
             <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}</text>
             {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
             {!small && (!noRoute || r.width >= 2.8) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
-            {noRoute && <text x={r.x + r.width - 0.12} y={r.y + r.length - 0.18} className="no-route" textAnchor="end">{r.width >= 1.4 ? "NO ROUTE" : "✕"}</text>}
+            {noRoute && <text x={r.x + r.width - 0.12} y={r.y + r.length - 0.18} className="no-route" textAnchor="end">{r.width >= 2.2 && why === "door-blocked" ? "DOOR BLOCKED" : r.width >= 1.4 ? "NO ROUTE" : "✕"}</text>}
+            {door?.segment && <line x1={door.segment[0].x} y1={door.segment[0].y} x2={door.segment[1].x} y2={door.segment[1].y} className={`door${door.blocked ? " blocked" : ""}`} />}
             {sel && <rect x={r.x + r.width - 0.3} y={r.y + r.length - 0.3} width={0.45} height={0.45} className="handle" onPointerDown={(e) => startDrag(e, z.id, "resize", r)} aria-hidden />}
           </g>
         );
       })}
 
-      {showRoutes && egress.routes.map((rt) => (
-        <polyline key={rt.zoneId} points={rt.points.map((p) => `${p.x},${p.y}`).join(" ")} className={`route${rt.zoneId === selectedId || highlightIds.includes(rt.zoneId) ? " active" : ""}`} />
-      ))}
+      {showRoutes && egress.bottlenecks.map((c) => <rect key={`b${c.x},${c.y}`} x={c.x} y={c.y} width={c.width} height={c.length} className="bottleneck" fill="url(#bhatch)" />)}
+      {showRoutes && egress.routes.map((rt) => {
+        const active = rt.zoneId === selectedId || highlightIds.includes(rt.zoneId);
+        const p0 = rt.points[0];
+        return (
+          <g key={rt.zoneId} className={`route ${rt.status}${active ? " active" : ""}`}>
+            <polyline points={rt.points.map((p) => `${p.x},${p.y}`).join(" ")} />
+            <circle cx={p0.x} cy={p0.y} r={active ? 0.14 : 0.09} />
+            {active && <text x={p0.x > W / 2 ? p0.x - 0.2 : p0.x + 0.2} y={p0.y - 0.2} textAnchor={p0.x > W / 2 ? "end" : "start"} className="route-label">{rt.distanceM} m · {Math.round(rt.timeS)} s{rt.status === "restricted" ? " · narrow" : ""}</text>}
+          </g>
+        );
+      })}
     </svg>
   );
 }

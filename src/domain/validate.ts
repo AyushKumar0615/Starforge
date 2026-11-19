@@ -7,6 +7,7 @@ export const LIMITS = { habitatSide: 60, clearHeight: 20, crew: 1000, missionDay
 // Appends a suffix such as " (copy)" while keeping the name within the text limit.
 export const withSuffix = (name: string, suffix: string) => name.slice(0, LIMITS.textLength - suffix.length) + suffix;
 
+const SIDES = ["north", "south", "east", "west"];
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const pos = (v: unknown) => num(v) && v > 0;
 const inRange = (v: unknown, lo: number, hi: number) => num(v) && v >= lo && v <= hi;
@@ -47,7 +48,7 @@ export function scenarioProblems(v: unknown): string[] {
     const ids = new Set<string>();
     for (const z of v.zones) {
       const c = LIMITS.coordinate;
-      if (!obj(z) || !str(z.id, 200) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !inRange(z.rect.x, -c, c) || !inRange(z.rect.y, -c, c) || !pos(z.rect.width) || !pos(z.rect.length) || z.rect.width > LIMITS.zoneSide || z.rect.length > LIMITS.zoneSide || (z.notes !== undefined && !str(z.notes))) {
+      if (!obj(z) || !str(z.id, 200) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !inRange(z.rect.x, -c, c) || !inRange(z.rect.y, -c, c) || !pos(z.rect.width) || !pos(z.rect.length) || z.rect.width > LIMITS.zoneSide || z.rect.length > LIMITS.zoneSide || (z.notes !== undefined && !str(z.notes)) || (z.door !== undefined && !(obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide)))) {
         p.push(`invalid zone${obj(z) && typeof z.name === "string" ? ` “${z.name.slice(0, 40)}”` : ""}`);
         continue;
       }

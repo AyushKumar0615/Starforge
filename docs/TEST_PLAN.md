@@ -115,3 +115,36 @@
   - Export all → import into an empty store: identical except the documented "(imported)" rename of a duplicate name.
   - No console errors.
 - Measured with synthetic pointer events while the browser pane was hidden; the timings are main-thread work per move, not on-screen frame rate.
+
+## ORBITAL 2.0 Phase 1: evacuation engine (2026-11-19)
+
+- Unit tests: 61 pass (the 45 existing tests plus 16 in `src/domain/egress.test.ts`).
+  - Pathfinding:
+    - Open-floor distance is within 10 % of the straight line, and walk time = distance ÷ speed.
+    - A wall with a gap forces a detour that never crosses the wall.
+    - A fully blocked corridor gives EGR-01 "no-path" and no group estimate.
+    - Routes never pass between two zones that touch only at a corner.
+    - A 60 m × 60 m habitat is routed within its boundary.
+    - A habitat size that isn't a multiple of 0.5 m works.
+  - Doors:
+    - The route starts at the door, and a door on the far side adds about 3 m.
+    - A door facing the habitat wall or a neighbouring zone is blocked, with the reason stated.
+    - The door offset is clamped after a resize.
+    - Zones without a door are routable, get EGR-05 info and lose no score.
+    - Old door-less layouts validate; bad doors are rejected.
+  - Bottlenecks:
+    - A 0.5 m gap gives a restricted route, hatched cells and an EGR-04 warning.
+    - A 1 m gap is not a bottleneck.
+    - A longer clear route is chosen over a shorter narrow one.
+  - Time: the group-estimate formula is checked, and EGR-06 fires at crew 120 but not for the demo.
+  - Placement: adding all seven types to an empty habitat gives every zone a door and a clear route.
+- Browser (Chromium):
+  - The demo shows 7 clear routes with doors, distances and times, and a group estimate of 43 s.
+  - Stretching Exercise to leave a 0.5 m gap → 2 narrow routes, 4 hatched bottleneck cells, two EGR-04 warnings with locations.
+  - Galley door turned to the north wall → red blocked-door marker, "DOOR BLOCKED", an EGR-01 "Door of Galley is blocked" finding, and "Door blocked" in the route table.
+  - Drag with synthetic pointer events: route table values unchanged and overlay hidden during the drag; recalculated on release (7.02 → 8.02 m).
+  - A legacy 200-zone, 60 m layout without doors imports, opens, shows "any side" tags and one EGR-05 info finding.
+    - Drag on that layout: median 9.2 ms per pointer move (max 12.3), 20 ms recalculation on release (main-thread time with the pane hidden; not on-screen frame rate).
+  - 375 px phone width: no horizontal overflow.
+  - No console errors.
+- Multiple exits: not tested end to end, because validation allows exactly one (limitation kept).

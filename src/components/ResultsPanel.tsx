@@ -1,16 +1,19 @@
 import { ASSUMPTIONS } from "../domain/assumptions";
 import type { AuditResult, Finding } from "../domain/types";
 
-type Props = { result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
+import type { ReactNode } from "react";
+
+type Props = { routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ result, stale, onRun, onFinding, activeFindingId }: Props) {
+export function ResultsPanel({ routes, result, stale, onRun, onFinding, activeFindingId }: Props) {
   if (!result)
     return (
       <aside className="panel right" aria-label="Audit results">
-        <h2>Layout audit</h2>
+          {routes}
+      <h2>Layout audit</h2>
         <div className="empty-state">
           <p>Checks have not been run on this layout yet.</p>
           <button className="btn primary" onClick={onRun}>Run habitat audit</button>
@@ -24,6 +27,7 @@ export function ResultsPanel({ result, stale, onRun, onFinding, activeFindingId 
   const m = result.metrics;
   return (
     <aside className="panel right" aria-label="Audit results">
+      {routes}
       <h2>Layout audit</h2>
       {stale && (
         <div className="stale" role="status">
@@ -88,7 +92,8 @@ export function ResultsPanel({ result, stale, onRun, onFinding, activeFindingId 
           <li>Sleep area: {ASSUMPTIONS.sleepAreaPerCrew} m² per crew member. Storage: {ASSUMPTIONS.storageAreaPerCrewDay} m² per crew member per day.</li>
           <li>Conflict pairs (closer than {ASSUMPTIONS.adjacencyDistance} m): {ASSUMPTIONS.conflictPairs.map((p) => p.join("–")).join(", ")}.</li>
           <li>Noise: {ASSUMPTIONS.noisyZones.join(", ")} at least {ASSUMPTIONS.noiseSeparation} m from {ASSUMPTIONS.quietZones.join(", ")}.</li>
-          <li>Egress: {ASSUMPTIONS.minPassageWidth} m clear passage on a {ASSUMPTIONS.gridStep} m grid; {ASSUMPTIONS.exitClearanceDepth} m keep-clear area at each exit. Zones are treated as solid blocks with access from any side.</li>
+          <li>Egress: shortest walkable path on a {ASSUMPTIONS.gridStep} m grid from each zone's {ASSUMPTIONS.doorWidth} m door to the exit. Passages under {ASSUMPTIONS.minPassageWidth} m are "narrow" (EGR-04). {ASSUMPTIONS.exitClearanceDepth} m keep-clear area at the exit. Zones without a door are assumed open on every side.</li>
+          <li>Time: walking {ASSUMPTIONS.walkingSpeed} m/s; group estimate adds {ASSUMPTIONS.responseTime} s response and {ASSUMPTIONS.exitHeadway} s per extra person at the exit; target {ASSUMPTIONS.evacuationTarget} s (EGR-06). Indicative only.</li>
           <li>Scoring: each category starts at its maximum; −{ASSUMPTIONS.deduction.error} per error, −{ASSUMPTIONS.deduction.warning} per warning, floor 0.</li>
         </ul>
         <p className="hint">Edit in <code>src/domain/assumptions.ts</code>.</p>

@@ -59,3 +59,17 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 ## D-014 — Size limits and route timing
 **Decision:** Habitat at most 60 m per side and at most 200 zones, matching the editor. Routes are recalculated after each completed edit, not on every pointer move while dragging; the overlay is hidden during a drag. This supersedes the "updates live" part of D-007.
 **Reason:** One route calculation takes about 47 ms at 60 m with 200 zones, and about 160 ms at the old 100 m / 500-zone limits. Running it on every pointer move made dragging stutter.
+
+## D-015 — Evacuation engine: two-pass Dijkstra, doors, indicative times
+**Decision:**
+- Replace the breadth-first "1 m square" reachability check with Dijkstra on a 0.5 m cell grid, in 8 directions without corner cutting. It runs over wide cells (in a free 1 m block) and then over all free cells.
+- Routes start at zone doors. A gap under 1 m becomes a *restricted* route (EGR-04 warning) instead of "no route", which is honest: a person can squeeze through, but it is a bottleneck. Truly closed paths and blocked doors remain EGR-01 errors.
+- Doors are optional, for backward compatibility (EGR-05 info).
+- Time estimates are simple, labelled formulas (EGR-06 target warning).
+
+**Reason:**
+- One Dijkstra from the exit routes every zone exactly; A* per zone would repeat that work up to 200 times.
+- Rasterising zones made the engine about 10× faster than the old model at 60 m and 200 zones.
+- Doors stop routes from leaving a zone through an arbitrary wall.
+
+**Behaviour change:** layouts whose only connection is a 0.5 m gap used to get EGR-01 (error) and now get EGR-04 (warning).

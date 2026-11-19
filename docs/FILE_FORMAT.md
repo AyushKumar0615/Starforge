@@ -31,7 +31,8 @@ Files are UTF-8, pretty-printed JSON (2-space indent), so they can be read and d
       "exits": [{ "id": "exit-1", "position": { "x": 0, "y": 4 }, "width": 1 }],
       "zones": [
         { "id": "z-sleep", "type": "sleep", "name": "Crew quarters",
-          "rect": { "x": 8, "y": 0, "width": 4, "length": 3 }, "notes": "optional" }
+          "rect": { "x": 8, "y": 0, "width": 4, "length": 3 }, "notes": "optional",
+          "door": { "side": "south", "offset": 2 } }
       ],
       "createdAt": "2026-11-19T14:20:00.000Z",
       "updatedAt": "2026-11-19T14:45:00.000Z"
@@ -54,7 +55,7 @@ The whole file is rejected, and nothing is imported, if any of these apply:
   - **Layout fields:** a non-empty id, and a name of at most 2,000 characters. Crew is a whole number from 1 to 1000. Mission is 1 to 100,000 days. `createdAt` and `updatedAt` are ISO dates.
   - **Habitat:** a rectangle with width and length above 0 and at most 60 m, and clear height above 0 and at most 20 m.
   - **Exit:** exactly one, with an id and a width above 0 and at most 10 m. The whole opening (centre ± width/2) must lie on one wall: x = 0 or the habitat width, or y = 0 or the habitat length. Files with zero or several exits are rejected because the editor edits one.
-  - **Zones:** at most 200, with unique ids and one of the seven types. Width and length are above 0 and at most 100 m, x/y are within ±1000 m, and the name and notes are at most 2,000 characters.
+  - **Zones:** at most 200, with unique ids and one of the seven types. Width and length are above 0 and at most 100 m, x/y are within ±1000 m, and the name and notes are at most 2,000 characters. `door` is optional; if present, `side` is north, south, east or west and `offset` (door centre along that side, in metres) is 0–100. Files from before doors existed simply have no `door` and still import.
 
 The error message names the first invalid layout and up to three problems. The same validation runs when saved layouts are loaded from browser storage.
 

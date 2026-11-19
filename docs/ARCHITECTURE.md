@@ -86,3 +86,16 @@ Keep dependencies minimal. React, TypeScript, Vite, Tailwind, and Vitest are suf
 ## 8. As built
 
 The MVP uses a flatter structure than §2 because the app is small: `src/domain/` (pure logic and tests), `src/storage.ts`, `src/scenarioOps.ts`, `src/zoneMeta.ts`, `src/components/`, and `src/App.tsx`. State is plain React state in `App.tsx`; there is no router or state library. Screen-to-metre conversion happens in one place: `toMetres` in `src/components/HabitatCanvas.tsx`.
+
+## 9. Evacuation engine (2.0)
+
+`src/domain/egress.ts` is pure and has no React. `analyseEgress(scenario)` returns:
+- `routes`: per zone: polyline, distance, walking time, status and narrow cells
+- `unreachable`: zone → reason
+- `doors`: door segment and whether it is blocked
+- `bottlenecks`
+- `evacuation`: longest walk and group estimate
+
+`audit.ts` turns this into EGR-01/04/05/06 findings. `App.tsx` computes it once per completed edit (`routeSource` freezes while `dragging`), and passes the result to the canvas (`HabitatCanvas`: routes, doors, bottlenecks) and to `RouteAnalysis` (the table in the right panel). `scenarioOps.addZone` uses the same engine to choose a placement and door side for new zones.
+
+`HabitatZone.door` is optional, so the storage and file schema stay at version 1. Old layouts load unchanged and are routed from any side.

@@ -1,4 +1,5 @@
-import type { HabitatScenario, Rect, ZoneType } from "../domain/types";
+import { defaultDoor } from "../domain/egress";
+import type { HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
 import { ZONE_TYPES } from "../domain/types";
 import { LIMITS } from "../domain/validate";
 import { exitSpec, placeExit, type Wall } from "../scenarioOps";
@@ -75,6 +76,17 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
                 {ZONE_TYPES.map((t) => <option key={t} value={t}>{ZONE_META[t].label}</option>)}
               </select>
             </label>
+            <div className="row2">
+              <label className="field"><span className="field-label">Door side</span>
+                <select value={zone.door?.side ?? ""} onChange={(e) => updateZone({ door: e.target.value ? defaultDoor(zone.rect, e.target.value as Side) : undefined })}>
+                  <option value="">Not set (any side)</option><option value="north">North</option><option value="south">South</option><option value="west">West</option><option value="east">East</option>
+                </select>
+              </label>
+              {zone.door ? (
+                <NumberField label={zone.door.side === "north" || zone.door.side === "south" ? "Door centre from left" : "Door centre from top"} unit="m" value={zone.door.offset} min={0}
+                  max={zone.door.side === "north" || zone.door.side === "south" ? zone.rect.width : zone.rect.length} onCommit={(n) => updateZone({ door: { ...zone.door!, offset: n } })} />
+              ) : <p className="hint">Without a door the route may leave from any side (older layouts).</p>}
+            </div>
             <div className="row2">
               <NumberField label="X" unit="m" value={zone.rect.x} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, x: n })} />
               <NumberField label="Y" unit="m" value={zone.rect.y} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, y: n })} />

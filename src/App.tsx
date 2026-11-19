@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { HabitatCanvas } from "./components/HabitatCanvas";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { ResultsPanel } from "./components/ResultsPanel";
+import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel } from "./components/ScenarioPanel";
 import { audit } from "./domain/audit";
 import { analyseEgress } from "./domain/egress";
@@ -130,7 +131,7 @@ export function App() {
               title={undoStack.length ? `${undoLabel(undoStack.at(-1)!)} (⌘Z / Ctrl+Z)` : "Nothing to undo"}>↶ Undo</button>
             <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>
             <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show egress routes</label>
-            <span className="legend"><span className="lg-route" /> Route to exit (simplified 1 m-wide grid model) <span className="lg-clear" /> Exit keep-clear</span>
+            <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>
             <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${scenario.zones.length} zones reach an exit`}</span>
           </div>
           <div className="canvas-wrap">
@@ -138,7 +139,7 @@ export function App() {
             <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
           </div>
         </section>
-        <ResultsPanel result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
+        <ResultsPanel routes={<RouteAnalysis scenario={scenario} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={select} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
       </main>
 
       <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={scenario.id} warning={notice}

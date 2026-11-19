@@ -88,3 +88,12 @@ type AuditResult = {
 - Coordinates and dimensions must be finite numbers.
 - Exit must be inside or on the habitat boundary according to the documented convention.
 - Persisted records must be schema-versioned and validated when loaded.
+
+## Zone doors (ORBITAL 2.0)
+
+```ts
+type Side = "north" | "south" | "east" | "west";
+type Door = { side: Side; offset: number }; // door centre, metres from the left (north/south) or top (east/west) end of that side
+type HabitatZone = { /* … */ door?: Door };   // optional: absent = any side (older layouts)
+```
+The door is a 1 m opening (`ASSUMPTIONS.doorWidth`). Its offset must be 0–100 m and is clamped to the side when used.

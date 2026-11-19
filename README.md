@@ -12,7 +12,7 @@ The goal for the 24-hour StarForge hackathon is a polished, reliable prototype w
 2. Place and resize functional zones: sleep, exercise, hygiene, food, work, medical, and storage.
 3. Run the layout auditor.
 4. Inspect violations, warnings, score breakdown, and suggested improvements.
-5. View an emergency egress route.
+5. View evacuation routes with distances, travel-time estimates, doors and bottlenecks.
 6. Save and compare layouts.
 
 ## MVP priorities
@@ -83,7 +83,8 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo** (toolbar button, ⌘Z / Ctrl+Z) reverses zone delete, add and move/resize, newest first, and reselects the affected zone; it is disabled when there is nothing to undo, and the shortcut is ignored inside text fields and while the saved-layouts dialog is open. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
 | Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
-| Egress | Route overlay from every zone to the exit, recalculated after each completed edit (drag release, key press, typed value) and hidden while a drag is in progress; "NO ROUTE" marker on unreachable zones; hatched exit keep-clear area. |
+| Evacuation engine (2.0) | Shortest walkable path (Dijkstra on a 0.5 m grid, 8 directions, no corner cutting) from each zone's **door** to the exit, with distance in metres. Routes are drawn blue when clear and amber-dotted when they need a passage narrower than 1 m. Bottleneck cells are hatched amber, doors are white bars, blocked doors are red. An **Evacuation routes** panel lists each zone's distance, walking time and status, plus the longest walk and an indicative group estimate. Recalculated after each completed edit, never during a drag. Full model: [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md#evacuation-engine-orbital-20-phase-1). |
+| Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
 | Compare | Tick two saved layouts: score, status, errors, warnings, floor and volume per crew, zones with an exit route, crew and mission. Better values are marked. |
@@ -102,24 +103,29 @@ Every number below is a **team-chosen prototype assumption** in `src/domain/assu
 | MISSION-01 | warning | Total storage area < crew × days × 0.01 m². |
 | ADJ-01 | warning | Conflict pair closer than 1.0 m edge-to-edge: food–hygiene, food–medical. |
 | NOISE-01 | warning | Exercise closer than 2.0 m to sleep, work or medical. |
-| EGR-01 | error | Zone has no 1 m-wide route to an exit (or no exit exists). |
+| EGR-01 | error | No route: the zone's door is blocked (faces a wall or another zone), no walkable path reaches the exit, or no exit exists. The reason is stated. |
 | EGR-02 | error | Zone intrudes into the 1.5 m keep-clear area in front of an exit. |
 | EGR-03 | error | Exit opening narrower than the 1 m passage width. |
+| EGR-04 | warning | The zone's only route passes floor narrower than 1 m (a bottleneck); location given and hatched on the plan. |
+| EGR-05 | info | Zones without a door; their routes assume access from any side. No score effect. |
+| EGR-06 | warning | Indicative group evacuation estimate above 120 s: 30 s response + longest walk at 1.0 m/s + (crew − 1) × 1 s exit queue. |
 
 **Scoring.** Five categories with fixed maxima: bounds & overlap 25, habitable space 20, neighbour conflicts 15, noise 15, egress 25. Each error costs 15 points and each warning 5 within its category, with a floor of 0. Score = sum of categories. Status is **unsafe** if any error exists, **caution** if any warning exists, otherwise **safe**. The status is a prototype heuristic, never a certification.
 
-### Emergency route model and its limitations
+### Evacuation model and its limitations
 
-`src/domain/egress.ts` models a crew member as a 1 m × 1 m square moving in 0.5 m steps (no diagonals) across floor not covered by any zone. A breadth-first search starts from every free square that touches the exit opening. A zone is reachable if a reached square shares an edge with it. The drawn route is the shortest such path, from the zone centre to the exit.
+`src/domain/egress.ts` rasterises zones onto a 0.5 m grid. A free cell is **wide** if it lies inside a free 1 m × 1 m block; other free cells are **narrow**. Dijkstra's shortest-path search runs once from the exit cells over the wide cells, then over all free cells. One search from the exit gives every zone's shortest path at once; A* would need a separate search per zone. Each zone's route starts at the free cells just outside its door. If a route exists only in the second search, it is **restricted** (EGR-04). Distances are in metres along the grid path, plus the short legs from the door and to the exit wall. Details and every assumption: [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md#evacuation-engine-orbital-20-phase-1).
 
 Limitations (say these out loud in the demo if asked):
-- Zones are solid blocks enterable from **any side**: no doors, internal walls, furniture, or hatches.
-- Passage width is checked only on the 0.5 m grid. A 1 m gap that is not aligned to the grid, for example x = 2.25 to 3.25 when snap is off, is treated as blocked, which is the conservative result.
-- Route length, travel time, smoke, lighting, crew mobility, and the number of people evacuating at once are **not** modelled. Only "is there a path" is checked.
-- Exactly one exit per layout. The rule engine could handle several, but the editor edits one, so validation requires exactly one.
+- **Times are indicative, not certified.** "Walk" is one person alone at 1.0 m/s (a theoretical minimum). The group estimate is a simple formula (response + longest walk + exit queue). It is not a crowd-flow simulation, and it ignores where crew are, congestion inside corridors, smoke, darkness, injuries, microgravity, suits and mobility aids.
+- **Grid resolution 0.5 m.** Widths are measured in whole cells, so a 0.75 m gap counts as 0.5 m (narrow) and a gap not aligned to the grid can look narrower than it is. The result is conservative. Habitat sizes that are not a multiple of 0.5 m lose the last partial strip.
+- **Doors** are 1 m openings on one side of a zone. The route starts at the door, not at the far corner of the zone, and walking inside the zone is not counted. Zones without a door may be left from any side.
+- **Zones are solid blocks:** no internal walls, furniture, hatches or multiple floors.
+- **Exactly one exit per layout**, because the editor edits one (validation enforces it). The engine itself accepts several exit openings and would route to the nearest.
+- **Every narrow cell on a route counts as a bottleneck.** The engine does not model how many people share a corridor.
+- If the exit itself is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
 - Size limits: habitat up to 60 m × 60 m, 200 zones, and 2,000 characters for names and notes. The editor enforces the same limits; the zone palette is disabled at 200 zones.
 - Rectangular, single-level habitat only. Clear height is used only for volume per crew.
-- If an exit is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
 
 ### Other known limitations
 
@@ -136,7 +142,7 @@ src/domain/      pure, unit-tested logic (no React)
   types.ts         data model (metres, top-left origin)
   assumptions.ts   every threshold and weight
   geometry.ts      overlap, gap, bounds
-  egress.ts        route model
+  egress.ts        evacuation engine: grid, doors, Dijkstra, bottlenecks, time estimates
   audit.ts         all rules, scoring, metrics
   validate.ts      scenario validation for loaded data
   sample.ts        demo scenario (3 intentional issues)
@@ -144,10 +150,10 @@ src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
-src/components/  React UI (canvas, panels, saved-layouts dialog)
+src/components/  React UI (canvas, panels, route analysis, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 45 unit tests: geometry, rules, placement, persistence, undo, import/export, performance
+npm test        # 61 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

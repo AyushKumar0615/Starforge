@@ -8,7 +8,13 @@ export const ZONE_TYPES: ZoneType[] = ["sleep", "exercise", "hygiene", "food", "
 export type Point = { x: number; y: number };
 export type Rect = { x: number; y: number; width: number; length: number };
 
-export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string };
+export type Side = "north" | "south" | "east" | "west";
+// Door centre is `offset` metres along `side`, measured from its left end (north/south) or top end (east/west).
+export type Door = { side: Side; offset: number };
+
+// `door` is optional for backward compatibility: zones saved before doors existed are treated as
+// accessible from any side (and flagged with EGR-05).
+export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string; door?: Door };
 
 // position = centre of the exit opening, on the habitat boundary.
 export type Exit = { id: string; position: Point; width: number };
@@ -40,7 +46,10 @@ export type Finding = {
   recommendation: string;
 };
 
-export type Route = { zoneId: string; points: Point[] };
+export type RouteStatus = "clear" | "restricted";
+// A computed evacuation route from a zone's door to the exit. `narrowCells` are grid cells on the
+// path where the clear width is below minPassageWidth.
+export type Route = { zoneId: string; points: Point[]; status: RouteStatus; distanceM: number; timeS: number; narrowCells: Rect[] };
 
 export type AuditResult = {
   overallStatus: "safe" | "caution" | "unsafe";

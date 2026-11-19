@@ -1,14 +1,18 @@
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
-import { overlaps } from "./geometry";
-import type { Exit, HabitatScenario, Point, Rect, Route } from "./types";
+import type { Door, Exit, HabitatScenario, HabitatZone, Point, Rect, Route, Side } from "./types";
 
-// Simplified route model (labelled as such in the UI): a crew member is a square of side
-// minPassageWidth that moves in gridStep increments through floor not covered by any zone.
-// A zone is reachable if a reachable square shares an edge with it. No doors, furniture, or
-// diagonal moves are modelled.
+// EVACUATION ROUTE MODEL (prototype; every number comes from assumptions.ts)
+// - Floor is a grid of gridStep cells (0.5 m). A cell is free if no zone overlaps it.
+// - A free cell is "wide" if it lies in a free block of minPassageWidth × minPassageWidth (1 m × 1 m),
+//   i.e. a person has 1 m of clear width there. Other free cells are "narrow" (< 1 m).
+// - Dijkstra from the exit over 8-connected cells (diagonals may not cut obstacle corners) gives
+//   the shortest walkable path from every cell in one pass. It runs twice: wide cells only, then
+//   all free cells. A zone reachable only in the second pass has a "restricted" route.
+// - Routes start at the zone's door (or any side for zones without a door) and end at the exit.
+// Not modelled: furniture, hatches, smoke, crew mobility, congestion, multiple floors.
 
 const EPS = 1e-6;
-type Wall = "north" | "south" | "east" | "west";
+type Wall = Side;
 
 export function exitWall(e: Exit, width: number, length: number): Wall {
   const d = { west: Math.abs(e.position.x), east: Math.abs(e.position.x - width), north: Math.abs(e.position.y), south: Math.abs(e.position.y - length) };
@@ -26,81 +30,221 @@ export function exitClearance(e: Exit, width: number, length: number, a: Assumpt
   }
 }
 
-const span = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
-
-function sharesEdge(a: Rect, b: Rect): boolean {
-  const touchX = Math.abs(a.x + a.width - b.x) < EPS || Math.abs(b.x + b.width - a.x) < EPS;
-  const touchY = Math.abs(a.y + a.length - b.y) < EPS || Math.abs(b.y + b.length - a.y) < EPS;
-  return (touchX && span(a.y, a.y + a.length, b.y, b.y + b.length) > EPS) || (touchY && span(a.x, a.x + a.width, b.x, b.x + b.width) > EPS);
+// The door opening as a segment on the zone edge; the offset is clamped so the door stays on the side.
+export function doorSegment(r: Rect, door: Door, a: Assumptions = ASSUMPTIONS): [Point, Point] {
+  const horizontal = door.side === "north" || door.side === "south";
+  const len = horizontal ? r.width : r.length;
+  const w = Math.min(a.doorWidth, len);
+  const c = Math.min(Math.max(door.offset, w / 2), len - w / 2);
+  if (horizontal) {
+    const y = door.side === "north" ? r.y : r.y + r.length;
+    return [{ x: r.x + c - w / 2, y }, { x: r.x + c + w / 2, y }];
+  }
+  const x = door.side === "west" ? r.x : r.x + r.width;
+  return [{ x, y: r.y + c - w / 2 }, { x, y: r.y + c + w / 2 }];
 }
 
-function touchesExit(r: Rect, e: Exit, width: number, length: number): boolean {
-  const { x, y } = e.position;
-  const h = e.width / 2;
-  switch (exitWall(e, width, length)) {
-    case "west": return r.x < EPS && span(r.y, r.y + r.length, y - h, y + h) > EPS;
-    case "east": return Math.abs(r.x + r.width - width) < EPS && span(r.y, r.y + r.length, y - h, y + h) > EPS;
-    case "north": return r.y < EPS && span(r.x, r.x + r.width, x - h, x + h) > EPS;
-    case "south": return Math.abs(r.y + r.length - length) < EPS && span(r.x, r.x + r.width, x - h, x + h) > EPS;
+export const defaultDoor = (r: Rect, side: Side): Door => ({ side, offset: (side === "north" || side === "south" ? r.width : r.length) / 2 });
+
+export type Unreachable = "no-exit" | "door-blocked" | "no-path";
+export type DoorInfo = { segment: [Point, Point] | null; assumed: boolean; blocked: boolean };
+export type Evacuation = { longestRouteM: number; longestTimeS: number; groupEstimateS: number | null };
+export type EgressAnalysis = {
+  reachable: Set<string>;
+  routes: Route[];
+  unreachable: Map<string, Unreachable>;
+  doors: Map<string, DoorInfo>;
+  bottlenecks: Rect[]; // narrow cells used by at least one route
+  blockedExitIds: string[];
+  evacuation: Evacuation;
+};
+
+// Minimal binary heap of [cost, index] for Dijkstra.
+class Heap {
+  private c: number[] = [];
+  private k: number[] = [];
+  get size() { return this.c.length; }
+  push(cost: number, key: number) {
+    let i = this.c.length;
+    this.c.push(cost); this.k.push(key);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.c[p] <= cost) break;
+      this.c[i] = this.c[p]; this.k[i] = this.k[p]; i = p;
+    }
+    this.c[i] = cost; this.k[i] = key;
+  }
+  pop(): [number, number] {
+    const top: [number, number] = [this.c[0], this.k[0]];
+    const lc = this.c.pop()!, lk = this.k.pop()!;
+    const n = this.c.length;
+    if (n) {
+      let i = 0;
+      for (;;) {
+        let m = 2 * i + 1;
+        if (m >= n) break;
+        if (m + 1 < n && this.c[m + 1] < this.c[m]) m++;
+        if (this.c[m] >= lc) break;
+        this.c[i] = this.c[m]; this.k[i] = this.k[m]; i = m;
+      }
+      this.c[i] = lc; this.k[i] = lk;
+    }
+    return top;
   }
 }
-
-export type EgressAnalysis = { reachable: Set<string>; routes: Route[]; blockedExitIds: string[] };
 
 export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): EgressAnalysis {
   const { width: W, length: L } = s.habitat;
-  const p = a.minPassageWidth;
-  const step = a.gridStep;
-  const nx = Math.floor((W - p) / step + EPS) + 1;
-  const ny = Math.floor((L - p) / step + EPS) + 1;
-  const cell = (i: number, j: number): Rect => ({ x: i * step, y: j * step, width: p, length: p });
-  const free: boolean[] = [];
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) free[j * nx + i] = !s.zones.some((z) => overlaps(cell(i, j), z.rect));
+  const st = a.gridStep;
+  const nx = Math.max(0, Math.floor(W / st + EPS));
+  const ny = Math.max(0, Math.floor(L / st + EPS));
+  const N = nx * ny;
+  const cellRect = (k: number): Rect => ({ x: (k % nx) * st, y: Math.floor(k / nx) * st, width: st, length: st });
+  const centre = (k: number): Point => ({ x: (k % nx + 0.5) * st, y: (Math.floor(k / nx) + 0.5) * st });
 
-  const dist = new Array<number>(Math.max(0, nx * ny)).fill(-1);
-  const parent = new Array<number>(Math.max(0, nx * ny)).fill(-1);
-  const exitOf = new Array<Exit | undefined>(Math.max(0, nx * ny));
-  const queue: number[] = [];
+  // Rasterise zones: any positive overlap blocks the cell.
+  const free = new Uint8Array(N).fill(1);
+  for (const z of s.zones) {
+    const r = z.rect;
+    const i0 = Math.max(0, Math.floor(r.x / st + EPS)), i1 = Math.min(nx - 1, Math.ceil((r.x + r.width) / st - EPS) - 1);
+    const j0 = Math.max(0, Math.floor(r.y / st + EPS)), j1 = Math.min(ny - 1, Math.ceil((r.y + r.length) / st - EPS) - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) free[j * nx + i] = 0;
+  }
+  // Wide cells: covered by a fully free b × b block (b cells = minPassageWidth).
+  const b = Math.max(1, Math.round(a.minPassageWidth / st));
+  const wide = new Uint8Array(N);
+  for (let j = 0; j + b <= ny; j++)
+    for (let i = 0; i + b <= nx; i++) {
+      let ok = true;
+      for (let dj = 0; dj < b && ok; dj++) for (let di = 0; di < b && ok; di++) ok = free[(j + dj) * nx + i + di] === 1;
+      if (ok) for (let dj = 0; dj < b; dj++) for (let di = 0; di < b; di++) wide[(j + dj) * nx + i + di] = 1;
+    }
+
+  // Exit cells: free cells along the wall that overlap the exit opening.
+  const exitCells: number[] = [];
+  const exitPoint = new Map<number, Point>();
   const blockedExitIds: string[] = [];
   for (const e of s.exits) {
+    const wall = exitWall(e, W, L);
+    const h = e.width / 2;
+    const vertical = wall === "west" || wall === "east";
+    const along = vertical ? ny : nx;
+    const fixed = wall === "west" ? 0 : wall === "east" ? nx - 1 : wall === "north" ? 0 : ny - 1;
     let any = false;
-    for (let k = 0; k < nx * ny; k++) {
-      if (free[k] && dist[k] === -1 && touchesExit(cell(k % nx, Math.floor(k / nx)), e, W, L)) {
-        dist[k] = 0;
-        exitOf[k] = e;
-        queue.push(k);
-        any = true;
-      }
+    for (let t = 0; t < along; t++) {
+      const lo = t * st, hi = lo + st, c = vertical ? e.position.y : e.position.x;
+      if (Math.min(hi, c + h) - Math.max(lo, c - h) <= EPS || fixed < 0) continue;
+      const k = vertical ? t * nx + fixed : fixed * nx + t;
+      if (!free[k]) continue;
+      any = true;
+      exitCells.push(k);
+      const p = centre(k);
+      exitPoint.set(k, vertical ? { x: wall === "west" ? 0 : W, y: p.y } : { x: p.x, y: wall === "north" ? 0 : L });
     }
     if (!any) blockedExitIds.push(e.id);
   }
-  for (let q = 0; q < queue.length; q++) {
-    const k = queue[q];
-    const i = k % nx, j = Math.floor(k / nx);
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const ii = i + di, jj = j + dj;
-      if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
-      const n = jj * nx + ii;
-      if (!free[n] || dist[n] !== -1) continue;
-      dist[n] = dist[k] + 1;
-      parent[n] = k;
-      queue.push(n);
+
+  const diag = st * Math.SQRT2;
+  const dijkstra = (allowed: Uint8Array) => {
+    const dist = new Float64Array(N).fill(Infinity);
+    const parent = new Int32Array(N).fill(-1);
+    const heap = new Heap();
+    for (const k of exitCells) if (allowed[k] && dist[k] > 0) { dist[k] = 0; heap.push(0, k); }
+    while (heap.size) {
+      const [d, k] = heap.pop();
+      if (d > dist[k]) continue;
+      const i = k % nx, j = (k - i) / nx;
+      for (let dj = -1; dj <= 1; dj++)
+        for (let di = -1; di <= 1; di++) {
+          if (!di && !dj) continue;
+          const ii = i + di, jj = j + dj;
+          if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+          const n = jj * nx + ii;
+          if (!allowed[n]) continue;
+          if (di && dj && (!allowed[j * nx + ii] || !allowed[jj * nx + i])) continue; // no corner cutting
+          const nd = d + (di && dj ? diag : st);
+          if (nd < dist[n] - EPS) { dist[n] = nd; parent[n] = k; heap.push(nd, n); }
+        }
     }
-  }
+    return { dist, parent };
+  };
+  const wideRun = dijkstra(wide);
+  const anyRun = dijkstra(free);
+
+  // Cells just outside a zone side, overlapping [from, to] along that side.
+  const sideCells = (r: Rect, side: Side, from: number, to: number): number[] => {
+    const out: number[] = [];
+    if (side === "north" || side === "south") {
+      const j = side === "north" ? Math.floor((r.y - EPS) / st) : Math.floor((r.y + r.length + EPS) / st);
+      if (j < 0 || j >= ny) return out;
+      for (let i = Math.max(0, Math.floor(from / st)); i < nx && i * st < to - EPS; i++) if ((i + 1) * st > from + EPS) out.push(j * nx + i);
+    } else {
+      const i = side === "west" ? Math.floor((r.x - EPS) / st) : Math.floor((r.x + r.width + EPS) / st);
+      if (i < 0 || i >= nx) return out;
+      for (let j = Math.max(0, Math.floor(from / st)); j < ny && j * st < to - EPS; j++) if ((j + 1) * st > from + EPS) out.push(j * nx + i);
+    }
+    return out;
+  };
+  const doorCellsOf = (z: HabitatZone): number[] => {
+    const r = z.rect;
+    if (z.door) {
+      const [p, q] = doorSegment(r, z.door, a);
+      const horizontal = z.door.side === "north" || z.door.side === "south";
+      return sideCells(r, z.door.side, horizontal ? p.x : p.y, horizontal ? q.x : q.y);
+    }
+    return [...sideCells(r, "north", r.x, r.x + r.width), ...sideCells(r, "south", r.x, r.x + r.width), ...sideCells(r, "west", r.y, r.y + r.length), ...sideCells(r, "east", r.y, r.y + r.length)];
+  };
+  const nearestOnRect = (r: Rect, p: Point): Point => ({ x: Math.min(Math.max(p.x, r.x), r.x + r.width), y: Math.min(Math.max(p.y, r.y), r.y + r.length) });
 
   const reachable = new Set<string>();
   const routes: Route[] = [];
-  const centre = (k: number): Point => ({ x: (k % nx) * step + p / 2, y: Math.floor(k / nx) * step + p / 2 });
+  const unreachable = new Map<string, Unreachable>();
+  const doors = new Map<string, DoorInfo>();
+  const bottleneckSet = new Set<number>();
   for (const z of s.zones) {
-    let best = -1;
-    for (const k of queue) if (sharesEdge(cell(k % nx, Math.floor(k / nx)), z.rect) && (best === -1 || dist[k] < dist[best])) best = k;
-    if (best === -1) continue;
+    const cells = doorCellsOf(z).filter((k) => free[k]);
+    doors.set(z.id, { segment: z.door ? doorSegment(z.rect, z.door, a) : null, assumed: !z.door, blocked: cells.length === 0 });
+    if (!exitCells.length && !s.exits.length) { unreachable.set(z.id, "no-exit"); continue; }
+    if (!cells.length) { unreachable.set(z.id, "door-blocked"); continue; }
+    let run = wideRun, status: Route["status"] = "clear";
+    let best = cells.filter((k) => wide[k]).reduce((m, k) => (m === -1 || run.dist[k] < run.dist[m] ? k : m), -1);
+    if (best === -1 || run.dist[best] === Infinity) {
+      run = anyRun; status = "restricted";
+      best = cells.reduce((m, k) => (m === -1 || run.dist[k] < run.dist[m] ? k : m), -1);
+    }
+    if (run.dist[best] === Infinity) { unreachable.set(z.id, "no-path"); continue; }
+    const path: number[] = [];
+    for (let k = best; k !== -1; k = run.parent[k]) path.push(k);
+    const start = z.door ? midpoint(doorSegment(z.rect, z.door, a)) : nearestOnRect(z.rect, centre(best));
+    const end = exitPoint.get(path[path.length - 1])!;
+    const pts = [start, ...path.map(centre), end];
+    const distanceM = round2(run.dist[best] + dist(start, centre(best)) + dist(centre(path[path.length - 1]), end));
+    const narrow = path.filter((k) => !wide[k]);
+    narrow.forEach((k) => bottleneckSet.add(k));
     reachable.add(z.id);
-    const points: Point[] = [{ x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 }];
-    let k = best;
-    while (parent[k] !== -1) { points.push(centre(k)); k = parent[k]; }
-    points.push(centre(k), exitOf[k]!.position);
-    routes.push({ zoneId: z.id, points });
+    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round2(distanceM / a.walkingSpeed), narrowCells: narrow.map(cellRect) });
   }
-  return { reachable, routes, blockedExitIds };
+
+  const longest = routes.reduce((m, r) => Math.max(m, r.distanceM), 0);
+  const longestTimeS = round2(longest / a.walkingSpeed);
+  const evacuation: Evacuation = {
+    longestRouteM: longest,
+    longestTimeS,
+    // Undefined when any zone has no route: the crew there cannot evacuate under this model.
+    groupEstimateS: routes.length && !unreachable.size ? round2(a.responseTime + longestTimeS + (s.crewSize - 1) * a.exitHeadway) : null,
+  };
+  return { reachable, routes, unreachable, doors, bottlenecks: [...bottleneckSet].sort((p, q) => p - q).map(cellRect), blockedExitIds, evacuation };
+}
+
+const dist = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
+const midpoint = ([p, q]: [Point, Point]): Point => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Drop points that lie on a straight line between their neighbours (drawing only).
+function simplify(pts: Point[]): Point[] {
+  return pts.filter((p, i) => {
+    if (i === 0 || i === pts.length - 1) return true;
+    const o = pts[i - 1], n = pts[i + 1];
+    return Math.abs((p.x - o.x) * (n.y - p.y) - (p.y - o.y) * (n.x - p.x)) > 1e-9;
+  });
 }
