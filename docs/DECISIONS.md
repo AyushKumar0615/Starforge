@@ -123,3 +123,13 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 **Reason:** the audit found that a tab switch lost user work. The project owner chose not to add dependencies yet.
 
 **Accepted risk:** UI regressions are only caught when someone runs the checklist.
+
+## D-021 — Alternatives (2.1 M7)
+**Decisions:**
+- **Each alternative is a full search** from the current layout: one per preset; "Generate another" adds a seeded exploration variant. Exploration accepts up to 4 safe, slightly less efficient moves (strict gate, no new or larger error or warning), then converges.
+- **At most 4 are shown.** "Generate another" is disabled at 4 until one is removed, so nothing disappears silently.
+- **Identical results are flagged** "same as …".
+- **Opening re-checks the alternative** (it must still be for the current layout, and pass the safety gate). It opens a NEW unsaved layout (new id, "(… alternative)" name) through the normal unsaved-changes prompt, so the original and saved layouts are never changed.
+- **Shared worker:** alternatives and step-by-step suggestions use the same worker and cache, one search at a time.
+
+**Reason:** follows the approved design; never overwrite or apply silently.

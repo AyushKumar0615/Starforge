@@ -330,4 +330,9 @@ Also: safety constraints are hard gates, never weights. Evacuation is never trad
 - **Canvas:** ghosts, arrows, proposed doors and routes.
 - **Tests:** 11 new. |
 | Audit fixes (before M7) | **done**: panels stay mounted across tab switches (no lost results or cancelled searches); shared `round`/`distance` helpers; memoized route table; manual UI regression checklist; 2 server-render regression tests. |
-| M7 Alternatives | not started |
+| M7 Alternatives | **done (browser checks partial)**:
+- **Domain:** seeded exploration (`prng.ts`, `explore` option; exploration steps pass the strict gate and add no error or warning); `alternatives.ts` (preset and seeded specs, diff, dedupe, `checkAlternative`, `asNewLayout`, shared `COMPARE_ROWS`, `bestIndex`).
+- **Worker and UI:** a worker `alternatives` request with per-alternative progress, streaming, cancel and fallback; `AlternativesView` sub-tab (cards, preview, open as new unsaved layout, remove, comparison with the best value marked, maximum 4).
+- **Tests:** 18 new (181 total).
+- **Browser so far:** generate, de-duplicate, remove, generate a seeded variant, preview (desktop).
+- **Not yet checked:** "Open as new layout" in the browser, mobile layout, human run. |

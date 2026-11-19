@@ -158,3 +158,66 @@ describe("200-zone layout through the worker protocol", () => {
     expect(o.kind).toBe("cancelled");
   }, 20000);
 });
+
+describe("alternatives through the worker protocol (M7)", () => {
+  const specs = () => import("./alternatives").then((m) => ({ PRESET_SPECS: m.PRESET_SPECS, exploreSpec: m.exploreSpec, generateAlternative: m.generateAlternative }));
+
+  it("streams one alternative per spec in order, with per-alternative progress, matching a direct run", async () => {
+    const { PRESET_SPECS, generateAlternative } = await specs();
+    const client = new OptimizerClient(() => new FakeWorker());
+    const seenIdx: number[] = [], progressIdx = new Set<number>();
+    const o = await client.runAlternatives(demoScenario(T), PRESET_SPECS, ALL_MOVES, { onAlternative: (_a, i) => seenIdx.push(i), onProgress: (i, total) => { progressIdx.add(i); expect(total).toBe(4); } });
+    expect(o.kind).toBe("done");
+    expect(seenIdx).toEqual([0, 1, 2, 3]);
+    expect([...progressIdx].sort()).toEqual([0, 1, 2, 3]);
+    const direct = generateAlternative(demoScenario(T), PRESET_SPECS[3], ALL_MOVES);
+    expect(o.alternatives[3].moves).toEqual(direct.moves);
+    expect(o.alternatives[3].final.scenario).toEqual(direct.final.scenario);
+  });
+
+  it("cancel after the first alternative keeps it; later messages are ignored", async () => {
+    const { PRESET_SPECS } = await specs();
+    const client = new OptimizerClient(() => new FakeWorker());
+    let n = 0;
+    const o = await client.runAlternatives(demoScenario(T), PRESET_SPECS, ALL_MOVES, { onAlternative: () => { if (++n === 1) client.cancel(); } });
+    expect(o.kind).toBe("cancelled");
+    expect(o.alternatives.length).toBe(1);
+    expect(n).toBe(1);
+  });
+
+  it("worker failure → alternatives are generated in the page with a split, capped budget and a note", async () => {
+    const { PRESET_SPECS } = await specs();
+    const o = await new OptimizerClient(() => { throw new Error("no workers"); }).runAlternatives(demoScenario(T), PRESET_SPECS, ALL_MOVES);
+    expect(o.kind).toBe("done");
+    if (o.kind !== "done") return;
+    expect(o.viaWorker).toBe(false);
+    expect(o.alternatives).toHaveLength(4);
+    for (const a of o.alternatives) expect(a.notes.join()).toMatch(/background worker was unavailable/);
+  });
+
+  it("a suggestions run started meanwhile supersedes the alternatives run (one search at a time)", async () => {
+    const { PRESET_SPECS } = await specs();
+    const client = new OptimizerClient(() => new FakeWorker());
+    const alts = client.runAlternatives(demoScenario(T), PRESET_SPECS, ALL_MOVES);
+    const run = client.run(demoScenario(T), opts);
+    expect((await alts).kind).toBe("cancelled");
+    expect((await run).kind).toBe("done");
+  });
+
+  it("200 zones: four preset alternatives through the protocol, all valid, with timing", async () => {
+    const { PRESET_SPECS } = await specs();
+    const types: ZoneType[] = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"];
+    const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
+    const big: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };
+    const times: number[] = [];
+    let last = performance.now();
+    const o = await new OptimizerClient(() => new FakeWorker()).runAlternatives(big, PRESET_SPECS, ALL_MOVES, { onAlternative: () => { const n = performance.now(); times.push(Math.round(n - last)); last = n; } });
+    if (o.kind !== "done") throw new Error(o.kind);
+    expect(o.alternatives).toHaveLength(4);
+    for (const a of o.alternatives) {
+      expect(scenarioProblems(a.final.scenario)).toEqual([]);
+      expect(["complete", "partial-budget", "partial-time"]).toContain(a.status);
+    }
+    console.log(`200 zones, 4 alternatives via worker protocol: ${times.join(" / ")} ms each; statuses ${o.alternatives.map((a) => a.status).join(", ")}`);
+  }, 60000);
+});

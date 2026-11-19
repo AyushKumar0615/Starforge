@@ -111,6 +111,9 @@ function why(step: Step, improves: Delta[], worsens: Delta[], a: Assumptions, w:
     const costs = worsens.length ? `Trade-offs: ${worsens.map((d) => `${d.label} ${d.before ?? "none"} → ${d.after ?? "none"}${d.unit && d.before !== null && d.after !== null ? " " + d.unit : ""}`).join("; ")}.` : "No measured trade-offs.";
     return { text: `Makes room so the next suggestion can fix an error involving ${names}. It passes every safety rule: no new or larger error, no evacuation route gets worse, and the longest evacuation walk does not get longer. ${costs}`, assumptions: [] };
   }
+  if (step.phase === "explore") {
+    return { text: "Exploration step for an alternative layout (seeded): accepted to reach a different arrangement. It passes every safety rule and adds no error or warning, but on its own it may be slightly less efficient.", assumptions: [] };
+  }
   if (step.phase === "door") {
     const z = zoneOf(b.scenario, (step.move as { zoneId: string }).zoneId);
     const r = x.egress.routes.find((t) => t.zoneId === z.id);

@@ -21,6 +21,15 @@ describe("App shell (server-rendered)", () => {
     expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Audit &amp; routes/);
   });
 
+  it("the Optimize panel offers step-by-step suggestions and alternative layouts as sub-tabs", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).toMatch(/role="tab"[^>]*id="opt-tab-suggestions"[^>]*aria-selected="true"/);
+    expect(html).toMatch(/id="opt-tab-alternatives"[^>]*>Alternative layouts</);
+    expect(html).toMatch(/<div role="tabpanel" aria-labelledby="opt-tab-alternatives" hidden="">/);
+  });
+
   it("the route table is memoized (no re-render per drag move)", async () => {
     const { RouteAnalysis } = await import("./components/RouteAnalysis");
     expect((RouteAnalysis as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.memo"));

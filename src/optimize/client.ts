@@ -1,7 +1,9 @@
 import type { HabitatScenario } from "../domain/types";
+import { generateAlternative, type Alternative, type AlternativeSpec } from "./alternatives";
 import { EvaluationCache, evaluationKey } from "./cache";
 import { explain, type Recommendation } from "./explain";
 import type { FromWorker, ToWorker, WorkerSearchOptions } from "./protocol";
+import type { MoveOptions } from "./moves";
 import { DEFAULT_WORK_BUDGET, optimize, type Progress, type SearchResult, type Step } from "./search";
 
 // OPTIMIZER CLIENT (ORBITAL 2.1, M5): main-thread side of the worker.
@@ -27,6 +29,11 @@ export type RunOutcome =
   | { kind: "failed"; message: string; inputKey: string };
 
 export type RunCallbacks = { onProgress?: (p: Progress) => void; onStep?: (s: Step, index: number) => void };
+export type AltOutcome =
+  | { kind: "done"; alternatives: Alternative[]; inputKey: string; viaWorker: boolean; fallbackReason?: string }
+  | { kind: "cancelled"; alternatives: Alternative[]; inputKey: string }
+  | { kind: "failed"; message: string; alternatives: Alternative[]; inputKey: string };
+export type AltCallbacks = { onProgress?: (index: number, total: number, p: Progress) => void; onAlternative?: (alt: Alternative, index: number) => void };
 
 // Key of everything that affects results; a result is stale when the current layout's key differs.
 export const layoutKey = (s: HabitatScenario) => evaluationKey(s);
@@ -39,37 +46,78 @@ const defaultFactory = (): WorkerLike => new Worker(new URL("./worker.ts", impor
 export class OptimizerClient {
   private worker: WorkerLike | null = null;
   private runId = 0;
-  private active: { runId: number; finish: (o: RunOutcome) => void; steps: Step[]; inputKey: string } | null = null;
+  private active: { runId: number; cancel: () => void } | null = null;
   private inlineCache = new EvaluationCache(500_000);
 
   constructor(private factory: () => WorkerLike = defaultFactory, private watchdogMs = 15_000) {}
 
   get running() { return this.active !== null; }
 
+  // Step-by-step suggestions (M6).
   run(scenario: HabitatScenario, options: WorkerSearchOptions, cb: RunCallbacks = {}): Promise<RunOutcome> {
+    const inputKey = layoutKey(scenario);
+    const steps: Step[] = [];
+    return this.launch<RunOutcome>((runId) => ({ type: "run", runId, scenario, options }), {
+      onMessage: (m, finish) => {
+        if (m.type === "progress") cb.onProgress?.(m.progress);
+        else if (m.type === "step") { steps[m.index] = m.step; cb.onStep?.(m.step, m.index); }
+        else if (m.type === "done") finish({ kind: "done", result: m.result, recommendations: m.recommendations, inputKey, viaWorker: true });
+        else if (m.type === "error") finish({ kind: "failed", message: m.message, inputKey }); // optimizer error: same code would fail inline too
+      },
+      inline: (reason) => {
+        const budget = Math.min(options.workBudget ?? DEFAULT_WORK_BUDGET, FALLBACK_WORK_BUDGET);
+        const result = optimize(scenario, { ...options, workBudget: budget, cache: this.inlineCache, onProgress: cb.onProgress, onStep: cb.onStep });
+        result.notes.push(`The background worker was unavailable (${reason}), so the search ran in the page with a smaller budget; the app may have paused briefly.`);
+        return { kind: "done", result, recommendations: explain(result), inputKey, viaWorker: false, fallbackReason: reason };
+      },
+      cancelled: () => ({ kind: "cancelled", steps: steps.filter(Boolean), inputKey }),
+      failed: (message) => ({ kind: "failed", message, inputKey }),
+    });
+  }
+
+  // Alternative layouts (M7): one full search per spec, sent back one by one. Cancel keeps finished ones.
+  runAlternatives(scenario: HabitatScenario, specs: AlternativeSpec[], moves: MoveOptions, cb: AltCallbacks = {}): Promise<AltOutcome> {
+    const inputKey = layoutKey(scenario);
+    const done: Alternative[] = [];
+    return this.launch<AltOutcome>((runId) => ({ type: "alternatives", runId, scenario, specs, moves }), {
+      onMessage: (m, finish) => {
+        if (m.type === "alt-progress") cb.onProgress?.(m.index, m.total, m.progress);
+        else if (m.type === "alternative") { done[m.index] = m.alternative; cb.onAlternative?.(m.alternative, m.index); }
+        else if (m.type === "alternatives-done") finish({ kind: "done", alternatives: done.filter(Boolean), inputKey, viaWorker: true });
+        else if (m.type === "error") finish({ kind: "failed", message: m.message, alternatives: done.filter(Boolean), inputKey });
+      },
+      inline: (reason) => {
+        const budget = Math.floor(FALLBACK_WORK_BUDGET / Math.max(1, specs.length));
+        const alts = specs.map((spec, i) => {
+          const alt = generateAlternative(scenario, spec, moves, { cache: this.inlineCache, workBudget: budget, onProgress: (p) => cb.onProgress?.(i, specs.length, p) });
+          alt.notes.push(`The background worker was unavailable (${reason}), so this alternative was generated in the page with a smaller budget.`);
+          cb.onAlternative?.(alt, i);
+          return alt;
+        });
+        return { kind: "done", alternatives: alts, inputKey, viaWorker: false, fallbackReason: reason };
+      },
+      cancelled: () => ({ kind: "cancelled", alternatives: done.filter(Boolean), inputKey }),
+      failed: (message) => ({ kind: "failed", message, alternatives: done.filter(Boolean), inputKey }),
+    });
+  }
+
+  // Shared run machinery: one run at a time, runId filtering (stale messages), watchdog, worker-failure
+  // fallback to running in the page, and hard cancel.
+  private launch<O>(request: (runId: number) => ToWorker, h: { onMessage: (m: FromWorker, finish: (o: O) => void) => void; inline: (reason: string) => O; cancelled: () => O; failed: (message: string) => O }): Promise<O> {
     this.cancel();
     const runId = ++this.runId;
-    const inputKey = layoutKey(scenario);
-    return new Promise<RunOutcome>((resolve) => {
+    return new Promise<O>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const finish = (o: RunOutcome) => {
+      const finish = (o: O) => {
         if (this.active?.runId !== runId) return; // already finished or superseded
         clearTimeout(timer);
         this.active = null;
         resolve(o);
       };
-      this.active = { runId, finish, steps: [], inputKey };
-
+      this.active = { runId, cancel: () => { this.discardWorker(); finish(h.cancelled()); } };
       const fallback = (reason: string) => {
         this.discardWorker();
-        try {
-          const budget = Math.min(options.workBudget ?? DEFAULT_WORK_BUDGET, FALLBACK_WORK_BUDGET);
-          const result = optimize(scenario, { ...options, workBudget: budget, cache: this.inlineCache, onProgress: cb.onProgress, onStep: cb.onStep });
-          result.notes.push(`The background worker was unavailable (${reason}), so the search ran in the page with a smaller budget; the app may have paused briefly.`);
-          finish({ kind: "done", result, recommendations: explain(result), inputKey, viaWorker: false, fallbackReason: reason });
-        } catch (e) {
-          finish({ kind: "failed", message: e instanceof Error ? e.message : String(e), inputKey });
-        }
+        try { finish(h.inline(reason)); } catch (e) { finish(h.failed(e instanceof Error ? e.message : String(e))); }
       };
       const armWatchdog = () => { clearTimeout(timer); timer = setTimeout(() => fallback(`no response for ${Math.round(this.watchdogMs / 1000)} s`), this.watchdogMs); };
 
@@ -82,31 +130,23 @@ export class OptimizerClient {
       }
       w.onmessage = (e) => {
         const m = e.data;
-        if (!this.active || m.runId !== runId || this.active.runId !== runId) return; // stale message
+        if (this.active?.runId !== runId || !("runId" in m) || m.runId !== runId) return; // stale message
         armWatchdog();
-        if (m.type === "progress") cb.onProgress?.(m.progress);
-        else if (m.type === "step") { this.active.steps[m.index] = m.step; cb.onStep?.(m.step, m.index); }
-        else if (m.type === "done") finish({ kind: "done", result: m.result, recommendations: m.recommendations, inputKey, viaWorker: true });
-        else if (m.type === "error") finish({ kind: "failed", message: m.message, inputKey }); // optimizer error: same code would fail inline too
+        h.onMessage(m, finish);
       };
       w.onerror = (e) => { if (this.active?.runId === runId) fallback(`crashed: ${(e as { message?: string })?.message ?? "unknown error"}`); };
       w.onmessageerror = () => { if (this.active?.runId === runId) fallback("sent an unreadable message"); };
       armWatchdog();
       try {
-        w.postMessage({ type: "run", runId, scenario, options });
+        w.postMessage(request(runId));
       } catch (e) {
         fallback(`could not receive the layout: ${e instanceof Error ? e.message : String(e)}`);
       }
     });
   }
 
-  // Stops the current run at once; resolves it as "cancelled" with the steps received so far.
-  cancel() {
-    const a = this.active;
-    if (!a) return;
-    this.discardWorker();
-    a.finish({ kind: "cancelled", steps: a.steps.filter(Boolean), inputKey: a.inputKey });
-  }
+  // Stops the current run at once; resolves it as "cancelled" with whatever was received so far.
+  cancel() { this.active?.cancel(); }
 
   clearCache() { this.worker?.postMessage({ type: "clear-cache" }); this.inlineCache.clear(); }
 

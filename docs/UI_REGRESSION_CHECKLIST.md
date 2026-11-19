@@ -6,7 +6,7 @@
 
 **Setup files:**
 - the built-in demo (**Load demo**)
-- a 200-zone layout: create it with the snippet at the end of this file
+- a 200-zone layout: **Layouts → Import JSON…** → `docs/fixtures/big200.json` (or create it with the snippet at the end of this file)
 
 ## A. Optimization
 
@@ -69,6 +69,7 @@
 | Date | Who | Browser / size | Result |
 |---|---|---|---|
 | 2026-11-19 | Claude (browser automation: real clicks and keys plus scripted checks; **not a human tester**) | Chromium, 1366×768 and 375×812 | A1–A8, B1–B5, C1–C7, D1–D3, D6, E1, F1–F3 and G1–G2 passed during M6 and the review fixes. A **human run has not been done yet.** |
+| 2026-11-19 | Project owner (**human**, guided) | Chrome, desktop | **Passed:** A1 (run, 7 suggestions, nothing applied), A6-equivalent B2 (200-zone run survives a tab switch, 9 suggestions), B1, B4 (keyboard tabs), C1–C6 (out-of-order preview not valid, valid preview, Escape, apply 1–3 in order, reject/restore, stale banner), D1–D6 (undo/redo with statuses, swap as one undo step, a new edit clears redo, text-field undo). **Not yet run:** A8 / E1–E3 (locks, trips, save/reload, import; round 4 was interrupted), F1–F4 (mobile), G1–G2, drag accuracy. No bugs found in the rounds that were run. |
 
 ## Snippet: 200-zone test layout
 

@@ -14,6 +14,7 @@ import { LIMITS, withSuffix } from "./domain/validate";
 import { loadLayouts, saveLayouts } from "./storage";
 import { applyUndo, pushUndo, redoFor, snapshot, undoLabel, type UndoEntry } from "./undo";
 import type { Recommendation } from "./optimize/explain";
+import { asNewLayout } from "./optimize/alternatives";
 
 const initialLibrary = loadLayouts();
 
@@ -189,7 +190,8 @@ export function App() {
         {tabBar}
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
-        <OptimizePanel visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips} />
+        <OptimizePanel visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
+          onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeSource.current} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>

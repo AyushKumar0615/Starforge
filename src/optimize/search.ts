@@ -5,6 +5,7 @@ import type { HabitatScenario, HabitatZone, Point, Rect, Side } from "../domain/
 import { evaluateFull, gate, type Evaluation } from "./constraints";
 import { efficiencyCost, PRESETS, type Metrics, type PresetId } from "./metrics";
 import { applyMove, generateMoves, type Move, type MoveOptions } from "./moves";
+import { prng, shuffle } from "./prng";
 import { evaluationKey, type EvaluationCache } from "./cache";
 
 // DETERMINISTIC LOCAL SEARCH (ORBITAL 2.1, M3). Suggests improvements from the given layout; it does
@@ -21,10 +22,14 @@ export type SearchOptions = MoveOptions & {
   cache?: EvaluationCache; // speeds repeated evaluations; never changes results (work is counted either way)
   onProgress?: (p: Progress) => void; // called about every PROGRESS_EVERY evaluations and after each accepted step
   onStep?: (step: Step, index: number) => void; // called once per accepted step, in order
+  // Seeded exploration for alternative layouts (the "simulated annealing" variant of §2): before the
+  // improvement phase, take up to `steps` randomly chosen moves that may cost up to `maxWorsening` of
+  // efficiency (normalized J) but pass the strict safety gate and never add or enlarge an error or warning.
+  explore?: { seed: number; steps?: number; maxWorsening?: number };
 };
 export type Progress = { phase: Phase; evaluations: number; workUsed: number; workBudget: number; steps: number; elapsedMs: number };
 const PROGRESS_EVERY = 25;
-export type Phase = "repair" | "door" | "improve";
+export type Phase = "repair" | "door" | "explore" | "improve";
 // `makesRoomFor`: this step only clears space so the next step can repair an error (2-step repair).
 export type Step = { phase: Phase; move: Move; before: Evaluation; after: Evaluation; makesRoomFor?: string[] };
 export type SearchStatus = "complete" | "partial-budget" | "partial-time" | "cancelled";
@@ -188,6 +193,33 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     }
     if (best) accept("door", best.move, best.e);
     else if (!stopped()) notes.push(`No door side keeps ${z.name}'s evacuation route at least as good; it was left without a door.`);
+  }
+
+  // 2b. Seeded exploration (alternatives only): accept a few slightly worse but fully safe moves so the
+  //     improvement phase starts from a different place and can reach a different local optimum.
+  if (opts.explore && !stopped()) {
+    phase = "explore";
+    const rand = prng(opts.explore.seed);
+    const maxWorse = opts.explore.maxWorsening ?? 0.05;
+    const PER_STEP = 30; // evaluations tried per exploration step
+    for (let n = 0; n < (opts.explore.steps ?? 4) && !stopped() && steps.length < maxSteps; n++) {
+      const jcur = J(cur.metrics);
+      const candidates = shuffle(generateMoves(cur.scenario, opts, focusZones(cur), a), rand).slice(0, PER_STEP);
+      let taken = false;
+      for (const move of candidates) {
+        const next = applyMove(cur.scenario, move, a);
+        if (seen.has(stateKey(next))) continue;
+        const e = evalOne(next);
+        if (!e) break;
+        const m = e.metrics, c = cur.metrics;
+        const noWorseRules = m.errors <= c.errors && m.errorSize <= c.errorSize + EPS && m.warnings <= c.warnings && m.warningSize <= c.warningSize + EPS;
+        if (!noWorseRules || J(m) > jcur + maxWorse || !gate(cur, e, true).ok) continue;
+        accept("explore", move, e);
+        taken = true;
+        break;
+      }
+      if (!taken) break;
+    }
   }
 
   // 3. Improve: fewer/smaller warnings, then efficiency (strict evacuation gate).

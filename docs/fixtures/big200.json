@@ -1,0 +1,3033 @@
+{
+  "format": "orbital-layouts",
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-19T00:00:00.000Z",
+  "scenarios": [
+    {
+      "id": "big200",
+      "name": "Big station (200 zones)",
+      "crewSize": 40,
+      "missionDurationDays": 365,
+      "habitat": {
+        "shape": "rectangle",
+        "width": 60,
+        "length": 60,
+        "clearHeight": 3
+      },
+      "exits": [
+        {
+          "id": "e",
+          "position": {
+            "x": 0,
+            "y": 30
+          },
+          "width": 1
+        }
+      ],
+      "zones": [
+        {
+          "id": "z0",
+          "type": "sleep",
+          "name": "Z0",
+          "rect": {
+            "x": 2,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z1",
+          "type": "hygiene",
+          "name": "Z1",
+          "rect": {
+            "x": 5,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z2",
+          "type": "food",
+          "name": "Z2",
+          "rect": {
+            "x": 7,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z3",
+          "type": "work",
+          "name": "Z3",
+          "rect": {
+            "x": 10,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z4",
+          "type": "storage",
+          "name": "Z4",
+          "rect": {
+            "x": 12,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z5",
+          "type": "exercise",
+          "name": "Z5",
+          "rect": {
+            "x": 15,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z6",
+          "type": "medical",
+          "name": "Z6",
+          "rect": {
+            "x": 17,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z7",
+          "type": "sleep",
+          "name": "Z7",
+          "rect": {
+            "x": 20,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z8",
+          "type": "hygiene",
+          "name": "Z8",
+          "rect": {
+            "x": 22,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z9",
+          "type": "food",
+          "name": "Z9",
+          "rect": {
+            "x": 25,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z10",
+          "type": "work",
+          "name": "Z10",
+          "rect": {
+            "x": 27,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z11",
+          "type": "storage",
+          "name": "Z11",
+          "rect": {
+            "x": 30,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z12",
+          "type": "exercise",
+          "name": "Z12",
+          "rect": {
+            "x": 32,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z13",
+          "type": "medical",
+          "name": "Z13",
+          "rect": {
+            "x": 35,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z14",
+          "type": "sleep",
+          "name": "Z14",
+          "rect": {
+            "x": 37,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z15",
+          "type": "hygiene",
+          "name": "Z15",
+          "rect": {
+            "x": 40,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z16",
+          "type": "food",
+          "name": "Z16",
+          "rect": {
+            "x": 42,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z17",
+          "type": "work",
+          "name": "Z17",
+          "rect": {
+            "x": 45,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z18",
+          "type": "storage",
+          "name": "Z18",
+          "rect": {
+            "x": 47,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z19",
+          "type": "exercise",
+          "name": "Z19",
+          "rect": {
+            "x": 50,
+            "y": 2,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z20",
+          "type": "medical",
+          "name": "Z20",
+          "rect": {
+            "x": 2,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z21",
+          "type": "sleep",
+          "name": "Z21",
+          "rect": {
+            "x": 5,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z22",
+          "type": "hygiene",
+          "name": "Z22",
+          "rect": {
+            "x": 7,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z23",
+          "type": "food",
+          "name": "Z23",
+          "rect": {
+            "x": 10,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z24",
+          "type": "work",
+          "name": "Z24",
+          "rect": {
+            "x": 12,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z25",
+          "type": "storage",
+          "name": "Z25",
+          "rect": {
+            "x": 15,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z26",
+          "type": "exercise",
+          "name": "Z26",
+          "rect": {
+            "x": 17,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z27",
+          "type": "medical",
+          "name": "Z27",
+          "rect": {
+            "x": 20,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z28",
+          "type": "sleep",
+          "name": "Z28",
+          "rect": {
+            "x": 22,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z29",
+          "type": "hygiene",
+          "name": "Z29",
+          "rect": {
+            "x": 25,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z30",
+          "type": "food",
+          "name": "Z30",
+          "rect": {
+            "x": 27,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z31",
+          "type": "work",
+          "name": "Z31",
+          "rect": {
+            "x": 30,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z32",
+          "type": "storage",
+          "name": "Z32",
+          "rect": {
+            "x": 32,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z33",
+          "type": "exercise",
+          "name": "Z33",
+          "rect": {
+            "x": 35,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z34",
+          "type": "medical",
+          "name": "Z34",
+          "rect": {
+            "x": 37,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z35",
+          "type": "sleep",
+          "name": "Z35",
+          "rect": {
+            "x": 40,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z36",
+          "type": "hygiene",
+          "name": "Z36",
+          "rect": {
+            "x": 42,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z37",
+          "type": "food",
+          "name": "Z37",
+          "rect": {
+            "x": 45,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z38",
+          "type": "work",
+          "name": "Z38",
+          "rect": {
+            "x": 47,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z39",
+          "type": "storage",
+          "name": "Z39",
+          "rect": {
+            "x": 50,
+            "y": 7.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z40",
+          "type": "exercise",
+          "name": "Z40",
+          "rect": {
+            "x": 2,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z41",
+          "type": "medical",
+          "name": "Z41",
+          "rect": {
+            "x": 5,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z42",
+          "type": "sleep",
+          "name": "Z42",
+          "rect": {
+            "x": 7,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z43",
+          "type": "hygiene",
+          "name": "Z43",
+          "rect": {
+            "x": 10,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z44",
+          "type": "food",
+          "name": "Z44",
+          "rect": {
+            "x": 12,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z45",
+          "type": "work",
+          "name": "Z45",
+          "rect": {
+            "x": 15,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z46",
+          "type": "storage",
+          "name": "Z46",
+          "rect": {
+            "x": 17,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z47",
+          "type": "exercise",
+          "name": "Z47",
+          "rect": {
+            "x": 20,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z48",
+          "type": "medical",
+          "name": "Z48",
+          "rect": {
+            "x": 22,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z49",
+          "type": "sleep",
+          "name": "Z49",
+          "rect": {
+            "x": 25,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z50",
+          "type": "hygiene",
+          "name": "Z50",
+          "rect": {
+            "x": 27,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z51",
+          "type": "food",
+          "name": "Z51",
+          "rect": {
+            "x": 30,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z52",
+          "type": "work",
+          "name": "Z52",
+          "rect": {
+            "x": 32,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z53",
+          "type": "storage",
+          "name": "Z53",
+          "rect": {
+            "x": 35,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z54",
+          "type": "exercise",
+          "name": "Z54",
+          "rect": {
+            "x": 37,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z55",
+          "type": "medical",
+          "name": "Z55",
+          "rect": {
+            "x": 40,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z56",
+          "type": "sleep",
+          "name": "Z56",
+          "rect": {
+            "x": 42,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z57",
+          "type": "hygiene",
+          "name": "Z57",
+          "rect": {
+            "x": 45,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z58",
+          "type": "food",
+          "name": "Z58",
+          "rect": {
+            "x": 47,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z59",
+          "type": "work",
+          "name": "Z59",
+          "rect": {
+            "x": 50,
+            "y": 13,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z60",
+          "type": "storage",
+          "name": "Z60",
+          "rect": {
+            "x": 2,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z61",
+          "type": "exercise",
+          "name": "Z61",
+          "rect": {
+            "x": 5,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z62",
+          "type": "medical",
+          "name": "Z62",
+          "rect": {
+            "x": 7,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z63",
+          "type": "sleep",
+          "name": "Z63",
+          "rect": {
+            "x": 10,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z64",
+          "type": "hygiene",
+          "name": "Z64",
+          "rect": {
+            "x": 12,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z65",
+          "type": "food",
+          "name": "Z65",
+          "rect": {
+            "x": 15,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z66",
+          "type": "work",
+          "name": "Z66",
+          "rect": {
+            "x": 17,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z67",
+          "type": "storage",
+          "name": "Z67",
+          "rect": {
+            "x": 20,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z68",
+          "type": "exercise",
+          "name": "Z68",
+          "rect": {
+            "x": 22,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z69",
+          "type": "medical",
+          "name": "Z69",
+          "rect": {
+            "x": 25,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z70",
+          "type": "sleep",
+          "name": "Z70",
+          "rect": {
+            "x": 27,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z71",
+          "type": "hygiene",
+          "name": "Z71",
+          "rect": {
+            "x": 30,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z72",
+          "type": "food",
+          "name": "Z72",
+          "rect": {
+            "x": 32,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z73",
+          "type": "work",
+          "name": "Z73",
+          "rect": {
+            "x": 35,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z74",
+          "type": "storage",
+          "name": "Z74",
+          "rect": {
+            "x": 37,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z75",
+          "type": "exercise",
+          "name": "Z75",
+          "rect": {
+            "x": 40,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z76",
+          "type": "medical",
+          "name": "Z76",
+          "rect": {
+            "x": 42,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z77",
+          "type": "sleep",
+          "name": "Z77",
+          "rect": {
+            "x": 45,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z78",
+          "type": "hygiene",
+          "name": "Z78",
+          "rect": {
+            "x": 47,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z79",
+          "type": "food",
+          "name": "Z79",
+          "rect": {
+            "x": 50,
+            "y": 18.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z80",
+          "type": "work",
+          "name": "Z80",
+          "rect": {
+            "x": 2,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z81",
+          "type": "storage",
+          "name": "Z81",
+          "rect": {
+            "x": 5,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z82",
+          "type": "exercise",
+          "name": "Z82",
+          "rect": {
+            "x": 7,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z83",
+          "type": "medical",
+          "name": "Z83",
+          "rect": {
+            "x": 10,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z84",
+          "type": "sleep",
+          "name": "Z84",
+          "rect": {
+            "x": 12,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z85",
+          "type": "hygiene",
+          "name": "Z85",
+          "rect": {
+            "x": 15,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z86",
+          "type": "food",
+          "name": "Z86",
+          "rect": {
+            "x": 17,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z87",
+          "type": "work",
+          "name": "Z87",
+          "rect": {
+            "x": 20,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z88",
+          "type": "storage",
+          "name": "Z88",
+          "rect": {
+            "x": 22,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z89",
+          "type": "exercise",
+          "name": "Z89",
+          "rect": {
+            "x": 25,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z90",
+          "type": "medical",
+          "name": "Z90",
+          "rect": {
+            "x": 27,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z91",
+          "type": "sleep",
+          "name": "Z91",
+          "rect": {
+            "x": 30,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z92",
+          "type": "hygiene",
+          "name": "Z92",
+          "rect": {
+            "x": 32,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z93",
+          "type": "food",
+          "name": "Z93",
+          "rect": {
+            "x": 35,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z94",
+          "type": "work",
+          "name": "Z94",
+          "rect": {
+            "x": 37,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z95",
+          "type": "storage",
+          "name": "Z95",
+          "rect": {
+            "x": 40,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z96",
+          "type": "exercise",
+          "name": "Z96",
+          "rect": {
+            "x": 42,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z97",
+          "type": "medical",
+          "name": "Z97",
+          "rect": {
+            "x": 45,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z98",
+          "type": "sleep",
+          "name": "Z98",
+          "rect": {
+            "x": 47,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z99",
+          "type": "hygiene",
+          "name": "Z99",
+          "rect": {
+            "x": 50,
+            "y": 24,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z100",
+          "type": "food",
+          "name": "Z100",
+          "rect": {
+            "x": 2,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z101",
+          "type": "work",
+          "name": "Z101",
+          "rect": {
+            "x": 5,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z102",
+          "type": "storage",
+          "name": "Z102",
+          "rect": {
+            "x": 7,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z103",
+          "type": "exercise",
+          "name": "Z103",
+          "rect": {
+            "x": 10,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z104",
+          "type": "medical",
+          "name": "Z104",
+          "rect": {
+            "x": 12,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z105",
+          "type": "sleep",
+          "name": "Z105",
+          "rect": {
+            "x": 15,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z106",
+          "type": "hygiene",
+          "name": "Z106",
+          "rect": {
+            "x": 17,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z107",
+          "type": "food",
+          "name": "Z107",
+          "rect": {
+            "x": 20,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z108",
+          "type": "work",
+          "name": "Z108",
+          "rect": {
+            "x": 22,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z109",
+          "type": "storage",
+          "name": "Z109",
+          "rect": {
+            "x": 25,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z110",
+          "type": "exercise",
+          "name": "Z110",
+          "rect": {
+            "x": 27,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z111",
+          "type": "medical",
+          "name": "Z111",
+          "rect": {
+            "x": 30,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z112",
+          "type": "sleep",
+          "name": "Z112",
+          "rect": {
+            "x": 32,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z113",
+          "type": "hygiene",
+          "name": "Z113",
+          "rect": {
+            "x": 35,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z114",
+          "type": "food",
+          "name": "Z114",
+          "rect": {
+            "x": 37,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z115",
+          "type": "work",
+          "name": "Z115",
+          "rect": {
+            "x": 40,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z116",
+          "type": "storage",
+          "name": "Z116",
+          "rect": {
+            "x": 42,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z117",
+          "type": "exercise",
+          "name": "Z117",
+          "rect": {
+            "x": 45,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z118",
+          "type": "medical",
+          "name": "Z118",
+          "rect": {
+            "x": 47,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z119",
+          "type": "sleep",
+          "name": "Z119",
+          "rect": {
+            "x": 50,
+            "y": 29.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z120",
+          "type": "hygiene",
+          "name": "Z120",
+          "rect": {
+            "x": 2,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z121",
+          "type": "food",
+          "name": "Z121",
+          "rect": {
+            "x": 5,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z122",
+          "type": "work",
+          "name": "Z122",
+          "rect": {
+            "x": 7,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z123",
+          "type": "storage",
+          "name": "Z123",
+          "rect": {
+            "x": 10,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z124",
+          "type": "exercise",
+          "name": "Z124",
+          "rect": {
+            "x": 12,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z125",
+          "type": "medical",
+          "name": "Z125",
+          "rect": {
+            "x": 15,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z126",
+          "type": "sleep",
+          "name": "Z126",
+          "rect": {
+            "x": 17,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z127",
+          "type": "hygiene",
+          "name": "Z127",
+          "rect": {
+            "x": 20,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z128",
+          "type": "food",
+          "name": "Z128",
+          "rect": {
+            "x": 22,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z129",
+          "type": "work",
+          "name": "Z129",
+          "rect": {
+            "x": 25,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z130",
+          "type": "storage",
+          "name": "Z130",
+          "rect": {
+            "x": 27,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z131",
+          "type": "exercise",
+          "name": "Z131",
+          "rect": {
+            "x": 30,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z132",
+          "type": "medical",
+          "name": "Z132",
+          "rect": {
+            "x": 32,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z133",
+          "type": "sleep",
+          "name": "Z133",
+          "rect": {
+            "x": 35,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z134",
+          "type": "hygiene",
+          "name": "Z134",
+          "rect": {
+            "x": 37,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z135",
+          "type": "food",
+          "name": "Z135",
+          "rect": {
+            "x": 40,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z136",
+          "type": "work",
+          "name": "Z136",
+          "rect": {
+            "x": 42,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z137",
+          "type": "storage",
+          "name": "Z137",
+          "rect": {
+            "x": 45,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z138",
+          "type": "exercise",
+          "name": "Z138",
+          "rect": {
+            "x": 47,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z139",
+          "type": "medical",
+          "name": "Z139",
+          "rect": {
+            "x": 50,
+            "y": 35,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z140",
+          "type": "sleep",
+          "name": "Z140",
+          "rect": {
+            "x": 2,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z141",
+          "type": "hygiene",
+          "name": "Z141",
+          "rect": {
+            "x": 5,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z142",
+          "type": "food",
+          "name": "Z142",
+          "rect": {
+            "x": 7,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z143",
+          "type": "work",
+          "name": "Z143",
+          "rect": {
+            "x": 10,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z144",
+          "type": "storage",
+          "name": "Z144",
+          "rect": {
+            "x": 12,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z145",
+          "type": "exercise",
+          "name": "Z145",
+          "rect": {
+            "x": 15,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z146",
+          "type": "medical",
+          "name": "Z146",
+          "rect": {
+            "x": 17,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z147",
+          "type": "sleep",
+          "name": "Z147",
+          "rect": {
+            "x": 20,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z148",
+          "type": "hygiene",
+          "name": "Z148",
+          "rect": {
+            "x": 22,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z149",
+          "type": "food",
+          "name": "Z149",
+          "rect": {
+            "x": 25,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z150",
+          "type": "work",
+          "name": "Z150",
+          "rect": {
+            "x": 27,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z151",
+          "type": "storage",
+          "name": "Z151",
+          "rect": {
+            "x": 30,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z152",
+          "type": "exercise",
+          "name": "Z152",
+          "rect": {
+            "x": 32,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z153",
+          "type": "medical",
+          "name": "Z153",
+          "rect": {
+            "x": 35,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z154",
+          "type": "sleep",
+          "name": "Z154",
+          "rect": {
+            "x": 37,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z155",
+          "type": "hygiene",
+          "name": "Z155",
+          "rect": {
+            "x": 40,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z156",
+          "type": "food",
+          "name": "Z156",
+          "rect": {
+            "x": 42,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z157",
+          "type": "work",
+          "name": "Z157",
+          "rect": {
+            "x": 45,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z158",
+          "type": "storage",
+          "name": "Z158",
+          "rect": {
+            "x": 47,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z159",
+          "type": "exercise",
+          "name": "Z159",
+          "rect": {
+            "x": 50,
+            "y": 40.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z160",
+          "type": "medical",
+          "name": "Z160",
+          "rect": {
+            "x": 2,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z161",
+          "type": "sleep",
+          "name": "Z161",
+          "rect": {
+            "x": 5,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z162",
+          "type": "hygiene",
+          "name": "Z162",
+          "rect": {
+            "x": 7,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z163",
+          "type": "food",
+          "name": "Z163",
+          "rect": {
+            "x": 10,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z164",
+          "type": "work",
+          "name": "Z164",
+          "rect": {
+            "x": 12,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z165",
+          "type": "storage",
+          "name": "Z165",
+          "rect": {
+            "x": 15,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z166",
+          "type": "exercise",
+          "name": "Z166",
+          "rect": {
+            "x": 17,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z167",
+          "type": "medical",
+          "name": "Z167",
+          "rect": {
+            "x": 20,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z168",
+          "type": "sleep",
+          "name": "Z168",
+          "rect": {
+            "x": 22,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z169",
+          "type": "hygiene",
+          "name": "Z169",
+          "rect": {
+            "x": 25,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z170",
+          "type": "food",
+          "name": "Z170",
+          "rect": {
+            "x": 27,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z171",
+          "type": "work",
+          "name": "Z171",
+          "rect": {
+            "x": 30,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z172",
+          "type": "storage",
+          "name": "Z172",
+          "rect": {
+            "x": 32,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z173",
+          "type": "exercise",
+          "name": "Z173",
+          "rect": {
+            "x": 35,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z174",
+          "type": "medical",
+          "name": "Z174",
+          "rect": {
+            "x": 37,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z175",
+          "type": "sleep",
+          "name": "Z175",
+          "rect": {
+            "x": 40,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z176",
+          "type": "hygiene",
+          "name": "Z176",
+          "rect": {
+            "x": 42,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z177",
+          "type": "food",
+          "name": "Z177",
+          "rect": {
+            "x": 45,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z178",
+          "type": "work",
+          "name": "Z178",
+          "rect": {
+            "x": 47,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z179",
+          "type": "storage",
+          "name": "Z179",
+          "rect": {
+            "x": 50,
+            "y": 46,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z180",
+          "type": "exercise",
+          "name": "Z180",
+          "rect": {
+            "x": 2,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z181",
+          "type": "medical",
+          "name": "Z181",
+          "rect": {
+            "x": 5,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z182",
+          "type": "sleep",
+          "name": "Z182",
+          "rect": {
+            "x": 7,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z183",
+          "type": "hygiene",
+          "name": "Z183",
+          "rect": {
+            "x": 10,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z184",
+          "type": "food",
+          "name": "Z184",
+          "rect": {
+            "x": 12,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z185",
+          "type": "work",
+          "name": "Z185",
+          "rect": {
+            "x": 15,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z186",
+          "type": "storage",
+          "name": "Z186",
+          "rect": {
+            "x": 17,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z187",
+          "type": "exercise",
+          "name": "Z187",
+          "rect": {
+            "x": 20,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z188",
+          "type": "medical",
+          "name": "Z188",
+          "rect": {
+            "x": 22,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z189",
+          "type": "sleep",
+          "name": "Z189",
+          "rect": {
+            "x": 25,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z190",
+          "type": "hygiene",
+          "name": "Z190",
+          "rect": {
+            "x": 27,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z191",
+          "type": "food",
+          "name": "Z191",
+          "rect": {
+            "x": 30,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z192",
+          "type": "work",
+          "name": "Z192",
+          "rect": {
+            "x": 32,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z193",
+          "type": "storage",
+          "name": "Z193",
+          "rect": {
+            "x": 35,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z194",
+          "type": "exercise",
+          "name": "Z194",
+          "rect": {
+            "x": 37,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z195",
+          "type": "medical",
+          "name": "Z195",
+          "rect": {
+            "x": 40,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z196",
+          "type": "sleep",
+          "name": "Z196",
+          "rect": {
+            "x": 42,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z197",
+          "type": "hygiene",
+          "name": "Z197",
+          "rect": {
+            "x": 45,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z198",
+          "type": "food",
+          "name": "Z198",
+          "rect": {
+            "x": 47,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        },
+        {
+          "id": "z199",
+          "type": "work",
+          "name": "Z199",
+          "rect": {
+            "x": 50,
+            "y": 51.5,
+            "width": 1.5,
+            "length": 2
+          },
+          "door": {
+            "side": "south",
+            "offset": 0.75
+          }
+        }
+      ],
+      "createdAt": "2026-11-19T00:00:00.000Z",
+      "updatedAt": "2026-11-19T00:00:00.000Z"
+    }
+  ]
+}

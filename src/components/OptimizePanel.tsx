@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { round } from "../domain/geometry";
 import type { DailyTrip, HabitatScenario, HabitatZone, Route } from "../domain/types";
+import { COMPARE_ROWS, type Alternative } from "../optimize/alternatives";
+import { AlternativesView } from "./AlternativesView";
 import { checkRecommendation, historyView, pushApplied, startHistory, type ApplyHistory, type Check } from "../optimize/apply";
 import { evaluationKey } from "../optimize/cache";
 import { OptimizerClient, type RunOutcome } from "../optimize/client";
@@ -23,6 +25,7 @@ type Props = {
   onPreview: (p: PreviewData | null) => void;
   onApply: (rec: Recommendation, next: HabitatScenario) => void;
   onTripsChange: (trips: DailyTrip[] | undefined) => void;
+  onOpenAlternative: (alt: Alternative) => boolean;
 };
 
 const STATUS: Record<SearchStatus, string> = {
@@ -42,7 +45,7 @@ const MoveSwitches: { key: keyof MoveOptions; label: string }[] = [
   { key: "allowMove", label: "Move zones" }, { key: "allowDoor", label: "Change doors" }, { key: "allowRotate", label: "Rotate 90°" }, { key: "allowSwap", label: "Swap zones" },
 ];
 
-export function OptimizePanel({ visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange }: Props) {
+export function OptimizePanel({ visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative }: Props) {
   const client = useRef<OptimizerClient | null>(null);
   const [preset, setPreset] = useState<PresetId>("balanced");
   const [moves, setMoves] = useState<MoveOptions>({ allowMove: true, allowDoor: true, allowRotate: true, allowSwap: true });
@@ -54,17 +57,19 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   const [rejected, setRejected] = useState<Set<string>>(new Set());
   const [checks, setChecks] = useState<Map<string, Check>>(new Map());
   const [message, setMessage] = useState<string>("");
+  const [optView, setOptView] = useState<"suggestions" | "alternatives">("suggestions");
+  const [altRunning, setAltRunning] = useState(false);
 
   useEffect(() => () => client.current?.dispose(), []);
   const key = evaluationKey(scenario);
   useEffect(() => setChecks(new Map()), [key]); // fresh checks belong to one layout only
   const view = run ? historyView(history, key) : { stale: false, applied: new Set<string>() };
 
+  const getClient = () => (client.current ??= new OptimizerClient());
   const start = async () => {
     onPreview(null);
-    client.current ??= new OptimizerClient();
     setRunning(true); setProgress(null); setFound(0); setMessage("");
-    const outcome = await client.current.run(scenario, { preset, ...moves }, { onProgress: setProgress, onStep: (_s, i) => setFound(i + 1) });
+    const outcome = await getClient().run(scenario, { preset, ...moves }, { onProgress: setProgress, onStep: (_s, i) => setFound(i + 1) });
     setRunning(false);
     if (outcome.kind === "failed") { setMessage(`The optimizer could not run: ${outcome.message}. Your layout is unchanged.`); return; }
     const result = outcome.kind === "done" ? outcome.result : null;
@@ -103,7 +108,7 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   const reject = (rec: Recommendation) => { if (previewId === rec.id) onPreview(null); setRejected((r) => new Set(r).add(rec.id)); };
 
   // Current-layout metrics: evaluated once per completed edit, never during a drag.
-  const current = useMemo(() => (visible ? evaluateFull(scenario) : null), [key, visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  const current = useMemo(() => (visible && optView === "suggestions" ? evaluateFull(scenario) : null), [key, visible, optView]); // eslint-disable-line react-hooks/exhaustive-deps
   const original: Evaluation | null = run?.result?.baseline ?? null;
   const optimized: Evaluation | null = run?.result?.final ?? null;
   const weights = PRESETS[run?.preset ?? preset].weights;
@@ -112,21 +117,36 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   return (
     <aside className="panel right" role="tabpanel" aria-labelledby="tab-optimize" hidden={!visible}>
       <section aria-labelledby="opt-setup">
-        <h2 id="opt-setup">Find improvements</h2>
-        <label className="field"><span className="field-label">Goal</span>
-          <select value={preset} onChange={(e) => setPreset(e.target.value as PresetId)} disabled={running}>
-            {(Object.keys(PRESETS) as PresetId[]).map((p) => <option key={p} value={p}>{PRESETS[p].label}</option>)}
-          </select>
-        </label>
-        <fieldset className="switches" disabled={running}>
+        <h2 id="opt-setup">Optimize</h2>
+        <fieldset className="switches" disabled={running || altRunning}>
           <legend className="field-label">Allowed changes</legend>
           {MoveSwitches.map((m) => (
             <label key={m.key} className="toggle"><input type="checkbox" checked={moves[m.key]} onChange={(e) => setMoves((o) => ({ ...o, [m.key]: e.target.checked }))} /> {m.label}</label>
           ))}
         </fieldset>
-        <p className="hint">Locked zones are never changed. Safety rules are hard limits, never traded for efficiency. Nothing is applied until you press Apply.</p>
+        <p className="hint">Locked zones are never changed. Safety rules are hard limits, never traded for efficiency. Nothing changes until you press Apply or Open.</p>
+        <div className="subtabs" role="tablist" aria-label="Optimize views">
+          {(["suggestions", "alternatives"] as const).map((v) => (
+            <button key={v} role="tab" id={`opt-tab-${v}`} aria-selected={optView === v} tabIndex={optView === v ? 0 : -1} className={`tab${optView === v ? " active" : ""}`}
+              onClick={() => { setOptView(v); onPreview(null); }}
+              onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = v === "suggestions" ? "alternatives" : "suggestions"; setOptView(n); onPreview(null); document.getElementById(`opt-tab-${n}`)?.focus(); } }}>
+              {v === "suggestions" ? "Step-by-step suggestions" : "Alternative layouts"}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <div role="tabpanel" aria-labelledby="opt-tab-suggestions" hidden={optView !== "suggestions"}>
+      <section aria-labelledby="opt-find">
+        <h2 id="opt-find" className="sr-only">Find step-by-step improvements</h2>
+        <label className="field"><span className="field-label">Goal</span>
+          <select value={preset} onChange={(e) => setPreset(e.target.value as PresetId)} disabled={running}>
+            {(Object.keys(PRESETS) as PresetId[]).map((p) => <option key={p} value={p}>{PRESETS[p].label}</option>)}
+          </select>
+        </label>
+        {altRunning && <p className="hint">Alternatives are being generated; step-by-step suggestions can run when that finishes.</p>}
         {!running ? (
-          <button className="btn primary" onClick={start} disabled={dragging || !Object.values(moves).some(Boolean)}>Find improvements</button>
+          <button className="btn primary" onClick={start} disabled={dragging || altRunning || !Object.values(moves).some(Boolean)}>Find improvements</button>
         ) : (
           <div className="opt-progress" role="status" aria-live="polite">
             <progress max={progress?.workBudget ?? 1} value={progress?.workUsed ?? 0} aria-label="Search progress" />
@@ -171,6 +191,12 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
       )}
 
       {current && <MetricsSection current={current} original={original} optimized={optimized} J={J} originalScenario={run?.result?.baseline.scenario ?? null} optimizedScenario={run?.result?.final.scenario ?? null} currentScenario={scenario} />}
+      </div>
+
+      <div role="tabpanel" aria-labelledby="opt-tab-alternatives" hidden={optView !== "alternatives"}>
+        <AlternativesView visible={visible && optView === "alternatives"} scenario={scenario} dragging={dragging} moves={moves} client={getClient} otherRunning={running}
+          onRunningChange={setAltRunning} previewId={previewId} onPreview={onPreview} onOpen={onOpenAlternative} />
+      </div>
 
       <TripEditor scenario={scenario} onChange={onTripsChange} />
     </aside>
@@ -223,23 +249,9 @@ function RecCard({ rec, status, stale, check, previewing, onPreview, onApply, on
 }
 
 // Each row is either a model measurement (geometry on the 0.5 m grid) or an estimate (also depends on
-// assumed speeds, frequencies or weights). None is validated against a real habitat.
-type Row = { label: string; unit: string; get: (e: Evaluation) => number | null; kind: "M" | "E"; lower: boolean | null }; // lower: null = neither direction is "better"
-const ROWS: Row[] = [
-  { label: "Rule errors", unit: "", get: (e) => e.metrics.errors, kind: "M", lower: true },
-  { label: "Rule warnings", unit: "", get: (e) => e.metrics.warnings, kind: "M", lower: true },
-  { label: "Layout score", unit: "/100", get: (e) => e.audit.score, kind: "M", lower: false },
-  { label: "Longest evacuation walk", unit: "m", get: (e) => e.metrics.evacuation.longestM, kind: "M", lower: true },
-  { label: "Mean evacuation walk", unit: "m", get: (e) => e.metrics.evacuation.meanM, kind: "M", lower: true },
-  { label: "Group evacuation time", unit: "s", get: (e) => e.metrics.evacuation.groupEstimateS, kind: "E", lower: true },
-  { label: "Daily walking per crew member", unit: "m/day", get: (e) => e.metrics.circulation.perCrewMPerDay, kind: "E", lower: true },
-  { label: "Daily walking, whole crew", unit: "m/day", get: (e) => e.metrics.circulation.totalMPerDay, kind: "E", lower: true },
-  { label: "Usable free floor", unit: "m²", get: (e) => e.metrics.space.usableFreeM2, kind: "M", lower: false },
-  { label: "Wasted floor", unit: "m²", get: (e) => e.metrics.space.wastedM2, kind: "M", lower: true },
-  { label: "Largest free rectangle", unit: "m²", get: (e) => e.metrics.space.largestFreeRectM2, kind: "M", lower: false },
-  { label: "Floor used by routes", unit: "%", get: (e) => Math.round(e.metrics.space.circulationShare * 100), kind: "M", lower: null },
-  { label: "Comfort margin shortfall", unit: "m", get: (e) => e.metrics.marginShortfallM, kind: "M", lower: true },
-];
+// assumed speeds, frequencies or weights). None is validated against a real habitat. Rows are shared with
+// the M7 alternatives comparison (src/optimize/alternatives.ts).
+const ROWS = COMPARE_ROWS;
 
 function MetricsSection({ current, original, optimized, J, originalScenario, optimizedScenario, currentScenario }: { current: Evaluation; original: Evaluation | null; optimized: Evaluation | null; J: (e: Evaluation) => number; originalScenario: HabitatScenario | null; optimizedScenario: HabitatScenario | null; currentScenario: HabitatScenario }) {
   const cols = [original && { name: "Original", e: original }, { name: "Current", e: current }, optimized && { name: "All applied", e: optimized }].filter(Boolean) as { name: string; e: Evaluation }[];
