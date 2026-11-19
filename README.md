@@ -79,7 +79,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Area | What exists |
 |---|---|
 | Scenario | Name, crew (integer ≥ 1), mission days, rectangular habitat width/length/clear height, one exit (wall, centre, width). Invalid input shows an inline error and is not applied. |
-| Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
+| Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo** (toolbar button, ⌘Z / Ctrl+Z) reverses zone delete, add and move/resize, newest first, and reselects the affected zone; it is disabled when there is nothing to undo, and the shortcut is ignored inside text fields and while the saved-layouts dialog is open. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
 | Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
 | Egress | Live route overlay from every zone to the exit; "NO ROUTE" marker on unreachable zones; hatched exit keep-clear area. |
@@ -120,7 +120,7 @@ Limitations (say these out loud in the demo if asked):
 
 ### Other known limitations
 
-- No undo. Delete/Backspace on a selected zone removes it immediately.
+- Undo covers zone delete, add, and move/resize (canvas drag, arrow keys). Edits typed into the inspector or scenario form are not undoable through app undo, and there is no redo. Opening, creating or loading a scenario clears the undo history.
 - Only the bottom-right corner resizes on the canvas. Use the inspector for exact positioning.
 - Volume per crew uses the whole habitat volume, not volume minus zone equipment.
 - Saved layouts live only in this browser profile (localStorage); there is no export yet.
@@ -139,10 +139,11 @@ src/domain/      pure, unit-tested logic (no React)
   sample.ts        demo scenario (3 intentional issues)
 src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
+src/undo.ts      undo entries (inverse operations) and how they are applied
 src/components/  React UI (canvas, panels, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 22 unit tests: geometry, rules, placement, persistence
+npm test        # 28 unit tests: geometry, rules, placement, persistence, undo
 npm run build   # typecheck + production build
 ```

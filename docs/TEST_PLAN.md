@@ -60,3 +60,19 @@
   - Corrupted storage shows a banner and the backup key is written.
   - No console errors.
 - Mobile 375×812: no horizontal overflow; the plan sizes to its aspect ratio above the panels.
+
+## Undo (2026-11-19)
+
+- Unit (`src/undo.test.ts`):
+  - A deleted zone is restored identically: position, size, type, name, notes and list order.
+  - Several deletions undo in reverse order.
+  - Later unrelated edits survive an undo.
+  - Undo never duplicates a zone that already exists.
+  - Add and move/resize can be undone.
+  - The stack is capped at 100 entries.
+- Browser:
+  - Undo is disabled at start.
+  - Keyboard Delete → real Cmd+Z restored the zone exactly and selected it; no navigation.
+  - Ctrl+Z / Cmd+Z inside the scenario name field did not trigger app undo.
+  - Mouse drag → Undo button restored the position, and a second click restored an earlier delete.
+  - No console errors.

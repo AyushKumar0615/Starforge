@@ -39,3 +39,7 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 ## D-009 — EGR-03 narrow exit
 **Decision:** An exit narrower than `minPassageWidth` is an error.
 **Reason:** The route model assumes a 1 m passage, so a narrower exit would otherwise look routable.
+
+## D-010 — Undo as inverse operations
+**Decision:** The undo stack (`src/undo.ts`, max 100 entries) stores inverse operations: a deleted zone with its list index, an added zone's id, or a zone's previous rect. It does not store whole-scenario snapshots. One entry is recorded per completed drag gesture or arrow-key step. Form and inspector edits are not recorded.
+**Reason:** Undoing one zone edit must never silently revert unrelated edits made later, such as crew size. Snapshots would do that unless every keystroke were recorded.

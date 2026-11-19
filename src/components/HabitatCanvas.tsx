@@ -3,6 +3,7 @@ import { ASSUMPTIONS } from "../domain/assumptions";
 import { exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
 import { round } from "../domain/geometry";
 import type { HabitatScenario, Point, Rect } from "../domain/types";
+import { sameRect } from "../undo";
 import { ZONE_META } from "../zoneMeta";
 
 type Props = {
@@ -15,13 +16,14 @@ type Props = {
   snap: boolean;
   onSelect: (id: string | null) => void;
   onRectChange: (id: string, rect: Rect) => void;
+  onRecordRect: (id: string, before: Rect) => void; // once per completed move/resize, for undo
   onDelete: (id: string) => void;
 };
 
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onDelete }: Props) {
+export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDelete }: Props) {
   const { width: W, length: L } = scenario.habitat;
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
@@ -49,6 +51,12 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
     const dx = p.x - d.start.x, dy = p.y - d.start.y;
     onRectChange(d.id, d.mode === "move" ? clampMove({ ...d.rect, x: d.rect.x + dx, y: d.rect.y + dy }) : clampSize({ ...d.rect, width: d.rect.width + dx, length: d.rect.length + dy }));
   };
+  const endDrag = () => {
+    const d = drag.current;
+    drag.current = null;
+    const z = d && scenario.zones.find((z) => z.id === d.id);
+    if (d && z && !sameRect(z.rect, d.rect)) onRecordRect(d.id, d.rect);
+  };
   const onKey = (e: KeyboardEvent, id: string, r: Rect) => {
     const dir: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onDelete(id); return; }
@@ -57,7 +65,10 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
     if (!v) return;
     e.preventDefault();
     const [dx, dy] = v.map((n) => n * STEP);
-    onRectChange(id, e.shiftKey ? clampSize({ ...r, width: r.width + dx, length: r.length + dy }) : clampMove({ ...r, x: r.x + dx, y: r.y + dy }));
+    const next = e.shiftKey ? clampSize({ ...r, width: r.width + dx, length: r.length + dy }) : clampMove({ ...r, x: r.x + dx, y: r.y + dy });
+    if (sameRect(next, r)) return;
+    onRecordRect(id, r);
+    onRectChange(id, next);
   };
 
   const grid = [];
@@ -71,7 +82,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
   return (
     <svg ref={svg} className="canvas" viewBox={`${-M} ${-M} ${W + 2 * M} ${L + 2 * M}`} preserveAspectRatio="xMidYMid meet" style={{ aspectRatio: `${W + 2 * M} / ${L + 2 * M}` }}
       role="application" aria-label={`Habitat floor plan, ${W} by ${L} metres. Select a zone, then use arrow keys to move it, Shift+arrows to resize, Delete to remove.`}
-      onPointerMove={onMove} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)} onPointerDown={() => onSelect(null)}>
+      onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerDown={() => onSelect(null)}>
       <defs>
         <pattern id="hatch" width="0.25" height="0.25" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2="0.25" className="hatch" />
