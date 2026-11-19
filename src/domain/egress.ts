@@ -206,16 +206,24 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
     doors.set(z.id, { segment: z.door ? doorSegment(z.rect, z.door, a) : null, assumed: !z.door, blocked: cells.length === 0 });
     if (!exitCells.length && !s.exits.length) { unreachable.set(z.id, "no-exit"); continue; }
     if (!cells.length) { unreachable.set(z.id, "door-blocked"); continue; }
+    // Start point for a given first cell: the door midpoint, or (no door) the nearest point of the zone.
+    const doorMid = z.door ? midpoint(doorSegment(z.rect, z.door, a)) : null;
+    const startOf = (k: number) => doorMid ?? nearestOnRect(z.rect, centre(k));
+    // Choose the first cell by total length, including the short leg from the door to that cell.
+    const pick = (run: typeof wideRun, ks: number[]) => ks.reduce((m, k) => {
+      const t = run.dist[k] + dist(startOf(k), centre(k));
+      return t < m.t ? { k, t } : m;
+    }, { k: -1, t: Infinity });
     let run = wideRun, status: Route["status"] = "clear";
-    let best = cells.filter((k) => wide[k]).reduce((m, k) => (m === -1 || run.dist[k] < run.dist[m] ? k : m), -1);
-    if (best === -1 || run.dist[best] === Infinity) {
+    let { k: best } = pick(run, cells.filter((k) => wide[k]));
+    if (best === -1) {
       run = anyRun; status = "restricted";
-      best = cells.reduce((m, k) => (m === -1 || run.dist[k] < run.dist[m] ? k : m), -1);
+      best = pick(run, cells).k;
     }
-    if (run.dist[best] === Infinity) { unreachable.set(z.id, "no-path"); continue; }
+    if (best === -1) { unreachable.set(z.id, "no-path"); continue; }
     const path: number[] = [];
     for (let k = best; k !== -1; k = run.parent[k]) path.push(k);
-    const start = z.door ? midpoint(doorSegment(z.rect, z.door, a)) : nearestOnRect(z.rect, centre(best));
+    const start = startOf(best);
     const end = exitPoint.get(path[path.length - 1])!;
     const pts = [start, ...path.map(centre), end];
     const distanceM = round2(run.dist[best] + dist(start, centre(best)) + dist(centre(path[path.length - 1]), end));

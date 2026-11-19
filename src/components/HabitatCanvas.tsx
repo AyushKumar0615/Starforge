@@ -130,7 +130,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
             <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-outline" style={{ stroke: meta.color }} />
             <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}</text>
             {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
-            {!small && (!noRoute || r.width >= 2.8) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
+            {!small && (!noRoute || r.width >= (why === "door-blocked" ? 4.2 : 3)) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
             {noRoute && <text x={r.x + r.width - 0.12} y={r.y + r.length - 0.18} className="no-route" textAnchor="end">{r.width >= 2.2 && why === "door-blocked" ? "DOOR BLOCKED" : r.width >= 1.4 ? "NO ROUTE" : "✕"}</text>}
             {door?.segment && <line x1={door.segment[0].x} y1={door.segment[0].y} x2={door.segment[1].x} y2={door.segment[1].y} className={`door${door.blocked ? " blocked" : ""}`} />}
             {sel && <rect x={r.x + r.width - 0.3} y={r.y + r.length - 0.3} width={0.45} height={0.45} className="handle" onPointerDown={(e) => startDrag(e, z.id, "resize", r)} aria-hidden />}

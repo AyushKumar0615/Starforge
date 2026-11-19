@@ -164,3 +164,9 @@ describe("evacuation time", () => {
     expect(audit(demoScenario(T)).findings.some((x) => x.ruleId === "EGR-06")).toBe(false);
   });
 });
+
+describe("hand-calculated distances (demo layout, see docs/TEST_PLAN.md)", () => {
+  const d = (id: string) => analyseEgress(demoScenario(T)).routes.find((r) => r.zoneId === id)!.distanceM;
+  it("Medical bay: door (2, 4) → cell (1.75, 3.75) → 3 steps west → wall: 0.354 + 1.5 + 0.25 = 2.10 m", () => expect(d("z-medical")).toBeCloseTo(2.1, 2));
+  it("Hygiene: door (1.25, 2.5) → cell (1.25, 2.75) → 2 diagonals → wall: 0.25 + 1.414 + 0.25 = 1.91 m", () => expect(d("z-hygiene")).toBeCloseTo(1.91, 2));
+});

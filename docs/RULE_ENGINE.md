@@ -94,7 +94,7 @@ Code: `src/domain/egress.ts`. Thresholds: `src/domain/assumptions.ts`. Tests: `s
    - *restricted*: reachable only in the all-cells search. The narrow cells it uses are the bottlenecks (EGR-04, hatched amber).
    - *unreachable*: `door-blocked`, `no-path` or `no-exit` (EGR-01).
    - A longer clear route is always preferred over a shorter restricted one.
-7. **Distance.** The path length between cell centres, plus the short legs from the door midpoint (or the nearest point of the zone, for zones without a door) to the first cell, and from the last cell to the exit wall. It is reported to 0.01 m. The drawn polyline drops collinear points.
+7. **Distance.** The path length between cell centres, plus the short legs from the door midpoint (or the nearest point of the zone, for zones without a door) to the first cell, and from the last cell to the exit wall. The first cell is chosen by this **total**, including the door leg (fixed in the Phase 1 QA pass). It is reported to 0.01 m. The drawn polyline drops collinear points.
 
 ### Time estimates
 

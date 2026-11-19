@@ -68,6 +68,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Demo script](docs/DEMO_SCRIPT.md)
 - [Decision log](docs/DECISIONS.md)
 - [Layout file format and import/export](docs/FILE_FORMAT.md)
+- [Phase 1 QA report](docs/QA_REPORT_PHASE1.md)
 
 ## Important engineering disclaimer
 
@@ -121,6 +122,7 @@ Limitations (say these out loud in the demo if asked):
 - **Grid resolution 0.5 m.** Widths are measured in whole cells, so a 0.75 m gap counts as 0.5 m (narrow) and a gap not aligned to the grid can look narrower than it is. The result is conservative. Habitat sizes that are not a multiple of 0.5 m lose the last partial strip.
 - **Doors** are 1 m openings on one side of a zone. The route starts at the door, not at the far corner of the zone, and walking inside the zone is not counted. Zones without a door may be left from any side.
 - **Zones are solid blocks:** no internal walls, furniture, hatches or multiple floors.
+- Door changes in the inspector are not undoable with Cmd+Z (canvas delete, add, move and resize are).
 - **Exactly one exit per layout**, because the editor edits one (validation enforces it). The engine itself accepts several exit openings and would route to the nearest.
 - **Every narrow cell on a route counts as a bottleneck.** The engine does not model how many people share a corridor.
 - If the exit itself is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
@@ -154,6 +156,6 @@ src/components/  React UI (canvas, panels, route analysis, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 61 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 63 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

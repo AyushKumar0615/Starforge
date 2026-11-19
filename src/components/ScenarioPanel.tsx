@@ -1,3 +1,4 @@
+import { ASSUMPTIONS } from "../domain/assumptions";
 import { defaultDoor } from "../domain/egress";
 import type { HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
 import { ZONE_TYPES } from "../domain/types";
@@ -23,6 +24,11 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
     onChange({ ...next, exits: s.exits.length ? placeExit(next, ex.wall, ex.offset, ex.width) : [] });
   };
   const zone = s.zones.find((z) => z.id === selectedId);
+  // Door centre as the engine uses it: clamped so the opening stays on the side (e.g. after a resize).
+  const horizontalDoor = zone?.door?.side === "north" || zone?.door?.side === "south";
+  const doorSide = zone ? (horizontalDoor ? zone.rect.width : zone.rect.length) : 0;
+  const doorHalf = Math.min(ASSUMPTIONS.doorWidth, doorSide) / 2;
+  const doorCentre = zone?.door ? Math.round(Math.min(Math.max(zone.door.offset, doorHalf), doorSide - doorHalf) * 100) / 100 : 0;
   const updateZone = (patch: Partial<NonNullable<typeof zone>>) => onChange({ ...s, zones: s.zones.map((z) => (z.id === selectedId ? { ...z, ...patch } : z)) });
 
   return (
@@ -83,8 +89,8 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
                 </select>
               </label>
               {zone.door ? (
-                <NumberField label={zone.door.side === "north" || zone.door.side === "south" ? "Door centre from left" : "Door centre from top"} unit="m" value={zone.door.offset} min={0}
-                  max={zone.door.side === "north" || zone.door.side === "south" ? zone.rect.width : zone.rect.length} onCommit={(n) => updateZone({ door: { ...zone.door!, offset: n } })} />
+                <NumberField label={horizontalDoor ? "Door centre from left" : "Door centre from top"} unit="m" value={doorCentre} min={doorHalf} max={doorSide - doorHalf}
+                  onCommit={(n) => updateZone({ door: { ...zone.door!, offset: n } })} />
               ) : <p className="hint">Without a door the route may leave from any side (older layouts).</p>}
             </div>
             <div className="row2">
