@@ -305,4 +305,10 @@ Also: safety constraints are hard gates, never weights. Evacuation is never trad
 |---|---|
 | M1 Metrics | **done** (2026-11-19). `src/optimize/metrics.ts`: `evaluate()` (violation sizes from audit evidence, E, C, S, M) and `efficiencyCost()` with 4 presets. Engine grid helpers exported from `egress.ts` with no behaviour change. `dailyTrips` and `locked` fields added (optional; schema v1). 17 tests. `evaluate()` 0.3 ms (demo) / 18.5 ms (60 m, 200 zones). |
 | M2 Constraint gate + moves | **done**. `moves.ts`: move, door, 90° rotate (about the centre; the door turns with the zone), swap (centres exchanged; ±25 % footprint), fixed generation order, locked zones excluded. `constraints.ts`: `evaluateFull()` and the hard `gate()`. 25 tests. |
-| M3 Search | not started |
+| M3 Search | **done**. `search.ts`:
+- **Order:** repair (including a two-step "make room, then repair" lookahead), then door suggestions for doorless zones, then improvements (warnings first, then efficiency under the strict evacuation gate).
+- **Deterministic:** fixed candidate order, no cycling back to an earlier state.
+- **Budget:** cell-weighted work budget (default 3 M ≈ 208 evaluations at 60 m), plus a 5 s cutoff and cancel; status is complete / partial-budget / partial-time / cancelled.
+- **Large layouts:** focus capped at 40 zones; swap partners limited to the 8 nearest similar-size zones.
+- **Tests:** 14 search tests, including invariants on 12 random layouts. |
+| M4 Explanations | not started |

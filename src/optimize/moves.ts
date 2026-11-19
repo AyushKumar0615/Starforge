@@ -53,6 +53,7 @@ export function applyMove(s: HabitatScenario, m: Move, a: Assumptions = ASSUMPTI
 const inside = (r: Rect, W: number, L: number) => r.x >= -1e-9 && r.y >= -1e-9 && r.x + r.width <= W + 1e-9 && r.y + r.length <= L + 1e-9;
 const SIDES: Side[] = ["north", "east", "south", "west"];
 const STEPS = [0.5, 1, 2, 3];
+const SWAP_PARTNERS = 8;
 
 // Candidate moves for the given zones, in a fixed order (zone order, then move kind, then parameters).
 // Locked zones never appear, not even as swap partners. Moves that would put a zone outside the
@@ -85,16 +86,22 @@ export function generateMoves(s: HabitatScenario, opts: MoveOptions, focusIds?: 
       }
     }
     if (opts.allowRotate && r.width !== r.length && inside(rotateZone(z, a).rect, W, L)) push({ kind: "rotate", zoneId: z.id });
-    if (opts.allowSwap)
-      for (const o of movable) {
-        if (o.id === z.id) continue;
-        const ratio = (o.rect.width * o.rect.length) / (r.width * r.length);
-        if (ratio < 0.75 || ratio > 1 / 0.75) continue; // similar footprints only (±25 %)
+    if (opts.allowSwap) {
+      // Partners: the SWAP_PARTNERS nearest unlocked zones (by centre distance, then layout order) with a
+      // similar footprint (±25 %). Keeps the candidate count linear in the number of zones.
+      const c = (q: Rect) => ({ x: q.x + q.width / 2, y: q.y + q.length / 2 });
+      const cz = c(r);
+      const partners = movable
+        .map((o, idx) => ({ o, idx, d: Math.hypot(c(o.rect).x - cz.x, c(o.rect).y - cz.y) }))
+        .filter(({ o }) => { const ratio = (o.rect.width * o.rect.length) / (r.width * r.length); return o.id !== z.id && ratio >= 0.75 && ratio <= 1 / 0.75; })
+        .sort((p, q) => p.d - q.d || p.idx - q.idx).slice(0, SWAP_PARTNERS).map((x) => x.o);
+      for (const o of partners) {
         const [p, q] = swapZones(z, o, a);
         // Canonical order (layout order) so (A, B) and (B, A) are the same candidate.
         const ids: [string, string] = movable.indexOf(z) < movable.indexOf(o) ? [z.id, o.id] : [o.id, z.id];
         if (inside(p.rect, W, L) && inside(q.rect, W, L)) push({ kind: "swap", zoneIds: ids });
       }
+    }
   }
   return out;
 }
