@@ -78,5 +78,29 @@ describe("audit", () => {
     expect(r.overallStatus).toBe("unsafe");
   });
 
+  it("exit narrower than the passage width produces EGR-03", () => {
+    const s = fixed();
+    expect(ids({ ...s, exits: [{ ...s.exits[0], width: 0.8 }] })).toEqual(["EGR-03"]);
+    expect(ids({ ...s, exits: [{ ...s.exits[0], width: 1 }] })).toEqual([]);
+  });
+
+  it("all seven zone types are recognised and routed", () => {
+    const r = audit(fixed(), undefined, T);
+    expect(new Set(fixed().zones.map((z) => z.type)).size).toBe(7);
+    expect(r.routes.map((x) => x.zoneId).sort()).toEqual(fixed().zones.map((z) => z.id).sort());
+  });
+
   it("is deterministic", () => expect(audit(demoScenario("t"), undefined, T)).toEqual(audit(demoScenario("t"), undefined, T)));
+});
+
+describe("addZone placement", () => {
+  it("adding all seven types to an empty habitat keeps every zone routable", async () => {
+    const { addZone, blankScenario } = await import("../scenarioOps");
+    const { ZONE_TYPES } = await import("./types");
+    let s = blankScenario();
+    for (const t of ZONE_TYPES) s = addZone(s, t).scenario;
+    const r = audit(s, undefined, T);
+    expect(r.findings.filter((f) => f.ruleId.startsWith("GEO") || f.ruleId.startsWith("EGR"))).toEqual([]);
+    expect(r.metrics.reachableZoneCount).toBe(7);
+  });
 });

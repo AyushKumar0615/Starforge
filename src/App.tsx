@@ -22,6 +22,8 @@ export function App() {
   const [showRoutes, setShowRoutes] = useState(true);
   const [snap, setSnap] = useState(true);
   const [libOpen, setLibOpen] = useState(false);
+  // JSON of the scenario as last loaded or saved; differs once the user edits.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(scenario));
 
   const json = JSON.stringify(scenario);
   const saved = library.find((l) => l.id === scenario.id);
@@ -38,8 +40,9 @@ export function App() {
     return true;
   };
   const replaceScenario = (s: HabitatScenario) => {
-    if (dirty && scenario.zones.length && !confirm(`Discard unsaved changes to “${scenario.name}”?`)) return false;
+    if (json !== baseline && !confirm(`Discard unsaved changes to “${scenario.name}”?`)) return false;
     setScenario(s);
+    setBaseline(JSON.stringify(s));
     setSelectedId(null);
     setHighlight({ ids: [], findingId: null });
     setResult(null);
@@ -47,7 +50,7 @@ export function App() {
   };
   const save = () => {
     const s = { ...scenario, updatedAt: new Date().toISOString() };
-    if (persist(saved ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s])) setScenario(s);
+    if (persist(saved ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s])) { setScenario(s); setBaseline(JSON.stringify(s)); }
   };
   const runAudit = () => setResult({ audit: audit(scenario), json });
   const setRect = (id: string, rect: Rect) => setScenario((s) => ({ ...s, zones: s.zones.map((z) => (z.id === id ? { ...z, rect } : z)) }));
@@ -94,7 +97,7 @@ export function App() {
       <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={scenario.id} warning={notice}
         onOpen={(s) => { if (replaceScenario(s)) setLibOpen(false); }}
         onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: `${s.name} (copy)`, createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}
-        onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === scenario.id) setScenario((s) => ({ ...s, name })); }}
+        onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === scenario.id) { setScenario((s) => ({ ...s, name })); setBaseline((b) => JSON.stringify({ ...JSON.parse(b), name })); } }}
         onDelete={(id) => persist(library.filter((l) => l.id !== id))} />
     </div>
   );

@@ -31,3 +31,11 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 ## D-007 — Audit on demand, routes live
 **Decision:** Findings and score update when the user presses "Run habitat audit"; the panel shows a "layout changed" notice when results are stale. The egress route overlay updates live.
 **Reason:** Matches the demo script (edit → re-run) while keeping route feedback immediate.
+
+## D-008 — Route-preserving zone auto-placement
+**Decision:** "Add zone" uses the first grid spot that overlaps nothing and keeps every zone that currently has an exit route still routable; otherwise the first free spot.
+**Reason:** First-fit packing walled zones in and produced egress errors the user did not cause.
+
+## D-009 — EGR-03 narrow exit
+**Decision:** An exit narrower than `minPassageWidth` is an error.
+**Reason:** The route model assumes a 1 m passage, so a narrower exit would otherwise look routable.

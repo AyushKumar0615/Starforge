@@ -84,6 +84,8 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
       if (!eg.reachable.has(z.id))
         f.push(finding("EGR-01", "error", "egress", [z], `No route from ${z.name} to an exit`, `No ${a.minPassageWidth} m wide clear path connects ${z.name} to any exit${eg.blockedExitIds.length ? ` (exit approach blocked)` : ""}.`, `Open a ${a.minPassageWidth} m corridor between ${z.name} and the exit by moving the zones around it.`, { passageWidthM: a.minPassageWidth }));
   for (const e of s.exits) {
+    if (e.width < a.minPassageWidth)
+      f.push(finding("EGR-03", "error", "egress", [], "Exit narrower than the passage model", `The exit opening is ${e.width} m wide; the route model assumes ${a.minPassageWidth} m clear passage.`, `Widen the exit to at least ${a.minPassageWidth} m in Scenario setup.`, { exitWidthM: e.width, passageWidthM: a.minPassageWidth }));
     const c = exitClearance(e, W, L, a);
     for (const z of s.zones)
       if (overlaps(z.rect, c))

@@ -72,11 +72,77 @@ Then add the dependencies actually needed. Keep the dependency list small.
 
 ORBITAL is a hackathon prototype, not a certified spacecraft design, human-factors, fire-safety, or life-support engineering system. All thresholds and scoring weights must be explicitly labelled as prototype assumptions and configurable. Never present a generated score as proof of real-world safety or mission certification.
 
-## Project status
+## Project status (implemented MVP)
 
-MVP implemented: scenario setup, 2D SVG editor (drag, corner-resize, keyboard move/resize/delete, snap), rule engine (GEO-01/02, AREA-01, REQ-01, CREW-01, MISSION-01, ADJ-01, NOISE-01, EGR-01/02), score breakdown, egress route overlay, localStorage save/open/duplicate/rename/delete, and two-layout comparison. All thresholds live in `src/domain/assumptions.ts`.
+All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and were checked in the browser (see `docs/TEST_PLAN.md`, "Last verified run").
+
+| Area | What exists |
+|---|---|
+| Scenario | Name, crew (integer ≥ 1), mission days, rectangular habitat width/length/clear height, one exit (wall, centre, width). Invalid input shows an inline error and is not applied. |
+| Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
+| Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
+| Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
+| Egress | Live route overlay from every zone to the exit; "NO ROUTE" marker on unreachable zones; hatched exit keep-clear area. |
+| Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Invalid records are skipped; unreadable data is copied to `orbital.layouts.unreadable-backup` before anything can overwrite it. |
+| Compare | Tick two saved layouts: score, status, errors, warnings, floor and volume per crew, zones with an exit route, crew and mission. Better values are marked. |
+
+### Rules and prototype thresholds
+
+Every number below is a **team-chosen prototype assumption** in `src/domain/assumptions.ts`, not a NASA/ESA or flight-safety requirement. They are also listed in the app under "Prototype assumptions".
+
+| Rule | Severity | Check |
+|---|---|---|
+| GEO-01 | error | Zone extends outside the habitat boundary. |
+| GEO-02 | error | Two zones overlap with positive area (touching edges is fine). |
+| AREA-01 | warning / error | Habitat volume ÷ crew below target: 10 m³ (≤ 30 days), 20 m³ (≤ 180 days), 25 m³ (longer). Below 75 % of target is an error. |
+| REQ-01 | warning | One or more of the seven zone types is missing. |
+| CREW-01 | warning | Total sleep area < crew × 2.5 m². |
+| MISSION-01 | warning | Total storage area < crew × days × 0.01 m². |
+| ADJ-01 | warning | Conflict pair closer than 1.0 m edge-to-edge: food–hygiene, food–medical. |
+| NOISE-01 | warning | Exercise closer than 2.0 m to sleep, work or medical. |
+| EGR-01 | error | Zone has no 1 m-wide route to an exit (or no exit exists). |
+| EGR-02 | error | Zone intrudes into the 1.5 m keep-clear area in front of an exit. |
+| EGR-03 | error | Exit opening narrower than the 1 m passage width. |
+
+**Scoring.** Five categories with fixed maxima: bounds & overlap 25, habitable space 20, neighbour conflicts 15, noise 15, egress 25. Each error costs 15 points and each warning 5 within its category, with a floor of 0. Score = sum of categories. Status is **unsafe** if any error exists, **caution** if any warning exists, otherwise **safe**. The status is a prototype heuristic, never a certification.
+
+### Emergency route model and its limitations
+
+`src/domain/egress.ts` models a crew member as a 1 m × 1 m square moving in 0.5 m steps (no diagonals) across floor not covered by any zone. A breadth-first search starts from every free square that touches the exit opening. A zone is reachable if a reached square shares an edge with it. The drawn route is the shortest such path, from the zone centre to the exit.
+
+Limitations (say these out loud in the demo if asked):
+- Zones are solid blocks enterable from **any side**: no doors, internal walls, furniture, or hatches.
+- Passage width is checked only on the 0.5 m grid. A 1 m gap that is not aligned to the grid, for example x = 2.25 to 3.25 when snap is off, is treated as blocked, which is the conservative result.
+- Route length, travel time, smoke, lighting, crew mobility, and the number of people evacuating at once are **not** modelled. Only "is there a path" is checked.
+- One exit is editable in the UI; the data model and rule engine support several.
+- Rectangular, single-level habitat only. Clear height is used only for volume per crew.
+- If an exit is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
+
+### Other known limitations
+
+- No undo. Delete/Backspace on a selected zone removes it immediately.
+- Only the bottom-right corner resizes on the canvas. Use the inspector for exact positioning.
+- Volume per crew uses the whole habitat volume, not volume minus zone equipment.
+- Saved layouts live only in this browser profile (localStorage); there is no export yet.
+- On touch screens the plan blocks page scrolling so zones can be dragged; scroll using the panels around it.
+
+### Code map
+
+```text
+src/domain/      pure, unit-tested logic (no React)
+  types.ts         data model (metres, top-left origin)
+  assumptions.ts   every threshold and weight
+  geometry.ts      overlap, gap, bounds
+  egress.ts        route model
+  audit.ts         all rules, scoring, metrics
+  validate.ts      scenario validation for loaded data
+  sample.ts        demo scenario (3 intentional issues)
+src/storage.ts   versioned localStorage repository
+src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
+src/components/  React UI (canvas, panels, saved-layouts dialog)
+```
 
 ```bash
-npm test        # domain + persistence unit tests
+npm test        # 22 unit tests: geometry, rules, placement, persistence
 npm run build   # typecheck + production build
 ```

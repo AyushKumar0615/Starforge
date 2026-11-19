@@ -82,3 +82,7 @@ Use versioned records, e.g. `{ schemaVersion: 1, savedAt, scenarios: [...] }`. V
 ## 7. Suggested implementation dependencies
 
 Keep dependencies minimal. React, TypeScript, Vite, Tailwind, and Vitest are sufficient for the core. Add a drag/resize library only if native pointer handling becomes a bottleneck. Avoid a backend until a real requirement exists.
+
+## 8. As built
+
+The MVP uses a flatter structure than §2 because the app is small: `src/domain/` (pure logic and tests), `src/storage.ts`, `src/scenarioOps.ts`, `src/zoneMeta.ts`, `src/components/`, and `src/App.tsx`. State is plain React state in `App.tsx`; there is no router or state library. Screen-to-metre conversion happens in one place: `toMetres` in `src/components/HabitatCanvas.tsx`.

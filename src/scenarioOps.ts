@@ -1,11 +1,12 @@
 import { ASSUMPTIONS } from "./domain/assumptions";
-import { exitClearance, exitWall } from "./domain/egress";
+import { analyseEgress, exitClearance, exitWall } from "./domain/egress";
 import { overlaps } from "./domain/geometry";
 import type { Exit, HabitatScenario, Rect, ZoneType } from "./domain/types";
 import { ZONE_META } from "./zoneMeta";
 
 export type Wall = ReturnType<typeof exitWall>;
-export const newId = () => crypto.randomUUID();
+// randomUUID only exists in secure contexts (https/localhost); a LAN-IP demo needs the fallback.
+export const newId = () => crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export function blankScenario(): HabitatScenario {
   const now = new Date().toISOString();
@@ -28,19 +29,27 @@ export function placeExit(s: HabitatScenario, wall: Wall, offset: number, width:
   return [{ id: s.exits[0]?.id ?? "exit-1", position, width: w }];
 }
 
-// First grid spot where the new zone fits without overlapping zones or exit clearance.
+// Placement preference: first grid spot (row by row) that overlaps nothing and keeps every zone
+// that currently has an exit route still routable; else the first non-overlapping spot; else (0,0),
+// which the audit will flag as an overlap.
 export function addZone(s: HabitatScenario, type: ZoneType): { scenario: HabitatScenario; id: string } {
   const [w, l] = ZONE_META[type].size;
   const { width: W, length: L } = s.habitat;
   const step = ASSUMPTIONS.gridStep;
   const blocked = [...s.zones.map((z) => z.rect), ...s.exits.map((e) => exitClearance(e, W, L))];
-  let rect: Rect = { x: 0, y: 0, width: Math.min(w, W), length: Math.min(l, L) };
-  search: for (let y = 0; y + l <= L; y += step)
-    for (let x = 0; x + w <= W; x += step) {
-      const r = { x, y, width: w, length: l };
-      if (!blocked.some((b) => overlaps(b, r))) { rect = r; break search; }
-    }
   const n = s.zones.filter((z) => z.type === type).length;
   const id = newId();
-  return { id, scenario: { ...s, zones: [...s.zones, { id, type, name: ZONE_META[type].label + (n ? ` ${n + 1}` : ""), rect }] } };
+  const withRect = (rect: Rect): HabitatScenario => ({ ...s, zones: [...s.zones, { id, type, name: ZONE_META[type].label + (n ? ` ${n + 1}` : ""), rect }] });
+  const before = analyseEgress(s).reachable;
+  let fallback: HabitatScenario | null = null;
+  for (let y = 0; y + l <= L + 1e-9; y += step)
+    for (let x = 0; x + w <= W + 1e-9; x += step) {
+      const r = { x, y, width: w, length: l };
+      if (blocked.some((b) => overlaps(b, r))) continue;
+      const next = withRect(r);
+      const after = analyseEgress(next).reachable;
+      if (after.has(id) && [...before].every((z) => after.has(z))) return { id, scenario: next };
+      fallback ??= next;
+    }
+  return { id, scenario: fallback ?? withRect({ x: 0, y: 0, width: Math.min(w, W), length: Math.min(l, L) }) };
 }

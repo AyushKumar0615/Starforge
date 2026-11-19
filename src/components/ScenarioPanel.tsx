@@ -46,7 +46,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, selectedId, on
               <option value="north">North</option><option value="south">South</option><option value="west">West</option><option value="east">East</option>
             </select>
           </label>
-          <NumberField label="Centre at" unit="m" value={ex.offset} min={0} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, n, ex.width) })} />
+          <NumberField label="Centre at" unit="m" value={ex.offset} min={ex.width / 2} max={(ex.wall === "west" || ex.wall === "east" ? s.habitat.length : s.habitat.width) - ex.width / 2} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, n, ex.width) })} />
           <NumberField label="Width" unit="m" value={ex.width} min={0.5} max={10} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, ex.offset, n) })} />
         </div>
       </section>

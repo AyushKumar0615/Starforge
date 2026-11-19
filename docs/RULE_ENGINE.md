@@ -69,3 +69,7 @@ Test:
 - Multiple mission durations.
 - Exit clear / blocked / disconnected.
 - Stable score for identical input.
+
+## Implementation status
+
+Implemented in `src/domain/audit.ts`, with thresholds in `src/domain/assumptions.ts`. CREW-01 and MISSION-01 are implemented as sleep-area-per-crew and storage-per-crew-day checks, and AREA-01's target steps with mission length. EGR-03 (exit narrower than the passage width) was added during the quality review. Info severity exists in the type but no rule emits it yet. See README "Rules and prototype thresholds" and "Emergency route model and its limitations" for the exact numbers and the routing limits.

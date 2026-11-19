@@ -69,7 +69,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
   const label = 0.32;
 
   return (
-    <svg ref={svg} className="canvas" viewBox={`${-M} ${-M} ${W + 2 * M} ${L + 2 * M}`} preserveAspectRatio="xMidYMid meet"
+    <svg ref={svg} className="canvas" viewBox={`${-M} ${-M} ${W + 2 * M} ${L + 2 * M}`} preserveAspectRatio="xMidYMid meet" style={{ aspectRatio: `${W + 2 * M} / ${L + 2 * M}` }}
       role="application" aria-label={`Habitat floor plan, ${W} by ${L} metres. Select a zone, then use arrow keys to move it, Shift+arrows to resize, Delete to remove.`}
       onPointerMove={onMove} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)} onPointerDown={() => onSelect(null)}>
       <defs>
@@ -91,7 +91,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
           <g key={e.id}>
             <rect x={c.x} y={c.y} width={c.width} height={c.length} fill="url(#hatch)" className="clearance" />
             <line className="exit" x1={vertical ? e.position.x : e.position.x - h} y1={vertical ? e.position.y - h : e.position.y} x2={vertical ? e.position.x : e.position.x + h} y2={vertical ? e.position.y + h : e.position.y} />
-            <text className="exit-label" x={e.position.x + (e.position.x === 0 ? -0.15 : e.position.x === W ? 0.15 : 0)} y={e.position.y + (e.position.y === 0 ? -0.15 : e.position.y === L ? 0.5 : 0.12)} textAnchor={e.position.x === 0 ? "end" : e.position.x === W ? "start" : "middle"}>EXIT</text>
+            <text className="exit-label" x={e.position.x + (e.position.x === 0 ? -0.25 : e.position.x === W ? 0.25 : 0)} y={e.position.y + (e.position.y === 0 ? -0.25 : e.position.y === L ? 0.5 : 0.12)} textAnchor={e.position.x === 0 ? "end" : e.position.x === W ? "start" : "middle"}>EXIT</text>
           </g>
         );
       })}
@@ -102,6 +102,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
         const sel = z.id === selectedId;
         const hl = highlightIds.includes(z.id);
         const small = r.width < 1.6 || r.length < 1.2;
+        const noRoute = scenario.exits.length > 0 && !egress.reachable.has(z.id);
         return (
           <g key={z.id} className={`zone${sel ? " selected" : ""}${hl ? " highlight" : ""}${flaggedIds.has(z.id) ? " flagged" : ""}`}
             tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${flaggedIds.has(z.id) ? ", has issues" : ""}`}
@@ -110,8 +111,8 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
             <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-outline" style={{ stroke: meta.color }} />
             <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}</text>
             {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
-            {!small && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
-            {!egress.reachable.has(z.id) && scenario.exits.length > 0 && <text x={r.x + r.width - 0.15} y={r.y + 0.42} className="no-route" textAnchor="end">NO ROUTE</text>}
+            {!small && (!noRoute || r.width >= 2.8) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
+            {noRoute && <text x={r.x + r.width - 0.12} y={r.y + r.length - 0.18} className="no-route" textAnchor="end">{r.width >= 1.4 ? "NO ROUTE" : "✕"}</text>}
             {sel && <rect x={r.x + r.width - 0.3} y={r.y + r.length - 0.3} width={0.45} height={0.45} className="handle" onPointerDown={(e) => startDrag(e, z.id, "resize", r)} aria-hidden />}
           </g>
         );
