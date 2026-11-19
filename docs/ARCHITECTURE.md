@@ -111,3 +111,11 @@ The MVP uses a flatter structure than §2 because the app is small: `src/domain/
 - from the worker: `progress`, `step`, `done`, `error`
 
 The client drops messages whose `runId` is not the active run and records `inputKey` for `isStale()`. If the worker is unavailable it runs `optimize()` in the page with a reduced budget.
+
+### 10.2 UI (M6)
+
+`App.tsx` renders the right column as one tab bar plus the active panel: `ResultsPanel` or `OptimizePanel`.
+- **Inputs:** `OptimizePanel` receives the layout as of the last completed edit (frozen during drags), so neither metrics nor checks run on pointer moves.
+- **What it owns:** the `OptimizerClient`, the run result, the apply history, rejections and fresh checks.
+- **Callbacks:** `onApply(rec, next)` records a zones-snapshot undo step and sets the layout; `onPreview(data)` passes ghost zones and routes to `HabitatCanvas` (`preview` prop).
+- **Redo:** `undo.ts` `redoFor()` captures the zones an undo step touches, so redo works for every undo kind.

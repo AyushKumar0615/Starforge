@@ -82,10 +82,18 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Area | What exists |
 |---|---|
 | Scenario | Name, crew (integer ≥ 1), mission days, rectangular habitat width/length/clear height, one exit (wall, centre, width). Invalid input shows an inline error and is not applied. |
-| Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo** (toolbar button, ⌘Z / Ctrl+Z) reverses zone delete, add and move/resize, newest first, and reselects the affected zone; it is disabled when there is nothing to undo, and the shortcut is ignored inside text fields and while the saved-layouts dialog is open. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
+| Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo / Redo** (toolbar buttons; ⌘Z / Ctrl+Z, and ⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y) cover zone delete, add, move/resize and applied optimizer suggestions (one step each, even a swap of two zones), newest first, and reselect the affected zone. Each is disabled when there is nothing to undo or redo. The shortcuts are ignored inside text fields and while the saved-layouts dialog is open. Escape closes an optimizer preview. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
 | Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
 | Evacuation engine (2.0) | Shortest walkable path (Dijkstra on a 0.5 m grid, 8 directions, no corner cutting) from each zone's **door** to the exit, with distance in metres. Routes are drawn blue when clear and amber-dotted when they need a passage narrower than 1 m. Bottleneck cells are hatched amber, doors are white bars, blocked doors are red. An **Evacuation routes** panel lists each zone's distance, walking time and status, plus the longest walk and an indicative group estimate. Recalculated after each completed edit, never during a drag. Full model: [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md#evacuation-engine-orbital-20-phase-1). |
+| Optimizer (2.1) | **Optimize** tab next to *Audit & routes*.
+- **Setup:** choose a goal (safety-first, efficient daily walking, compact, balanced) and which changes are allowed (move, door, rotate 90°, swap). *Find improvements* runs in a background worker with a progress bar and Cancel.
+- **Suggestions** are grouped as safety repairs, door suggestions and improvements. Each card says what changes, why (rule and assumption), before/after numbers, and what could get worse.
+- **Preview** draws the proposal on the plan without changing it. **Apply** re-checks the suggestion on the *current* layout and applies it as one undo step. **Reject** hides it.
+- Nothing is applied without a click. If you change the layout by hand, the suggestions become stale and cannot be applied until you run again.
+- A comparison table and thumbnails show original / current / all-applied, with each metric labelled *measured* (geometry) or *estimate* (depends on assumed values).
+- Zones can be **locked**, and the **daily-trip table** is editable; both are saved with the layout.
+- Results are suggested improvements, not optimal or certified layouts. Design: [docs/OPTIMIZATION_DESIGN.md](docs/OPTIMIZATION_DESIGN.md). |
 | Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
@@ -132,7 +140,7 @@ Limitations (say these out loud in the demo if asked):
 
 ### Other known limitations
 
-- Undo covers zone delete, add, and move/resize (canvas drag, arrow keys). Edits typed into the inspector or scenario form are not undoable through app undo, and there is no redo. Opening, creating or loading a scenario clears the undo history.
+- Undo/redo covers zone delete, add, move/resize (canvas drag, arrow keys) and applied optimizer suggestions. Edits typed into the inspector or scenario form (including door, lock and trip-table changes) are not undoable through app undo. Opening, creating or loading a scenario clears both histories. A new edit clears redo.
 - Only the bottom-right corner resizes on the canvas. Use the inspector for exact positioning.
 - Volume per crew uses the whole habitat volume, not volume minus zone equipment.
 - Saved layouts live in this browser profile (localStorage). Use **Export all** to back them up or move them to another machine.
@@ -153,13 +161,14 @@ src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
 src/optimize/     ORBITAL 2.1 optimizer (no UI yet): metrics (evaluate, cost), moves (move/door/rotate/swap),
                  constraints (hard safety gate), search (deterministic, budgeted), explain (recommendations),
-                 cache (evaluation cache), protocol/worker/client (Web Worker with cancel + fallback)
+                 cache (evaluation cache), protocol/worker/client (Web Worker with cancel + fallback),
+                 apply (fresh re-validation before preview/apply, stale detection)
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
-src/components/  React UI (canvas, panels, route analysis, saved-layouts dialog)
+src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanThumb, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 150 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 161 unit tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

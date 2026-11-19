@@ -1,8 +1,8 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { ASSUMPTIONS } from "../domain/assumptions";
-import { exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
+import { doorSegment, exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
 import { round } from "../domain/geometry";
-import type { HabitatScenario, Point, Rect } from "../domain/types";
+import type { HabitatScenario, HabitatZone, Point, Rect, Route } from "../domain/types";
 import { sameRect } from "../undo";
 import { ZONE_META } from "../zoneMeta";
 
@@ -18,13 +18,15 @@ type Props = {
   onRectChange: (id: string, rect: Rect) => void;
   onRecordRect: (id: string, before: Rect) => void; // once per completed move/resize, for undo
   onDragActive: (active: boolean) => void;
+  // Optimizer preview: proposed zone versions (ghosts) and the routes the layout would have.
+  preview?: { from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean } | null;
   onDelete: (id: string) => void;
 };
 
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete }: Props) {
+export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview }: Props) {
   const { width: W, length: L } = scenario.habitat;
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
@@ -87,6 +89,9 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
       role="application" aria-label={`Habitat floor plan, ${W} by ${L} metres. Select a zone, then use arrow keys to move it, Shift+arrows to resize, Delete to remove.`}
       onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerDown={() => onSelect(null)}>
       <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" className="arrow-head" />
+        </marker>
         <pattern id="bhatch" width="0.2" height="0.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
           <line x1="0" y1="0" x2="0" y2="0.2" className="bhatch" />
         </pattern>
@@ -124,11 +129,11 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
         const door = egress.doors.get(z.id);
         return (
           <g key={z.id} className={`zone${sel ? " selected" : ""}${hl ? " highlight" : ""}${flaggedIds.has(z.id) ? " flagged" : ""}`}
-            tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${flaggedIds.has(z.id) ? ", has issues" : ""}`}
+            tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${z.locked ? ", locked" : ""}${flaggedIds.has(z.id) ? ", has issues" : ""}`}
             onPointerDown={(e) => startDrag(e, z.id, "move", r)} onKeyDown={(e) => onKey(e, z.id, r)} onFocus={() => onSelect(z.id)}>
             <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-rect" style={{ fill: meta.color }} />
             <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-outline" style={{ stroke: meta.color }} />
-            <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}</text>
+            <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}{z.locked ? " 🔒" : ""}</text>
             {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
             {!small && (!noRoute || r.width >= (why === "door-blocked" ? 4.2 : 3)) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
             {noRoute && <text x={r.x + r.width - 0.12} y={r.y + r.length - 0.18} className="no-route" textAnchor="end">{r.width >= 2.2 && why === "door-blocked" ? "DOOR BLOCKED" : r.width >= 1.4 ? "NO ROUTE" : "✕"}</text>}
@@ -138,8 +143,27 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
         );
       })}
 
-      {showRoutes && egress.bottlenecks.map((c) => <rect key={`b${c.x},${c.y}`} x={c.x} y={c.y} width={c.width} height={c.length} className="bottleneck" fill="url(#bhatch)" />)}
-      {showRoutes && egress.routes.map((rt) => {
+      {preview && (
+        <g className={`preview${preview.valid ? "" : " invalid"}`} aria-label={preview.valid ? "Preview of the suggested change" : "Preview: this suggestion is not valid on the current layout"}>
+          {preview.routes.map((rt) => <polyline key={rt.zoneId} points={rt.points.map((p) => `${p.x},${p.y}`).join(" ")} className={`preview-route ${rt.status}`} />)}
+          {preview.to.map((z) => {
+            const old = preview.from.find((f) => f.id === z.id);
+            const c = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.length / 2 });
+            const a = old ? c(old.rect) : null, b = c(z.rect);
+            const d = z.door ? doorSegment(z.rect, z.door) : null;
+            return (
+              <g key={z.id}>
+                <rect x={z.rect.x} y={z.rect.y} width={z.rect.width} height={z.rect.length} className="ghost" />
+                {d && <line x1={d[0].x} y1={d[0].y} x2={d[1].x} y2={d[1].y} className="ghost-door" />}
+                {a && (a.x !== b.x || a.y !== b.y) && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="ghost-arrow" markerEnd="url(#arrow)" />}
+                <text x={z.rect.x + 0.12} y={z.rect.y + z.rect.length - 0.15} className="ghost-label">{preview.valid ? "PROPOSED" : "NOT VALID NOW"}</text>
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {showRoutes && !preview && egress.bottlenecks.map((c) => <rect key={`b${c.x},${c.y}`} x={c.x} y={c.y} width={c.width} height={c.length} className="bottleneck" fill="url(#bhatch)" />)}
+      {showRoutes && !preview && egress.routes.map((rt) => {
         const active = rt.zoneId === selectedId || highlightIds.includes(rt.zoneId);
         const p0 = rt.points[0];
         return (

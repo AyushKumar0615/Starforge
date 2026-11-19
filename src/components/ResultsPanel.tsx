@@ -11,7 +11,7 @@ const ICON = { error: "✕", warning: "!", info: "i" };
 export function ResultsPanel({ routes, result, stale, onRun, onFinding, activeFindingId }: Props) {
   if (!result)
     return (
-      <aside className="panel right" aria-label="Audit results">
+      <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit">
           {routes}
       <h2>Layout audit</h2>
         <div className="empty-state">
@@ -26,7 +26,7 @@ export function ResultsPanel({ routes, result, stale, onRun, onFinding, activeFi
   const warnings = result.findings.filter((f) => f.severity !== "error");
   const m = result.metrics;
   return (
-    <aside className="panel right" aria-label="Audit results">
+    <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit">
       {routes}
       <h2>Layout audit</h2>
       {stale && (

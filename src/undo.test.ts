@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoScenario } from "./domain/sample";
 import type { HabitatScenario } from "./domain/types";
-import { applyUndo, pushUndo, UNDO_LIMIT, type UndoEntry } from "./undo";
+import { applyUndo, pushUndo, redoFor, snapshot, UNDO_LIMIT, undoLabel, type UndoEntry } from "./undo";
 
 // Mirrors App.deleteZone: remove the zone and record its inverse.
 function del(s: HabitatScenario, id: string): { scenario: HabitatScenario; entry: UndoEntry } {
@@ -60,5 +60,37 @@ describe("undo", () => {
     for (let i = 0; i < UNDO_LIMIT + 5; i++) st = pushUndo(st, { kind: "add", zoneId: String(i), name: "" });
     expect(st).toHaveLength(UNDO_LIMIT);
     expect((st[0] as { zoneId: string }).zoneId).toBe("5");
+  });
+});
+
+describe("multi-zone undo and redo (M6)", () => {
+  const base = () => demoScenario("t");
+  it("a zones snapshot restores every listed zone exactly in one step (e.g. an applied swap)", () => {
+    const s = base();
+    const entry = snapshot(s, ["z-storage", "z-work"], "apply: Swap Storage and Lab / work");
+    const swapped = { ...s, zones: s.zones.map((z) => (z.id === "z-storage" ? { ...z, rect: { ...z.rect, x: 5 } } : z.id === "z-work" ? { ...z, rect: { ...z.rect, x: 3 }, door: { side: "west" as const, offset: 1 } } : z)) };
+    const r = applyUndo(swapped, entry);
+    expect(r.scenario).toEqual(s);
+    expect(undoLabel(entry)).toBe("Undo apply: Swap Storage and Lab / work");
+  });
+  it("redo re-does delete, add, move and multi-zone steps; undo after redo restores again", () => {
+    const s = base();
+    const deleted = { ...s, zones: s.zones.filter((z) => z.id !== "z-food") };
+    const moved = { ...s, zones: s.zones.map((z) => (z.id === "z-food" ? { ...z, rect: { ...z.rect, x: 2 } } : z)) };
+    const added = { ...s, zones: [...s.zones, { id: "n", type: "food" as const, name: "Food 2", rect: { x: 0, y: 0, width: 1, length: 1 } }] };
+    const cases: [HabitatScenario, UndoEntry][] = [
+      [deleted, { kind: "delete", zone: s.zones.find((z) => z.id === "z-food")!, index: 1 }],
+      [moved, { kind: "rect", zoneId: "z-food", name: "Galley", rect: s.zones.find((z) => z.id === "z-food")!.rect }],
+      [added, { kind: "add", zoneId: "n", name: "Food 2" }],
+      [moved, snapshot(s, ["z-food"], "apply: move Galley")],
+    ];
+    for (const [edited, undoEntry] of cases) {
+      const redo = redoFor(edited, undoEntry);
+      const undone = applyUndo(edited, undoEntry).scenario;
+      expect(undone).toEqual(s);
+      const redone = applyUndo(undone, redo).scenario;
+      expect(redone).toEqual(edited);
+      expect(applyUndo(redone, redoFor(undone, redo)).scenario).toEqual(s); // the undo pushed by redo works too
+    }
   });
 });

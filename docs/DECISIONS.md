@@ -101,3 +101,14 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - One route analysis per evaluation is shared by `audit()` and `evaluate()`. `Grid` is plain data so results can be copied between threads.
 
 **Reason:** a responsive UI at the 200-zone limit (main thread pauses ≤ 5 ms measured), repeatable results, and a working feature even without workers.
+
+## D-019 — Applying suggestions (2.1 M6)
+**Decisions:**
+- **Every Preview and every Apply re-validates on the current layout** (`checkRecommendation`: the same hard gate as the search, plus "no new warning" and "still improves something"). Search-time numbers are shown as "when suggested"; after a check, the card shows "re-checked now" values.
+- **Staleness is decided by an apply history of layout keys.** A layout the panel produced is not stale, so undoing an applied suggestion makes it pending again. Any other layout (manual edit, another layout opened, trip-table change) is stale and blocks Apply until the next run.
+- **An applied suggestion is one undo step,** stored as a snapshot of the zones it changes.
+- **Redo was added** using the same snapshot mechanism (redo = the zones' state before the undo).
+- **Comparison efficiency** is shown relative to the first column (= 1.00). The raw cost is not exactly 1.00 for the baseline when a term is zero (it uses a floor value), which made the first version misleading.
+- **The right-panel tab bar** is rendered once above both panels, so keyboard focus survives a tab switch.
+
+**Reason:** never apply anything unchecked or silently; keep undo and redo reliable; make the comparison honest.

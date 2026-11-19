@@ -323,4 +323,10 @@ Also: safety constraints are hard gates, never weights. Evacuation is never trad
 - **Cache:** `cache.ts`, keyed on every input that affects an evaluation plus an assumptions fingerprint; scoped to the starting layout; fill-then-stop at 1 M cells. Work is counted for cache hits, so results never change.
 - **Engine:** `Grid` is plain data now (`cellRect`/`cellCentre` are functions). The audit can reuse a precomputed route analysis (one engine run per evaluation). `routeCells` is a byte array.
 - **Tests:** 17 new. |
-| M6 UI: recommendations | not started |
+| M6 UI: recommendations | **done**.
+- **Panel:** `OptimizePanel` (setup, progress/cancel, grouped cards, preview/apply/reject/restore, stale banner, comparison with thumbnails, measured/estimate labels, editable trip table), plus a lock toggle and 🔒 badge.
+- **Apply logic:** `apply.ts` (`checkRecommendation` re-validates on the current layout; `historyView` / `pushApplied` decide staleness, so undo makes a suggestion pending again and a manual edit makes all of them stale).
+- **Undo:** `undo.ts` gains a multi-zone snapshot step and **redo**.
+- **Canvas:** ghosts, arrows, proposed doors and routes.
+- **Tests:** 11 new. |
+| M7 Alternatives | not started |

@@ -99,6 +99,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
               <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
               <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
             </div>
+            <label className="toggle lock-toggle"><input type="checkbox" checked={!!zone.locked} onChange={(e) => updateZone({ locked: e.target.checked || undefined })} /> Locked: the optimizer never changes this zone</label>
             <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ notes: e.target.value })} /></label>
             <button className="btn danger" onClick={() => onDelete(zone.id)}>Delete zone</button>
           </div>

@@ -16,6 +16,7 @@ export type Recommendation = {
   index: number; // position in the sequence; each step assumes all earlier ones were applied
   phase: Phase;
   kind: Move["kind"];
+  move: Move; // the exact change, re-applied and re-validated on the current layout before preview or apply
   zoneIds: string[];
   what: string;
   why: string;
@@ -144,7 +145,7 @@ export function explain(result: SearchResult, a: Assumptions = ASSUMPTIONS): Rec
     const w = why(step, improves, worsens, a, weights);
     const zoneIds = step.move.kind === "swap" ? [...step.move.zoneIds] : [step.move.zoneId];
     return {
-      id: `${index}:${step.move.kind}:${zoneIds.join("+")}`, index, phase: step.phase, kind: step.move.kind, zoneIds,
+      id: `${index}:${step.move.kind}:${zoneIds.join("+")}`, index, phase: step.phase, kind: step.move.kind, move: step.move, zoneIds,
       what: describe(step.move, step.before.scenario), why: w.text, improves, worsens, assumptions: w.assumptions,
       ...(step.makesRoomFor ? { makesRoomFor: step.makesRoomFor } : {}),
       before: step.before, after: step.after,

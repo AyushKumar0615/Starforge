@@ -238,3 +238,47 @@
 **Measured along the way:**
 - About 1.16 MB per cached evaluation at 60 m / 200 zones. That was 1.5 MB before sharing one route analysis between audit and metrics and storing `routeCells` as bytes.
 - `evaluateFull` at the limit: 13.8 ms (was about 18.5 ms).
+
+## ORBITAL 2.1 M6: recommendations panel and preview (2026-11-19)
+
+**Automated (Vitest): 161 pass** (150 + 8 apply/integration + 3 undo/redo).
+- `checkRecommendation`:
+  - Applying every demo suggestion in order passes each re-check, matches the search's numbers and ends at the optimized layout.
+  - Out of order, "Move Storage" before its make-room step is refused ("new error GEO-02").
+  - A zone locked after the run is refused ("touches locked zone").
+  - Already applied, or the zone deleted: refused.
+  - The input is never mutated.
+- Apply history: undo returns a suggestion to pending; a manual edit is stale; a rename is not stale; applying after an undo drops the undone branch.
+- **200 zones:** all 9 suggestions applied in order with fresh re-checks (about 30 ms each, 35 ms worst).
+- Undo/redo:
+  - A multi-zone snapshot restores a swap exactly.
+  - Redo then undo round-trips delete, add, move and multi-zone steps.
+- **Integration (the panel's full flow):** search → re-check → apply as undo steps → undo all (exact original) → redo all (optimized layout); applied statuses follow.
+
+**Browser, real mouse and keyboard input** (Chromium, 1366×768 unless noted; real Web Worker; pane hidden, so timings are main-thread work):
+- Optimize tab → Find improvements: 7 suggestions in 2 groups. "Nothing has been changed yet": the plan is unchanged.
+- **Preview:**
+  - Suggestion 3 out of order shows "NOT VALID NOW" with the reason, and its Apply is disabled.
+  - Suggestion 1 shows a dashed PROPOSED ghost, an arrow, and the new routes.
+- **Apply:** 1, 2 and 3 in order: each shows Applied and becomes one undo step ("Undo apply: …").
+- **Undo/redo:** ⌘Z made suggestion 3 pending again; ⌘⇧Z re-applied it.
+- **Reject:** Reject, then Restore.
+- **Stale:** a manual arrow-key move shows the stale banner and all Apply buttons are disabled; undoing the move removes it.
+- **Comparison:** original / current / all applied, with measured/estimate labels and thumbnails.
+- **Locks and trips:**
+  - Lock via the inspector shows 🔒. A new run never touches the locked zone and reports the 2 errors it cannot fix.
+  - Editing sleep ↔ hygiene to 5 trips/day updates daily walking from 55.99 to 74.23 m/day.
+  - After Save, reload and reopen, the lock and the trip table persist.
+- **Keyboard:** arrow keys switch tabs and keep focus on the tab; Tab moves into the panel; Escape closes a preview.
+- **200-zone layout** (imported, opened, run with a click): 2.8 s in the worker, 9 suggestions, "Partial: the search used its full work budget". Longest main-thread pause 55 ms (once, when results arrive). Preview about 110 ms, Apply about 100 ms.
+- **Mobile 375×812:** no horizontal overflow, cards readable, and Preview scrolls the plan into view.
+
+**Found and fixed during this milestone:**
+- Screen-reader-only text stretched the page to 3,130 px (panels now `position: relative`).
+- "Efficiency cost (original = 1.00)" showed 0.80 for the original; it now shows values relative to the first column.
+- "Floor used by routes" was coloured better/worse; it is now neutral.
+- Keyboard focus was lost when switching tabs (the tab bar is now rendered once).
+- Preview on mobile was out of sight.
+- The unfixable-error note now mentions unlocking.
+
+**Not tested by a person:** a manual walk-through by a human tester, touch input, Safari/Firefox, screen readers (only the accessibility tree was inspected), and on-screen frame rate.

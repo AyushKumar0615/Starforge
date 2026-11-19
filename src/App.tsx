@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HabitatCanvas } from "./components/HabitatCanvas";
 import { LibraryDialog } from "./components/LibraryDialog";
+import { OptimizePanel, type PreviewData } from "./components/OptimizePanel";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel } from "./components/ScenarioPanel";
 import { audit } from "./domain/audit";
 import { analyseEgress } from "./domain/egress";
 import { demoScenario } from "./domain/sample";
-import type { AuditResult, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
+import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
 import { addZone, blankScenario, newId } from "./scenarioOps";
 import { LIMITS, withSuffix } from "./domain/validate";
 import { loadLayouts, saveLayouts } from "./storage";
-import { applyUndo, pushUndo, undoLabel, type UndoEntry } from "./undo";
+import { applyUndo, pushUndo, redoFor, snapshot, undoLabel, type UndoEntry } from "./undo";
+import type { Recommendation } from "./optimize/explain";
 
 const initialLibrary = loadLayouts();
 
@@ -26,6 +28,9 @@ export function App() {
   const [snap, setSnap] = useState(true);
   const [libOpen, setLibOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([]);
+  const [tab, setTab] = useState<"audit" | "optimize">("audit");
+  const [preview, setPreview] = useState<PreviewData | null>(null);
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(scenario));
 
@@ -52,6 +57,8 @@ export function App() {
     setScenario(s);
     setBaseline(JSON.stringify(s));
     setUndoStack([]);
+    setRedoStack([]);
+    setPreview(null);
     setSelectedId(null);
     setHighlight({ ids: [], findingId: null });
     setResult(null);
@@ -63,7 +70,8 @@ export function App() {
   };
   const runAudit = () => setResult({ audit: audit(scenario), json });
   const setRect = (id: string, rect: Rect) => setScenario((s) => ({ ...s, zones: s.zones.map((z) => (z.id === id ? { ...z, rect } : z)) }));
-  const record = (e: UndoEntry) => setUndoStack((st) => pushUndo(st, e));
+  // Every new edit clears redo, and any open preview (it was computed for the previous layout).
+  const record = (e: UndoEntry) => { setUndoStack((st) => pushUndo(st, e)); setRedoStack([]); setPreview(null); };
   const deleteZone = (id: string) => {
     const index = scenario.zones.findIndex((z) => z.id === id);
     if (index === -1) return;
@@ -84,26 +92,58 @@ export function App() {
     const e = undoStack.at(-1);
     if (!e) return;
     const r = applyUndo(scenario, e);
+    setRedoStack((st) => pushUndo(st, redoFor(scenario, e)));
     setScenario(r.scenario);
     setUndoStack((st) => st.slice(0, -1));
+    setPreview(null);
     if (r.select !== undefined) { setSelectedId(r.select); setHighlight({ ids: [], findingId: null }); }
   };
-  // Cmd+Z / Ctrl+Z. Text fields keep their native undo; nothing fires while a dialog is open.
-  const undoRef = useRef(undo);
-  undoRef.current = undo;
+  const redo = () => {
+    const e = redoStack.at(-1);
+    if (!e) return;
+    const r = applyUndo(scenario, e);
+    setUndoStack((st) => pushUndo(st, redoFor(scenario, e)));
+    setScenario(r.scenario);
+    setRedoStack((st) => st.slice(0, -1));
+    setPreview(null);
+    if (r.select !== undefined) { setSelectedId(r.select); setHighlight({ ids: [], findingId: null }); }
+  };
+  // Applying a suggestion: one undo step for all zones it changes; only ever on an explicit Apply.
+  const applyRecommendation = (rec: Recommendation, next: HabitatScenario) => {
+    record(snapshot(scenario, rec.zoneIds, `apply: ${rec.what}`));
+    setScenario(next);
+    setSelectedId(rec.zoneIds[0] ?? null);
+  };
+  const setTrips = (trips: DailyTrip[] | undefined) => setScenario((s) => { const { dailyTrips: _old, ...rest } = s; return trips ? { ...rest, dailyTrips: trips } : rest; });
+  // Cmd+Z / Ctrl+Z undo; Cmd+Shift+Z / Ctrl+Shift+Z / Ctrl+Y redo; Escape closes a preview.
+  // Text fields keep their native undo; nothing fires while a dialog is open.
+  const keys = useRef({ undo, redo, closePreview: () => setPreview(null) });
+  keys.current = { undo, redo, closePreview: () => setPreview(null) };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable='true']") || document.querySelector("dialog[open]")) return;
-      e.preventDefault();
-      undoRef.current();
+      if (e.key === "Escape") { keys.current.closePreview(); return; }
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); keys.current.undo(); }
+      else if ((k === "z" && e.shiftKey) || (k === "y" && e.ctrlKey && !e.metaKey)) { e.preventDefault(); keys.current.redo(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const select = (id: string | null) => { setSelectedId(id); if (!id || !highlight.ids.includes(id)) setHighlight({ ids: [], findingId: null }); };
   const showFinding = (f: Finding) => { setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
+
+  const tabBar = (
+    <div className="tabs" role="tablist" aria-label="Right panel">
+      {(["audit", "optimize"] as const).map((t) => (
+        <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
+          onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = t === "audit" ? "optimize" : "audit"; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
+          tabIndex={tab === t ? 0 : -1}>{t === "audit" ? "Audit & routes" : "Optimize"}</button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="app">
@@ -129,6 +169,8 @@ export function App() {
           <div className="stage-bar">
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
               title={undoStack.length ? `${undoLabel(undoStack.at(-1)!)} (⌘Z / Ctrl+Z)` : "Nothing to undo"}>↶ Undo</button>
+            <button className="btn small" onClick={redo} disabled={!redoStack.length} aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+              title={redoStack.length ? `Redo ${undoLabel(redoStack.at(-1)!).replace(/^Undo /, "")} (⌘⇧Z / Ctrl+Y)` : "Nothing to redo"}>↷ Redo</button>
             <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>
             <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show egress routes</label>
             <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>
@@ -136,10 +178,17 @@ export function App() {
           </div>
           <div className="canvas-wrap">
             {scenario.zones.length === 0 && <div className="canvas-empty">Empty habitat. Add zones from the palette on the left.</div>}
-            <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
+            <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
           </div>
         </section>
+        <div className="right-col">
+        {tabBar}
+        {tab === "optimize" ? (
+          <OptimizePanel scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips} />
+        ) : (
         <ResultsPanel routes={<RouteAnalysis scenario={scenario} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={select} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
+        )}
+        </div>
       </main>
 
       <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={scenario.id} warning={notice}

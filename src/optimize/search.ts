@@ -170,7 +170,7 @@ export function optimize(input: HabitatScenario, opts: SearchOptions, a: Assumpt
     accept("repair", partial.move, partial.e);
   }
   if (!stopped() && cur.metrics.errors > 0)
-    notes.push(`${cur.metrics.errors} error(s) could not be fixed by single moves within the safety constraints. They need a manual change (for example resizing or removing a zone).`);
+    notes.push(`${cur.metrics.errors} error(s) could not be fixed by single moves within the safety constraints. They need a manual change (for example unlocking, resizing or removing a zone).`);
 
   // 2. Door suggestions for unlocked zones without a door (older layouts).
   phase = "door";
