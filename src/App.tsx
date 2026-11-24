@@ -142,7 +142,7 @@ export function App() {
   keys.current = { undo, redo, closePreview: () => setPreview(null) };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
+      const t = e.target instanceof Element ? e.target : null; // key events can target window/document
       if (t?.closest("input, textarea, select, [contenteditable='true']") || document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") { keys.current.closePreview(); return; }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;

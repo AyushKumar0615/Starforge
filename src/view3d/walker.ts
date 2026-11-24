@@ -20,10 +20,16 @@ export function forwardVector(yaw: number) { return { x: -Math.sin(yaw), z: -Mat
 // only if it enters a collider the walker was not already touching (so it can always back out of one).
 export function stepWalker(w: Walker, input: WalkInput, dt: number, speed: number, colliders: Collider[], bounds: Collider, radius = WALK.radius): Walker {
   const f = forwardVector(w.yaw), r = { x: Math.cos(w.yaw), z: -Math.sin(w.yaw) };
-  let mx = f.x * input.forward + r.x * input.right, mz = f.z * input.forward + r.z * input.right;
+  const mx = f.x * input.forward + r.x * input.right, mz = f.z * input.forward + r.z * input.right;
   const len = Math.hypot(mx, mz);
   if (len < 1e-9 || dt <= 0) return w;
-  mx = (mx / len) * speed * dt; mz = (mz / len) * speed * dt;
+  return moveBy(w, (mx / len) * speed * dt, (mz / len) * speed * dt, colliders, bounds, radius);
+}
+
+// Moves by (mx, mz) metres in scene X/Z, one axis at a time so it slides along walls, in sub-steps so it cannot
+// tunnel through thin walls. A move is refused only if it enters a collider the walker was not already touching.
+export function moveBy<T extends { x: number; z: number }>(w: T, mx: number, mz: number, colliders: Collider[], bounds: Collider, radius = WALK.radius): T {
+  if (Math.hypot(mx, mz) < 1e-12) return w;
   const steps = Math.max(1, Math.ceil(Math.hypot(mx, mz) / (radius / 2)));
   let { x, z } = w;
   const blocked = (nx: number, nz: number) => colliders.some((c) => hits(nx, nz, radius, c) && !hits(x, z, radius, c));

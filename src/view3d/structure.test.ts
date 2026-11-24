@@ -114,7 +114,7 @@ describe("architecture: hull, exit, windows, slab, roof", () => {
     close(hi(slab, "y"), 0); close(slab.box.size.y, HULL.slab);
     const roof = st.parts.find((p) => p.layer === "roof")!;
     close(lo(roof, "y"), H);
-    expect(st.parts.filter((p) => p.layer === "structure")).toHaveLength(4);
+    expect(st.parts.filter((p) => p.label === "Corner column")).toHaveLength(4);
   });
   it("the walkthrough starts inside the habitat near the exit, facing in, clear of every collider (the demo's exit area is obstructed)", () => {
     const exit = toScene(s.habitat, s.exits[0].position);

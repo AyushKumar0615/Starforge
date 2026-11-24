@@ -73,6 +73,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Manual UI regression checklist](docs/UI_REGRESSION_CHECKLIST.md)
 - [3D architecture and M8](docs/3D_DESIGN.md)
 - [Multi-storey architecture (M9)](docs/MULTI_STOREY.md)
+- [3D simulation step (M10)](docs/M10_SIMULATION.md)
 
 ## Important engineering disclaimer
 
@@ -99,6 +100,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 - Results are suggested improvements, not optimal or certified layouts. Design: [docs/OPTIMIZATION_DESIGN.md](docs/OPTIMIZATION_DESIGN.md). |
 | 3D view (M8) | **2D plan / 3D view** toggle above the plan. The 3D model is generated from the 2D layout (2D stays the editor and source of truth): floor slab, hull with windows and a real exit opening, roof, full-height room walls with real door openings, frames and lintels, ceilings and lights, and deterministic furniture per room type. Six modes (Exterior, Interior, Cutaway, Section, Transparent, Structural), 13 layer toggles, display-only wall height/thickness, quality Low/Medium/High (shadows, ambient occlusion). First-person **walkthrough** with wall collision, and **Walk exit route** along a room's evacuation route. Routes, bottlenecks, audit violations and optimizer previews are drawn on top. Click a room or a piece of furniture to select it everywhere. Camera presets (keys 1–5). Schematic only: no 3D element affects any check. Three.js loads only when 3D is first opened. Design: [docs/3D_DESIGN.md](docs/3D_DESIGN.md). |
 | Multi-storey (M9) | **Floors…** next to Undo: add storeys above or below (up to 10), rename them, set elevation, clear height and size, compare two storeys, and add stairs, elevators, emergency ladders and utility shafts (electrical, water, ventilation, communications). Every storey is edited in the same 2D editor (storey selector). Evacuation runs across storeys: upper rooms route to stairs and ladders, then down to the ground-floor exit (elevators and shafts are not escape routes). The audit covers every storey plus consistency checks of floor elevations, footprints and connections (not structural calculations). The 3D view stacks storeys with stairs, lifts, ladders and shafts, with isolate, exploded view, an elevation ruler and cross-storey route following. Older single-floor layouts need no migration. The optimizer stays single-storey. Design: [docs/MULTI_STOREY.md](docs/MULTI_STOREY.md). |
+| 3D simulation (M10) | Sliding doors (automatic, all open, all closed; F toggles one while walking), an illustrative structural frame (hull ribs, ring beams, floor beams), lighting presets (Day, Night with helmet lamp, Emergency with red lighting and green routes) and surroundings (Orbit, Lunar surface, Mars surface). The walkthrough now changes storey by stair, ladder or lift (E up, Q down) following the real geometry, with smooth movement and a HUD showing storey, plan position, heading and the distance to the exit along the evacuation model. Large buildings stay responsive: shared materials, per-storey reuse of overlays and evacuation results, automatic furniture detail. Presentation only: nothing here changes a check. Details: [docs/M10_SIMULATION.md](docs/M10_SIMULATION.md). |
 | Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
@@ -172,11 +174,11 @@ src/optimize/     ORBITAL 2.1 optimizer (no UI yet): metrics (evaluate, cost), m
                  apply (fresh re-validation before preview/apply, stale detection)
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
-src/view3d/      3D view (M8/M9): coords, cameraPresets, structure + furniture (architecture, pure), storeys (multi-storey assembly, connections), sceneModel (overlays, pure), modes, walker (pure), applyScene (Three.js), Habitat3DView
+src/view3d/      3D view (M8/M9): coords, cameraPresets, structure + furniture (architecture, pure), storeys (multi-storey assembly, connections), doors, navigation, environment (M10), sceneModel (overlays, pure), modes, walker (pure), applyScene (Three.js), Habitat3DView
 src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanThumb, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 286 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 303 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

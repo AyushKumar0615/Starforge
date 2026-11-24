@@ -15,13 +15,16 @@ export type Mat = "slab" | "floor" | "hull" | "wall" | "trim" | "glass" | "metal
 export type Part = { layer: Layer; mat: Mat; box: Box; color: string; zoneId?: string; itemId?: string; connId?: string; label?: string; side?: Side; collide?: boolean };
 // Axis-aligned rectangle on the floor in scene coordinates (X, Z), for walkthrough collisions.
 export type Collider = { minX: number; maxX: number; minZ: number; maxZ: number };
-export type Structure = { parts: Part[]; colliders: Collider[]; spawn: { x: number; z: number; yaw: number }; bounds: Collider; wallHeight: number };
+// A sliding door leaf (M10), in its closed position; it slides along `slide` (unit, scene X/Z) by `travel`.
+// Leaves are animated by the view (doors.ts), so they are not static parts.
+export type DoorLeaf = { zoneId: string; box: Box; slide: { x: number; z: number }; travel: number };
+export type Structure = { parts: Part[]; colliders: Collider[]; spawn: { x: number; z: number; yaw: number }; bounds: Collider; wallHeight: number; doors: DoorLeaf[] };
 
 export type WallSettings = { wallHeight: number; wallThickness: number; doorHeight: number; windows: boolean };
 // shortcut: view settings are per session (not saved with the layout), so the layout schema stays unchanged.
 export const defaultWallSettings = (s: HabitatScenario): WallSettings => ({ wallHeight: s.habitat.clearHeight, wallThickness: 0.12, doorHeight: 2.0, windows: true });
 
-export const HULL = { thickness: 0.25, slab: 0.2, roof: 0.2, column: 0.4, windowWidth: 1.2, windowSpacing: 4, sill: 0.9, windowHead: 2.0, glass: 0.03, frame: 0.05 };
+export const HULL = { thickness: 0.25, slab: 0.2, roof: 0.2, column: 0.4, windowWidth: 1.2, windowSpacing: 4, sill: 0.9, windowHead: 2.0, glass: 0.03, frame: 0.05, rib: 0.14, ribDepth: 0.1, ring: 0.2, beamSpacing: 3, beam: 0.15, beamDepth: 0.25 };
 
 // Pieces [a, b] of [start, end] with the given gaps removed (gaps sorted, clipped, zero pieces dropped).
 export function cut(start: number, end: number, gaps: [number, number][]): [number, number][] {
@@ -80,6 +83,7 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
   const frame = opt.frame ?? h;
   const hullH = Math.max(opt.hullHeight ?? H, H);
   const parts: Part[] = [];
+  const doors: DoorLeaf[] = [];
   const box = (r: Rect, y0: number, height: number) => rectToBox(frame, r, y0, height);
   const add = (p: Part) => parts.push(p);
   const T = HULL.thickness;
@@ -114,6 +118,12 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       const mid = horiz(side) ? { ...pane, y: pane.y + T / 2 - HULL.glass / 2, length: HULL.glass } : { ...pane, x: pane.x + T / 2 - HULL.glass / 2, width: HULL.glass };
       add({ layer: "windows", mat: "glass", box: box(mid, HULL.sill, head - HULL.sill), color: "#9fd8ff", side, collide: true });
     }
+    // STRUCTURAL FRAME (M10, illustrative): external ribs at the window piers and a ring beam at the top.
+    for (let c = HULL.windowSpacing; c < len; c += HULL.windowSpacing) {
+      if (exitGap && c > exitGap[0] - 0.3 && c < exitGap[1] + 0.3) continue;
+      add({ layer: "structure", mat: "metal", box: box(sideStrip(whole, side, c - HULL.rib / 2, c + HULL.rib / 2, T + HULL.ribDepth, true), 0, hullH), color: "#7d8ba1", side, label: "Hull rib" });
+    }
+    add({ layer: "structure", mat: "metal", box: box(sideStrip(whole, side, -T, len + T, T + HULL.ribDepth, true), hullH - HULL.ring, HULL.ring), color: "#7d8ba1", side, label: "Ring beam" });
     if (exitGap) {
       if (hullH - doorH > 0.01) add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), doorH, hullH - doorH), color: "#c4cede", side });
       add({ layer: "doors", mat: "exit", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), 0, 0.04), color: "#34d399", side });
@@ -125,7 +135,11 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
   // Roof and corner columns.
   for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, [...(opt.roofHoles ?? []), ...(opt.roofCover ?? [])])) add({ layer: "roof", mat: "hull", box: box(r, hullH, HULL.roof), color: "#aeb9cc" });
   const c = HULL.column;
-  for (const [x, y] of [[-T, -T], [W + T - c, -T], [-T, L + T - c], [W + T - c, L + T - c]]) add({ layer: "structure", mat: "metal", box: box({ x: x - 0.05, y: y - 0.05, width: c, length: c }, -HULL.slab, hullH + HULL.slab + HULL.roof), color: "#8c9ab0", collide: true });
+  for (const [x, y] of [[-T, -T], [W + T - c, -T], [-T, L + T - c], [W + T - c, L + T - c]]) add({ layer: "structure", mat: "metal", box: box({ x: x - 0.05, y: y - 0.05, width: c, length: c }, -HULL.slab, hullH + HULL.slab + HULL.roof), color: "#8c9ab0", collide: true, label: "Corner column" });
+  // Floor beams under the slab every 3 m (not under openings).
+  for (let x = HULL.beamSpacing; x < W; x += HULL.beamSpacing)
+    for (const r of subtract({ x: x - HULL.beam / 2, y: -T, width: HULL.beam, length: L + 2 * T }, opt.slabHoles ?? []))
+      add({ layer: "structure", mat: "metal", box: box(r, -HULL.slab - HULL.beamDepth, HULL.beamDepth), color: "#6b7a90", label: "Floor beam" });
 
   // Rooms: floor finish, inset walls with real door openings (lintel above), door frame, ceiling and light.
   for (const z of s.zones) {
@@ -144,6 +158,13 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
         add({ layer: "doors", mat: "trim", box: box(sideStrip(r, side, gap[1] - f, gap[1], t + 0.02), 0, doorH), color: tint, zoneId: z.id, side, collide: true });
         add({ layer: "doors", mat: "trim", box: box(sideStrip(r, side, gap[0], gap[1], t + 0.02), doorH - f, f), color: tint, zoneId: z.id, side });
         add({ layer: "doors", mat: "trim", box: box(sideStrip(r, side, gap[0], gap[1], t), 0, 0.02), color: "#e9f6ff", zoneId: z.id, side });
+        // Sliding leaf between the jambs, half the wall thick, sliding towards the first jamb into the wall.
+        const travel = gap[1] - gap[0] - 2 * f;
+        if (travel > 0.2) {
+          const strip = sideStrip(r, side, gap[0] + f, gap[1] - f, t);
+          const leaf = horiz(side) ? { ...strip, y: strip.y + t / 4, length: t / 2 } : { ...strip, x: strip.x + t / 4, width: t / 2 };
+          doors.push({ zoneId: z.id, box: box(leaf, 0.02, doorH - f - 0.02), slide: horiz(side) ? { x: -1, z: 0 } : { x: 0, z: -1 }, travel });
+        }
       }
     }
     add({ layer: "ceilings", mat: "wall", box: box({ x: r.x + t, y: r.y + t, width: r.width - 2 * t, length: r.length - 2 * t }, wallH - 0.04, 0.04), color: "#eef2f7", zoneId: z.id });
@@ -186,7 +207,7 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       }
     }
   }
-  return { parts, colliders, spawn: { x: spawn.x, z: spawn.z, yaw: spawn.yaw }, bounds: { minX: toScene(frame, { x: -T, y: 0 }).x, maxX: toScene(frame, { x: W + T, y: 0 }).x, minZ: toScene(frame, { x: 0, y: -T }).z, maxZ: toScene(frame, { x: 0, y: L + T }).z }, wallHeight: wallH };
+  return { parts, doors, colliders, spawn: { x: spawn.x, z: spawn.z, yaw: spawn.yaw }, bounds: { minX: toScene(frame, { x: -T, y: 0 }).x, maxX: toScene(frame, { x: W + T, y: 0 }).x, minZ: toScene(frame, { x: 0, y: -T }).z, maxZ: toScene(frame, { x: 0, y: L + T }).z }, wallHeight: wallH };
 }
 
 // Bounding box of one furniture item (the union of its parts), for the selection outline.

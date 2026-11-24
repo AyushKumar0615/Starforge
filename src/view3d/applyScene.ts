@@ -83,10 +83,20 @@ const SIDED = new Set<Layer>(["shell", "windows"]);
 // Clickable architecture: anything that belongs to a room (walls, doors, floor finish, ceilings, furniture).
 const PICKABLE = new Set<Layer>(["floor", "walls", "doors", "ceilings", "furniture", "lighting", "vertical", "utilities"]);
 
-export function applyStructure(st: Structure): BuiltStructure {
+// A material set (plus the roof and ceiling copies a mode fades separately). M10: the view shares one set
+// between all storeys, so 10 storeys use 15 materials instead of 150; modes fade every storey together.
+export type MaterialSet = { materials: Record<Mat, THREE.Material>; roof: THREE.Material; ceiling: THREE.Material; dispose: () => void };
+export function makeMaterialSet(): MaterialSet {
+  const materials = makeMaterials(), roof = materials.hull.clone(), ceiling = materials.wall.clone();
+  return { materials, roof, ceiling, dispose: () => [...Object.values(materials), roof, ceiling].forEach((m) => m.dispose()) };
+}
+
+// `shared`: materials owned by the caller (not disposed here); without it the build owns its own set.
+export function applyStructure(st: Structure, shared?: MaterialSet): BuiltStructure {
   const group = new THREE.Group();
   group.name = "structure";
-  const materials = makeMaterials();
+  const set = shared ?? makeMaterialSet();
+  const materials = set.materials;
   const buckets = new Map<string, { layer: Layer; mat: Mat; side?: string; parts: Part[] }>();
   for (const p of st.parts) {
     const side = SIDED.has(p.layer) || p.mat === "exit" ? p.side : undefined;
@@ -96,7 +106,7 @@ export function applyStructure(st: Structure): BuiltStructure {
   }
   // Materials whose opacity a mode may change: one copy per layer group so walls and hull fade separately.
   const fading = { shell: materials.hull, wall: materials.wall };
-  const roofMat = materials.hull.clone(), ceilingMat = materials.wall.clone();
+  const roofMat = set.roof, ceilingMat = set.ceiling;
   for (const b of buckets.values()) {
     const material = b.layer === "roof" ? roofMat : b.layer === "ceilings" && b.mat === "wall" ? ceilingMat : materials[b.mat];
     const mesh = instanced(b.parts, material, `${b.layer}:${b.mat}${b.side ? `:${b.side}` : ""}`);
@@ -121,7 +131,7 @@ export function applyStructure(st: Structure): BuiltStructure {
       setOpacity(fading.wall, wallOpacity); setOpacity(ceilingMat, wallOpacity);
     },
     // Materials are shared between meshes: dispose geometries per mesh, materials once each.
-    dispose: () => { group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); [...Object.values(materials), roofMat, ceilingMat].forEach((m) => m.dispose()); },
+    dispose: () => { group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); if (!shared) set.dispose(); },
   };
 }
 

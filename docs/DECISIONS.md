@@ -168,3 +168,14 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **10 storeys maximum**, documented and tested at 10 × 200 rooms.
 
 **Reason:** the user's requirements (backward compatibility, extend not replace the engine, no certification claims, no new dependencies) and keeping per-floor editing as fast as single-floor editing.
+
+## D-025 — 3D simulation step (M10)
+
+**Decision:**
+- **Presentation only.** Doors, lighting, surroundings, structural frame and navigation never change a rule, route, score or saved layout; no schema change, no new dependency.
+- **Stairs by guided transfer (E/Q).** Free walking on stacked flights sharing one footprint is ambiguous on middle storeys; the transfer follows the real flight geometry and always ends at a free spot. Stairwells are solid in walk mode.
+- **Sliding doors** in the existing openings, automatic by default and open in the overview so the plan stays readable.
+- **Performance by reuse, not by new rendering tech:** shared materials, per-storey overlay reuse, per-storey evacuation cache, furniture detail threshold (12,000 boxes).
+- **Engineering link in the walkthrough:** the HUD reads the exit distance straight from the evacuation model.
+
+**Reason:** the user's direction (engineering-grade simulation, backward compatibility, no unnecessary dependencies) and the M8/M9 audit findings (D-023/D-024 left rebuild and memory hot spots).

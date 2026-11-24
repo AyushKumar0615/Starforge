@@ -118,3 +118,17 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 13. **Optimize tab:** on a multi-storey layout it explains it is single-storey only; on a single-floor layout it works as before.
 14. **Save, reload, export, import** the 3-deck demo: everything is restored, including connections and storey names.
 15. **Mobile 375 px:** storey selector, Floors dialog (cards), 3D elevation buttons and toolbars fit without overlap.
+
+## J. 3D simulation (M10)
+
+1. **Doors:** in Cutaway, Layers & settings → Doors: All closed (leaves slide shut), All open, Automatic (open in the overview). While walking in Automatic, a door opens as you approach and closes behind you; F closes/opens the nearest door; a closed door stops you.
+2. **Structure:** ribs on the hull between windows, a ring beam at the top of each storey, floor beams under upper slabs (visible from the storey below in Cutaway), none crossing a stair opening.
+3. **Lighting:** Day / Night / Emergency. Night: interiors lit by panels; walking turns on the helmet lamp (L toggles). Emergency: red panels, green exit sign and routes.
+4. **Surroundings:** Orbit (grid, stars), Lunar surface (grey ground, black sky, stars), Mars surface (rust ground, dusty sky). The building sits on the ground with no gap or overlap.
+5. **Walk + HUD:** Walk through shows storey, x/y matching the 2D plan coordinates, heading, and "exit N m along the evacuation route"; the number shrinks as you walk towards the exit.
+6. **Stairs (3-deck demo):** walk to the corridor beside the Main stair; the hint shows "E: Main stair up". Press E: the camera climbs the flight to the Habitation deck; the storey selector follows. Q returns down.
+7. **Ladder and lift:** on the Habitation deck at the Escape ladder press E (slow climb to the Lab deck). At the Cargo lift press Q (ride down, ~2 s door time).
+8. **Solid shafts:** you cannot walk into a stairwell, lift, ladder or utility shaft footprint.
+9. **Exploded view while walking:** storeys rejoin while walking and separate again after Esc.
+10. **Large building:** with a 10-storey × 200-room layout, Furniture "Automatic" shows furniture only on the edited storey; orbiting stays smooth; selecting a room is quick.
+11. **No effect on checks:** changing doors, lighting or surroundings never changes the audit, routes or score.

@@ -375,3 +375,24 @@
 - No console errors.
 
 **Not tested:** route following and walkthrough at real frame rate, a 10-storey building in the browser (Node only), touch on a real phone, Safari/Firefox.
+
+## M10: 3D simulation step (2026-11-24)
+
+**Automated: 303 pass** (+17 in `src/view3d/m10.test.ts`; M8/M9 tests unchanged except one count: corner columns are now labelled, since the structure layer also holds ribs and beams).
+- Doors: one leaf per room door, inside the opening, sliding into the wall; automatic / open / closed modes and overrides; slide speed; colliders only when mostly closed; nearest door; a closed door stops the walkthrough at the doorway, an open one lets it through.
+- Structural frame: ribs never across a window or the exit; one ring beam per side; floor beams every 3 m, interrupted at slab openings.
+- Navigation: links and obstacles from connections; stairwell is solid; E beside the stair climbs along the flight (low end → high end, 0 → 2.8 m) to the next storey and steps off clear of colliders; Q back down; ladder and lift transfers with their durations; null when nothing is in reach or at the top; smooth acceleration/deceleration; HUD exit distance consistent with the evacuation model.
+- Lighting/surroundings: preset properties; deterministic stars and ground shading in range.
+- Furniture detail: automatic threshold, forced modes.
+- Performance: an edit on one storey reuses the other storeys' evacuation analyses (identity) with identical results; shared materials (≤ 15 for 3 storeys) survive storey disposal; 10 × 200 rooms evacuation cold vs after one edit (69–199 ms → 19–40 ms).
+
+**Build:** main 377 kB (121 kB gzipped); 3D chunk 629 kB (162 kB gzipped, +18 kB).
+
+**Browser** (Chromium; pane hidden, ~2 fps animation, so motion feel was not judged):
+- 3-deck demo, Exterior on the lunar surface: hull ribs and ring beams on every storey, ground disc, dark sky.
+- Emergency lighting: dim red interiors, lamps; Day restores.
+- Walkthrough: HUD "Ground deck · x 1.2 m, y 3.4 m · heading 90° · exit 1.4 m along the evacuation route · F: close door"; helmet lamp lights the corridor; Esc restores the orbit camera.
+- Doors: All closed mode animates leaves shut in the overview.
+- Console: only errors from synthetic test key events dispatched on `window` (the App key handler is now guarded against non-element targets).
+
+**Not tested:** E/Q transfers and door toggling in the browser at real frame rate (unit-tested only), mouse look, Safari/Firefox, a real phone, a 10-storey building in the browser.

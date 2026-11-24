@@ -30,6 +30,17 @@ export const verticalFactor = (c: VerticalConnection, a: Assumptions = ASSUMPTIO
 
 type FloorRuns = { grid: Grid; targets: Map<string, { cells: number[]; run: ReturnType<typeof shortestPaths> }> };
 
+// M10: per-storey results are cached by their exact inputs, so an edit on one storey re-analyses only that
+// storey (plus the small landing graph). Results are never mutated, so sharing them is safe.
+// shortcut: a bounded map cleared when full; enough for ≤ 10 storeys and the current + previous layout.
+const runCache = new Map<string, FloorRuns>();
+const egressCache = new Map<string, EgressAnalysis>();
+const remember = <T,>(m: Map<string, T>, k: string, make: () => T): T => {
+  let v = m.get(k);
+  if (!v) { if (m.size > 64) m.clear(); v = make(); m.set(k, v); }
+  return v;
+};
+
 export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): BuildingEgress {
   if (!isMultiFloor(s) && !s.building?.connections.length) {
     const eg = analyseEgress(s, a);
@@ -44,16 +55,21 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
 
   // 1. Per-storey target-to-target walking distances (and parents, to draw the legs later).
   const runs = new Map<string, FloorRuns>();
+  const keyOf = new Map<string, string>();
   for (const f of fs) {
     const v = floorScenario(s, f.id);
-    const grid = buildGrid(v, a, blockersOn(f.id));
-    const targets = new Map<string, { cells: number[]; run: ReturnType<typeof shortestPaths> }>();
-    if (grid.exitCells.length) targets.set(EXIT, { cells: grid.exitCells, run: shortestPaths(grid, grid.free, grid.exitCells) });
-    for (const c of escapeOn(f.id)) {
-      const cells = rectCells(grid, c.rect);
-      if (cells.length) targets.set(c.id, { cells, run: shortestPaths(grid, grid.free, cells) });
-    }
-    runs.set(f.id, { grid, targets });
+    const base = JSON.stringify([v.habitat, v.exits, v.zones, blockersOn(f.id), a === ASSUMPTIONS ? 0 : a]);
+    keyOf.set(f.id, base);
+    runs.set(f.id, remember(runCache, base + JSON.stringify(escapeOn(f.id).map((c) => [c.id, c.rect])), () => {
+      const grid = buildGrid(v, a, blockersOn(f.id));
+      const targets = new Map<string, { cells: number[]; run: ReturnType<typeof shortestPaths> }>();
+      if (grid.exitCells.length) targets.set(EXIT, { cells: grid.exitCells, run: shortestPaths(grid, grid.free, grid.exitCells) });
+      for (const c of escapeOn(f.id)) {
+        const cells = rectCells(grid, c.rect);
+        if (cells.length) targets.set(c.id, { cells, run: shortestPaths(grid, grid.free, cells) });
+      }
+      return { grid, targets };
+    }));
   }
   const walk = (f: string, from: string, to: string) => {
     const r = runs.get(f)!.targets, src = r.get(from), dst = r.get(to);
@@ -88,7 +104,7 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
   const floors = new Map<string, EgressAnalysis>();
   for (const f of fs) {
     const portals: Portal[] = escapeOn(f.id).map((c) => ({ id: c.id, rect: c.rect, cost: cost.get(key(c.id, f.id)) ?? Infinity }));
-    floors.set(f.id, analyseEgress(floorScenario(s, f.id), a, { portals, blockers: blockersOn(f.id) }));
+    floors.set(f.id, remember(egressCache, keyOf.get(f.id)! + JSON.stringify(portals), () => analyseEgress(floorScenario(s, f.id), a, { portals, blockers: blockersOn(f.id) })));
   }
 
   // Chains: the room's own route, then each step towards the exit (vertical steps start a new storey leg).

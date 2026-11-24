@@ -119,3 +119,13 @@ export function chainPoints(s: HabitatScenario, legs: Leg[], y: (floorId: string
   const frame = s.habitat;
   return legs.flatMap((l) => l.points.map((p) => toScene(frame, p, y(l.floorId) + VIEW3D.routeLift)));
 }
+
+// FURNITURE DETAIL (M10). "auto" shows furniture on every storey unless the building has more than
+// FURNITURE_LIMIT furniture boxes in total; then only the edited storey is furnished (large buildings stay
+// smooth; walls, doors, routes and findings are always drawn on every storey).
+export type Detail = "auto" | "all" | "edited";
+export const FURNITURE_LIMIT = 12_000;
+export function furnitureEverywhere(storeys: Storey[], detail: Detail): boolean {
+  if (detail !== "auto") return detail === "all";
+  return storeys.reduce((n, st) => n + st.structure.parts.filter((p) => p.layer === "furniture").length, 0) <= FURNITURE_LIMIT;
+}
