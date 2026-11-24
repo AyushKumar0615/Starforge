@@ -76,6 +76,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [3D simulation step (M10)](docs/M10_SIMULATION.md)
 - [Immersive simulation (M11)](docs/M11_IMMERSIVE.md)
 - [Habitat simulation (M12)](docs/M12_SIMULATION.md)
+- [Persistent missions (M13)](docs/M13_MISSIONS.md)
 
 ## Important engineering disclaimer
 
@@ -105,6 +106,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | 3D simulation (M10) | Sliding doors (automatic, all open, all closed; F toggles one while walking), an illustrative structural frame (hull ribs, ring beams, floor beams), lighting presets (Day, Night with helmet lamp, Emergency with red lighting and green routes) and surroundings (Orbit, Lunar surface, Mars surface). The walkthrough now changes storey by stair, ladder or lift (E up, Q down) following the real geometry, with smooth movement and a HUD showing storey, plan position, heading and the distance to the exit along the evacuation model. Large buildings stay responsive: shared materials, per-storey reuse of overlays and evacuation results, automatic furniture detail. Presentation only: nothing here changes a check. Details: [docs/M10_SIMULATION.md](docs/M10_SIMULATION.md). |
 | Immersive simulation (M11) | **Door width and emergency state** (normal, self-closing, locked) in the inspector, used by the evacuation model and audit (locked = no route, narrow door = restricted, ACC-01 accessibility warning). Large audits run in a **background worker** (no page freeze). Stairs with **landings and switchbacks**; E/Q follows them. Faster collision (spatial index), crouch, gait by gravity. **Simulation modes**: power failure and a timed **fire drill**; room light switches; a sun slider; real interior lights near the camera, bloom on High, cached shadows. Details: [docs/M11_IMMERSIVE.md](docs/M11_IMMERSIVE.md). |
 | Habitat simulation (M12) | **Life support** tab: a transparent, deterministic model of oxygen, CO₂, cabin pressure, temperature, water, power (solar, battery, load shedding) and ventilation, with crew switches, hull breach, power failure and emergency O₂ release, trends, net rates and time to unsafe limits (prototype assumptions, not a certified model). In 3D: life-support units, technical racks and emergency kits are interactive (V) with live status lights, unsafe conditions switch on alarm lighting, a helmet readout and visor, a third-person astronaut (T), terrain with craters or dunes, sky, sun and Earth, and sky reflections. Details: [docs/M12_SIMULATION.md](docs/M12_SIMULATION.md). |
+| Missions (M13) | **Mission** tab: create, save, load and duplicate missions (destination, crew, stay, seed, emergency scenario) on a snapshot of the current habitat. Timeline launch → transit → landing → operations; the life-support model runs during operations with pause/resume/restart and speeds up to 1 day/s, saved in the browser and **reproducible** (same seed and actions = same result). Emergencies: hull breach, power failure, oxygen depletion, equipment malfunction, fire and evacuation, each with recovery actions and objectives. Mission control shows simulated crew health (labelled), objectives, alerts, reserves and shortage predictions, trends over the whole mission and an event timeline; the 3D view shows mission events (fire, failed equipment, breach) and the mission status. Details: [docs/M13_MISSIONS.md](docs/M13_MISSIONS.md). |
 | Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
@@ -165,6 +167,7 @@ Limitations (say these out loud in the demo if asked):
 src/domain/      pure, unit-tested logic (no React)
 src/audit/       background audit worker and client (M11)
 src/sim/         life-support model, runner hook (M12)
+src/mission/     mission engine, storage, runner hook (M13)
   types.ts         data model (metres, top-left origin)
   assumptions.ts   every threshold and weight
   geometry.ts      overlap, gap, bounds
@@ -185,6 +188,6 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 ```
 
 ```bash
-npm test        # 356 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 377 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

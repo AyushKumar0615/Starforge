@@ -86,7 +86,7 @@ export function LifeSupportPanel({ hidden, ls, env }: Props) {
       </ul>
       <details className="assumptions">
         <summary>Model and assumptions</summary>
-        <p className="hint">One well-mixed volume; ideal-gas partial pressures; crew use {LS.o2PerCrewKgDay} kg O₂, make {LS.co2PerCrewKgDay} kg CO₂ and use {LS.waterPerCrewKgDay} kg water per day; electrolysis uses {LS.waterPerKgO2} kg water per kg O₂; recycler recovers {LS.recyclerRecovery * 100} %; solar array {LS.solarPeakFactor}× nominal load (Mars {LS.marsSolarFactor}×), battery {LS.batteryKWhPerCrew} kWh per crew; hull conductance {LS.hullUA_WPerM2K} W/m²K; proportional thermal control (settles slightly off the set point). Every number is a prototype assumption for plausible orders of magnitude. This is not a certified life-support model and must not be used for real crew safety.</p>
+        <p className="hint">One well-mixed volume; ideal-gas partial pressures; crew use {LS.o2PerCrewKgDay} kg O₂, make {LS.co2PerCrewKgDay} kg CO₂ and use {LS.waterPerCrewKgDay} kg water per day; electrolysis uses {LS.waterPerKgO2} kg water per kg O₂; recycler recovers {LS.recyclerRecovery * 100} %; solar array {LS.solarPeakFactor}× nominal load (Mars {LS.marsSolarFactor}×), battery for {LS.batteryHours} h of nominal load; thermal control up to {LS.thermalMaxWPerM3} W/m³; hull conductance {LS.hullUA_WPerM2K} W/m²K; proportional thermal control (settles slightly off the set point). Every number is a prototype assumption for plausible orders of magnitude. This is not a certified life-support model and must not be used for real crew safety.</p>
       </details>
     </section>
   );

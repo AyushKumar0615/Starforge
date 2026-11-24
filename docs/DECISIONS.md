@@ -202,3 +202,15 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Reflection map from the actual sky** instead of a generic room, regenerated only on change.
 
 **Reason:** the M12 priorities and the project rule against fake metrics and invented standards.
+
+## D-028 — Persistent missions (M13)
+
+**Decision:**
+- **Pure mission engine around the M12 model**, plain-data state, whole fixed steps with carried remainder: identical results regardless of speed, chunking or save/resume (tested).
+- **Separate storage key** (`orbital.missions`, schema 1) with validation and keep-invalid policy; layouts untouched.
+- **Layout snapshot per mission**, so a mission is reproducible even after the layout changes.
+- **Crew health is an exposure score**, harmed only by unsafe conditions, clearly labelled "simulated"; no medical claims.
+- **Emergencies are deterministic and seeded**, each with real recovery actions and a timed objective.
+- **Sizing fix**: battery and thermal capacity scale with the habitat, because M13 long-run tests exposed nightly battery depletion and daytime overheating for multi-storey habitats.
+
+**Reason:** the M13 brief (persistence, reproducibility, emergencies, mission control) and the project rule against fake functionality.

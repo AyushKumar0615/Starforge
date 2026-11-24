@@ -40,3 +40,5 @@ Clock (day, time), place, crew and volume; Run/Pause, speed (real time, 1 min/s,
 - Equipment interaction needs the astronaut to walk to the furniture (a storage room has the life-support unit, work rooms the technical rack).
 - Terrain, sky, Earth and sun positions are illustrative, not ephemerides or real sites.
 - The life-support state is not saved with the layout (a run is a session).
+
+> M13 update: battery capacity is now 24 h of nominal load and thermal capacity scales with volume (20 W/m³, at least 6 kW); see docs/M13_MISSIONS.md §2.

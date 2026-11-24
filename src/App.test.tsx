@@ -73,3 +73,33 @@ describe("Life support tab (M12, server-rendered)", () => {
     expect(html).toMatch(/not a certified life-support model/);
   });
 });
+
+describe("Mission tab (M13, server-rendered)", () => {
+  it("a fourth tab holds mission control, mounted and hidden until chosen; with no mission it offers the creation form", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).toMatch(/role="tab"[^>]*>Mission</);
+    expect(html).toMatch(/<section[^>]*m-panel[^>]*hidden=""[^>]*aria-label="Mission control"/);
+    expect(html).toMatch(/Create mission/);
+  });
+  it("an active mission in a breach shows its clock, simulated crew health, objectives, the repair action and the event log", async () => {
+    const { MissionPanel } = await import("./components/MissionPanel");
+    const { createMission, advanceMission, opsStart, missionMarkers, phaseAt, habitatFor } = await import("./mission/mission");
+    const { readings, overall } = await import("./sim/lifeSupport");
+    const { demoBuilding } = await import("./domain/sample");
+    const layout = demoBuilding("2026-01-01T00:00:00.000Z");
+    const m0 = createMission({ id: "m", name: "Breach drill", layout, destination: "lunar", crew: 6, durationDays: 3, emergency: { kind: "breach", atHour: 1 }, seed: 1, now: "2026-01-01T00:00:00.000Z" });
+    const m = { ...m0, state: advanceMission(m0, m0.state, opsStart(m0) + 2 * 3600) };
+    const rs = readings(m.state.ls!, habitatFor(m), "lunar");
+    const runner = { missions: [m], notice: undefined, setNotice: () => {}, active: m, view: { phase: phaseAt(m, m.state.t), readings: rs, status: overall(rs), rates: null, forecasts: {}, markers: missionMarkers(m) }, running: false, setRunning: () => {}, speed: 3600, setSpeed: () => {}, dirty: false, evacuationS: 40, create: () => {}, open: () => {}, close: () => {}, save: () => {}, duplicate: () => {}, restart: () => {}, remove: () => {}, act: () => {} } as unknown as import("./mission/useMission").MissionRunner;
+    const html = renderToString(createElement(MissionPanel, { mission: runner, layout, onOpenLayout: () => {} }));
+    expect(html).toMatch(/Breach drill/);
+    expect(html).toMatch(/T\+3d 11:00/);
+    expect(html).toMatch(/simulated exposure score, not a medical model/);
+    expect(html).toMatch(/Seal hull breach \(2 h\)/);
+    expect(html).toMatch(/Recover from the hull breach within 24 h/);
+    expect(html).toMatch(/Hull breach: cabin air is leaking/);
+    expect(html).toMatch(/Evacuate crew(<!-- -->)? \(~40 s\)/);
+  });
+});

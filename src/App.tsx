@@ -10,6 +10,10 @@ import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_
 import { AuditClient } from "./audit/auditClient";
 import { LifeSupportPanel } from "./components/LifeSupportPanel";
 import { useLifeSupport } from "./sim/useLifeSupport";
+import { MissionPanel } from "./components/MissionPanel";
+import { DESTINATION_LABEL, habitatFor, missionClock, PHASE_LABEL } from "./mission/mission";
+import { useMission } from "./mission/useMission";
+import { hourOf, SYSTEM_LABEL } from "./sim/lifeSupport";
 import type { Surroundings } from "./view3d/environment";
 import { analyseBuildingEgress } from "./domain/buildingEgress";
 import { demoBuilding, demoScenario } from "./domain/sample";
@@ -48,7 +52,7 @@ export function App() {
   const [libOpen, setLibOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<FloorUndo[]>([]);
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
-  const [tab, setTab] = useState<"audit" | "optimize" | "life">("audit");
+  const [tab, setTab] = useState<"audit" | "optimize" | "life" | "mission">("audit");
   // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
   const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "orbit", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
@@ -182,21 +186,42 @@ export function App() {
   const showFinding = (f: Finding) => { goToZone(f.affectedZoneIds[0] ?? null); setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
   const floors = floorsOf(scenario);
   const ls = useLifeSupport(scenario, env.surroundings, env.hour);
-  // While the simulation runs, its clock drives the time of day; paused, the slider moves the clock.
-  const envNow = { surroundings: env.surroundings, hour: ls.running ? ls.hour : env.hour };
+  // M13: an open mission drives the 3D view (its destination, clock, life support, events); otherwise the
+  // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
+  const mission = useMission();
+  const mLs = mission.active?.state.ls ?? null;
+  const envNow = mission.active ? { surroundings: mission.active.destination, hour: mLs ? hourOf(mLs) : env.hour } : { surroundings: env.surroundings, hour: ls.running ? ls.hour : env.hour };
   const changeEnv = (p: Partial<typeof env>) => { setEnv((e) => ({ ...e, ...p })); if (p.hour !== undefined) ls.setHour(p.hour); };
-  const onEquipment = (a: "life-support" | "fans" | "release-o2") => {
+  const life = mission.active && mLs && mission.view?.readings ? { status: mission.view.status, readings: mission.view.readings, state: mLs } : { status: ls.status, readings: ls.readings, state: ls.state };
+  const onEquipment = (a: "life-support" | "fans" | "release-o2", zoneId?: string) => {
+    if (mission.active && mLs) {
+      const failed = mLs.failed ?? [], fire = mission.active.state.fire;
+      if (a === "release-o2") mission.act(fire?.active && fire.zoneId === zoneId ? { type: "suppress-fire" } : { type: "release-o2" });
+      else if (a === "fans") mission.act(failed.includes("fans") ? { type: "repair", target: "fans" } : { type: "toggle", system: "fans" });
+      else {
+        const broken = failed.find((k) => k === "o2Generator" || k === "scrubber");
+        if (broken) mission.act({ type: "repair", target: broken });
+        else { const on = !(mLs.systems.o2Generator && mLs.systems.scrubber); if (mLs.systems.o2Generator !== on) mission.act({ type: "toggle", system: "o2Generator" }); if (mLs.systems.scrubber !== on) mission.act({ type: "toggle", system: "scrubber" }); }
+      }
+      return;
+    }
     if (a === "release-o2") ls.releaseO2();
     else if (a === "fans") ls.toggleSystem("fans");
     else { const on = !(ls.state.systems.o2Generator && ls.state.systems.scrubber); if (ls.state.systems.o2Generator !== on) ls.toggleSystem("o2Generator"); if (ls.state.systems.scrubber !== on) ls.toggleSystem("scrubber"); }
   };
+  const missionInfo = mission.active && mission.view ? {
+    name: mission.active.name, clock: missionClock(mission.active.state.t), phase: mission.active.state.outcome === "running" ? PHASE_LABEL[mission.view.phase] : mission.active.state.outcome === "complete" ? "Mission complete" : "Mission failed",
+    destination: DESTINATION_LABEL[mission.active.destination], health: mission.active.state.health, markers: mission.view.markers,
+    fireZoneId: mission.active.state.fire?.active ? mission.active.state.fire.zoneId : null, evacuated: mission.active.state.evacuated,
+    failed: (mLs?.failed ?? []).map((k) => SYSTEM_LABEL[k]), crew: habitatFor(mission.active).crew,
+  } : null;
 
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
-      {(["audit", "optimize", "life"] as const).map((t, i, all) => (
+      {(["audit", "optimize", "life", "mission"] as const).map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1}>{t === "audit" ? "Audit & routes" : t === "optimize" ? "Optimize" : `Life support${ls.status !== "nominal" ? " !" : ""}`}</button>
+          tabIndex={tab === t ? 0 : -1}>{t === "audit" ? "Audit & routes" : t === "optimize" ? "Optimize" : t === "life" ? `Life support${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
       ))}
     </div>
   );
@@ -255,7 +280,7 @@ export function App() {
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
                 <Habitat3DView visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
-                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={{ status: ls.status, readings: ls.readings, state: ls.state }} onEquipment={onEquipment} />
+                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={life} onEquipment={onEquipment} mission={missionInfo} />
               </Suspense>
             )}
           </div>
@@ -277,6 +302,7 @@ export function App() {
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         )}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
+        <MissionPanel hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} />
         <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>

@@ -439,3 +439,22 @@ Main 397 kB (128 kB gzipped, +15 kB: model, runner, dashboard); 3D chunk 643 kB 
 
 ### Manual QA still required
 Checklist sections H–L: V interactions with equipment at real frame rate (walk to a storage room's life-support unit), status lights changing, avatar animation feel, the sun and Earth in different places and times, Mars sky at night, mobile layout of the dashboard, Safari/Firefox.
+
+## M13: persistent missions (2026-11-24)
+
+### Automated (Vitest): 377 pass (+21)
+- `mission/mission.test.ts` (19): timeline per destination; full no-emergency mission (phases in order, objectives met, history); Mars transit skipped cheaply; reproducibility (37.5 s vs 1 h vs single chunk; save → JSON → continue; same actions → same outcome); breach seal + repressurise (refused while open) → recovered; breach ignored → health falls, recovery fails; power failure → repair; O₂ depletion → release + repair; seeded malfunction → repair (no-op repairs return the same state); fire (O₂/CO₂/heat, evacuation shelters, no return while burning, suppression, recovery); crew lost → failed, all objectives closed, finished mission frozen; crew-health bands; reserves and markers; persistence (own key, layouts untouched, duplicate, invalid kept, unreadable backed up, validation); 30-day mission benchmark (≈ 0.3–1.1 s).
+- `App.test.tsx` (+2): Mission tab mounted/hidden with the creation form; active breach mission renders its clock, simulated crew-health label, repair action, recovery objective, log and evacuation estimate.
+- M12 tests updated for battery sizing (24 h of nominal load).
+
+### Build
+Main 430 kB (138 kB gzipped, +33 kB: mission engine, store, panel); 3D chunk 649 kB.
+
+### Browser checks done by Claude (Chromium)
+- Desktop: created "QA fire drill" (3-deck demo, lunar, fire at 2 h); ran at 6 h/s; saved on pause (state in `orbital.missions`); fire broke out in Stores at T+3d 11:00; actions offered: suppression, evacuate (~67 s from the evacuation model), emergency O₂, repressurise; suppression + evacuation → "Fire suppressed", crew back inside, recovery objective met after 1.2 h.
+- Reload: the mission listed at 42 %, opened at T+3d 12:20 with its log; 3D strip "Habitat operations · T+3d 12:20 · crew health 85 % (simulated)".
+- Mobile 375 px: no page or panel overflow; tabs wrap to two rows; panel readable.
+- Console: only stale hot-reload errors from mid-edit moments; all modules load (HTTP 200) after a clean reload.
+
+### Manual QA still required
+Checklist section M (all scenarios by a person, V repairs and extinguisher in the walkthrough at real frame rate, markers visible in 3D during an active fire/breach/malfunction, long 1 day/s runs, localStorage limits with large layouts), plus the open sections H–L.

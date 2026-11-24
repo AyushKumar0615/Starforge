@@ -20,9 +20,9 @@ export const LS = {
   recyclerRecovery: 0.85, recyclerPowerKW: 0.6,
   basePowerKW: 1.0, lightingKWPerM2: 0.01,
   solarPeakFactor: 3, // array sized at 3 × the nominal load (enough to also charge the battery for the night)
-  batteryKWhPerCrew: 20, initialBattery: 0.8,
+  batteryHours: 24, initialBattery: 0.8, // battery sized for 24 h of nominal load (a 12 h night incl. heating, with margin; M13)
   waterDaysInitial: 14, reserveO2PerCrewKg: 3, emergencyReleaseKgPerMin: 0.5,
-  thermalMassKJPerKM3: 30, hullUA_WPerM2K: 0.05, thermalGainWPerK: 5000, thermalMaxW: 6000, coolingCOP: 3, // hull: multilayer insulation
+  thermalMassKJPerKM3: 30, hullUA_WPerM2K: 0.05, thermalGainWPerK: 5000, thermalMaxW: 6000, thermalMaxWPerM3: 20, coolingCOP: 3, // MLI hull; thermal capacity scales with volume (M13), at least thermalMaxW
   breachFractionPerHour: 0.05,
   marsSolarFactor: 0.43,
   stepS: 10,
@@ -47,6 +47,7 @@ export type LsState = {
   setpointC: number;
   events: { breach: boolean; powerFailure: boolean; releasing: boolean };
   lastThermalW: number; // thermal control heat flow in the last step (W, + heating / − cooling)
+  failed?: SystemKey[]; // M13: broken equipment (cannot run until repaired), unlike systems switched off by the crew
 };
 
 export function habitatOf(s: HabitatScenario): Habitat {
@@ -69,7 +70,8 @@ export function initialState(h: Habitat, startHour = 6): LsState {
     events: { breach: false, powerFailure: false, releasing: false }, lastThermalW: 0,
   };
 }
-export const batteryCapacity = (h: Habitat) => Math.max(1, h.crew) * LS.batteryKWhPerCrew;
+export const batteryCapacity = (h: Habitat) => nominalLoadKW(h) * LS.batteryHours;
+export const thermalCapacityW = (h: Habitat) => Math.max(LS.thermalMaxW, LS.thermalMaxWPerM3 * h.volumeM3);
 export const nominalLoadKW = (h: Habitat) => LS.basePowerKW + h.floorAreaM2 * LS.lightingKWPerM2 + LS.o2GenPowerKW + LS.scrubberPowerKW + LS.fansPowerKW + LS.recyclerPowerKW;
 export const solarPeakKW = (h: Habitat) => nominalLoadKW(h) * LS.solarPeakFactor;
 
@@ -86,7 +88,8 @@ export function outsideTempC(env: Environment, hour: number): number {
   const d = daylightAt(hour);
   return env === "lunar" ? -150 + 250 * d : env === "mars" ? -80 + 60 * d : -40;
 }
-const active = (s: LsState, k: SystemKey) => s.systems[k] && !s.shed.includes(k);
+const active = (s: LsState, k: SystemKey) => s.systems[k] && !s.shed.includes(k) && !s.failed?.includes(k);
+export const isRunning = active;
 
 // Electrical load (kW) of what is running now (thermal control from its last heat flow).
 const thermalKW = (s: LsState) => (active(s, "thermal") ? (s.lastThermalW < 0 ? -s.lastThermalW / LS.coolingCOP : s.lastThermalW) / 1000 : 0);
@@ -151,7 +154,8 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
   // or work rejected outside by the heat pump) + hull conduction + thermal control towards the set point.
   const C = LS.thermalMassKJPerKM3 * 1000 * h.volumeM3; // J/K
   const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * (outsideTempC(env, hourOf(s)) - s.tempC);
-  const ctrl = active(s, "thermal") ? Math.max(-LS.thermalMaxW, Math.min(LS.thermalMaxW, -LS.thermalGainWPerK * (s.tempC - s.setpointC))) : 0;
+  const tcap = thermalCapacityW(h);
+  const ctrl = active(s, "thermal") ? Math.max(-tcap, Math.min(tcap, -LS.thermalGainWPerK * (s.tempC - s.setpointC))) : 0;
   const equipmentW = (load - thermalKW(s)) * 1000;
   s.tempC += ((crew * LS.heatPerCrewW + equipmentW + hull + ctrl) * dt) / C;
   s.lastThermalW = ctrl;

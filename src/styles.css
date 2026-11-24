@@ -373,3 +373,39 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .helmet-readout .ls-caution { color: var(--caution); }
 .helmet-readout .ls-unsafe { color: var(--unsafe); }
 .helmet-visor { position: absolute; inset: 0; pointer-events: none; border-radius: 4px; background: radial-gradient(ellipse 62% 58% at 50% 48%, transparent 70%, rgb(10 14 22 / .55) 88%, rgb(10 14 22 / .9) 100%); box-shadow: inset 0 0 0 2px rgb(212 160 23 / .25); }
+
+/* M13 mission control */
+.m-panel h3 { margin: 12px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.m-form { display: grid; gap: 6px; }
+.m-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.m-list li { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: grid; gap: 4px; font-size: 12px; }
+.m-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.m-clock { margin: 4px 0; font-size: 12px; }
+.m-timeline { position: relative; display: flex; gap: 2px; font-size: 10px; margin: 4px 0 8px; }
+.m-phase { flex-basis: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--surface-2, #16233b); border-radius: 3px; padding: 3px 4px; color: var(--muted); }
+.m-phase.now { color: var(--text); outline: 1px solid var(--accent); }
+.m-progress { position: absolute; left: 0; bottom: -4px; height: 3px; background: var(--accent); border-radius: 2px; }
+.m-health { position: relative; height: 16px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.m-health span { position: absolute; inset: 0 auto 0 0; background: var(--safe); }
+.m-health.caution span { background: var(--caution); }
+.m-health.unsafe span { background: var(--unsafe); }
+.m-health b { position: relative; font-size: 11px; padding-left: 6px; color: #04121f; }
+.m-objectives { list-style: none; margin: 0; padding: 0; font-size: 12px; display: grid; gap: 3px; }
+.m-objectives .m-met b { color: var(--safe); }
+.m-objectives .m-failed b { color: var(--unsafe); }
+.m-alert { margin: 2px 0; font-size: 12px; font-weight: 600; }
+.m-alert.ls-unsafe { color: var(--unsafe); }
+.m-alert.ls-caution { color: var(--caution); }
+.m-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.m-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.m-chart { margin: 0; font-size: 11px; }
+.m-chart figcaption { display: flex; justify-content: space-between; color: var(--muted); }
+.m-chart svg { width: 100%; height: 44px; background: rgb(255 255 255 / .03); border-radius: 3px; }
+.m-chart polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.m-log { margin: 0; padding-left: 0; list-style: none; font-size: 11.5px; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.m-log .m-unsafe { color: var(--unsafe); }
+.m-log .m-caution { color: var(--caution); }
+.m-log .m-ok { color: var(--safe); }
+.mission-strip { max-width: 100%; }
+.helmet-mission { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); font: 600 11px var(--mono); background: rgb(5 10 20 / .72); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; max-width: calc(100% - 16px); z-index: 1; color: var(--caution); }
+.tabs { flex-wrap: wrap; }

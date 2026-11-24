@@ -158,3 +158,18 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 7. **Environment:** Lunar surface → craters, black sky, Earth high in the sky, sun disc on its arc with the time slider; Mars → dunes, dusty sky darkening at night; Orbit → no ground, Earth below. Glass and hull reflect the sky.
 8. **Shared environment:** changing place or time in 3D updates the dashboard header; running the simulation moves the 3D sun.
 9. **No effect on safety:** audit, routes and score are identical before and after running the simulation.
+
+## M. Persistent missions (M13)
+
+1. **Create:** Mission tab → name, destination, crew, stay, seed, scenario → Create mission. It appears with Launch at T+0d 00:00.
+2. **Timeline:** Run at 6 h/s or 1 day/s: phases advance (Transit, Landing / docking, Habitat operations); "Habitat not yet occupied" until operations; trends appear after.
+3. **Save/reload:** Pause (auto-save), reload the page, Open: same clock, log, objectives and readings. Layouts in "Layouts" are unchanged.
+4. **Reproducible:** Duplicate a mission before its emergency, run both to the same clock time with the same actions: identical readings and log.
+5. **Hull breach:** pressure falls; "Repressurise" refused until "Seal hull breach" finishes (2 h); then pressure returns above 90 kPa and the recovery objective is met.
+6. **Power failure / O₂ depletion / malfunction:** the matching repair buttons appear; repairs finish after their hours; failed systems show "Failed" and cannot be switched on.
+7. **Fire:** a room catches fire (orange beacon and light in 3D); "Activate fire suppression" and "Evacuate crew (~N s)"; the crew cannot return while it burns; afterwards "Crew back inside" and recovery met. In the walkthrough, V on the emergency kit in that room uses the extinguisher.
+8. **Crew health:** falls only in unsafe conditions (bar turns amber/red), log notes 70 % and 30 %; at 0 % the mission fails and every pending objective fails.
+9. **End:** at the end of the stay the mission completes and objectives are evaluated (survive, health, nominal time, reserves, recovery).
+10. **3D:** with a mission open, the 3D view uses its destination and time, shows the status strip and markers, alarm lighting on unsafe readings, and the helmet shows the mission line.
+11. **Snapshot note:** with a different layout in the editor, the panel says so; "Open the mission's habitat" loads the snapshot.
+12. **Mobile:** the Mission tab fits at 375 px; tabs wrap; buttons remain usable.

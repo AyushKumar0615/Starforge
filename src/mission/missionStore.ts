@@ -1,0 +1,69 @@
+import { scenarioProblems } from "../domain/validate";
+import { SYSTEMS } from "../sim/lifeSupport";
+import type { Mission } from "./mission";
+
+// MISSION STORAGE (M13). Missions live under their own localStorage key, separate from saved layouts (which
+// are never touched). Schema-versioned; records that fail validation are kept unchanged under `unloadable`
+// (never dropped by a later save), like layouts.
+
+export const MISSION_KEY = "orbital.missions";
+export const MISSION_SCHEMA = 1;
+type KV = Pick<Storage, "getItem" | "setItem">;
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const obj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, max = 2000): v is string => typeof v === "string" && v.length <= max;
+const DEST = ["lunar", "mars", "orbit"], KINDS = ["none", "breach", "power", "o2", "malfunction", "fire"], OUT = ["running", "complete", "failed"];
+
+export function missionProblems(v: unknown): string[] {
+  if (!obj(v)) return ["not an object"];
+  const p: string[] = [];
+  if (!str(v.id, 200) || !v.id) p.push("missing id");
+  if (!str(v.name)) p.push("name must be text");
+  if (!DEST.includes(v.destination)) p.push("unknown destination");
+  if (!num(v.crew) || !Number.isInteger(v.crew) || v.crew < 1 || v.crew > 1000) p.push("crew must be 1–1000");
+  if (!num(v.durationDays) || v.durationDays <= 0 || v.durationDays > 3650) p.push("duration must be up to 3650 days");
+  if (!num(v.seed)) p.push("seed must be a number");
+  if (!obj(v.emergency) || !KINDS.includes(v.emergency.kind) || !num(v.emergency.atHour) || v.emergency.atHour < 0) p.push("invalid emergency");
+  const lp = scenarioProblems(v.layout);
+  if (lp.length) p.push(`layout snapshot: ${lp[0]}`);
+  const s = v.state;
+  if (!obj(s) || !num(s.t) || s.t < 0 || !num(s.carry) || !num(s.health) || !OUT.includes(s.outcome) || !Array.isArray(s.log) || !Array.isArray(s.history) || !Array.isArray(s.objectives) || !Array.isArray(s.repairs)) { p.push("invalid simulation state"); return p; }
+  if (s.ls !== null) {
+    const ls = s.ls;
+    const ok = obj(ls) && num(ls.t) && obj(ls.n) && num(ls.n.o2) && num(ls.n.co2) && num(ls.n.n2) && num(ls.tempC) && num(ls.waterKg) && num(ls.batteryKWh) && num(ls.reserveO2Kg)
+      && obj(ls.systems) && SYSTEMS.every((k) => typeof ls.systems[k] === "boolean") && Array.isArray(ls.shed) && obj(ls.events);
+    if (!ok) p.push("invalid life-support state");
+  }
+  return p;
+}
+
+export function loadMissions(storage: KV = localStorage): { missions: Mission[]; kept: unknown[]; warning?: string } {
+  let raw: string | null;
+  try { raw = storage.getItem(MISSION_KEY); } catch { return { missions: [], kept: [], warning: "Browser storage is unavailable; missions cannot be saved." }; }
+  if (!raw) return { missions: [], kept: [] };
+  let data: any;
+  try { data = JSON.parse(raw); } catch { data = undefined; }
+  if (data?.schemaVersion !== MISSION_SCHEMA || !Array.isArray(data.missions)) {
+    try { storage.setItem(`${MISSION_KEY}.unreadable-backup`, raw); } catch { /* best effort */ }
+    return { missions: [], kept: [], warning: `Saved missions could not be read; a copy was kept under "${MISSION_KEY}.unreadable-backup".` };
+  }
+  const ids = new Set<string>(), missions: Mission[] = [];
+  const kept: unknown[] = Array.isArray(data.unloadable) ? [...data.unloadable] : [];
+  for (const m of data.missions) {
+    if (missionProblems(m).length || ids.has(m.id)) { kept.push(m); continue; }
+    ids.add(m.id);
+    missions.push(m);
+  }
+  return { missions, kept, warning: kept.length ? `${kept.length} saved mission(s) could not be loaded; they are kept unchanged.` : undefined };
+}
+
+export function saveMissions(missions: Mission[], storage: KV = localStorage, kept: unknown[] = []): string | undefined {
+  try { storage.setItem(MISSION_KEY, JSON.stringify({ schemaVersion: MISSION_SCHEMA, savedAt: new Date().toISOString(), missions, ...(kept.length ? { unloadable: kept } : {}) })); }
+  catch (e) { return `Could not save missions: ${(e as Error).message}`; }
+}
+
+// A copy with a new id and name, from the start (state reset by the caller's createMission) or as-is.
+export function duplicateMission(m: Mission, id: string, now: string, name = `${m.name} (copy)`): Mission {
+  return { ...structuredClone(m), id, name: name.slice(0, 2000), createdAt: now, updatedAt: now };
+}

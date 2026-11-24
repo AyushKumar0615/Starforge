@@ -8,11 +8,13 @@ import { itemBounds, type Structure } from "./structure";
 // Lights are the furniture's own light parts (recoloured per instance), so nothing extra is drawn.
 
 export type EquipmentAction = "life-support" | "fans" | "release-o2";
-export const EQUIPMENT: Record<string, { action: EquipmentAction; verb: (s: LsState) => string }> = {
-  "Life-support unit": { action: "life-support", verb: (s) => (s.systems.o2Generator && s.systems.scrubber ? "switch life support off" : "switch life support on") },
-  "Technical rack": { action: "fans", verb: (s) => (s.systems.fans ? "switch ventilation off" : "switch ventilation on") },
-  "Emergency kit": { action: "release-o2", verb: (s) => (s.reserveO2Kg > 0 ? (s.events.releasing ? "releasing emergency O₂…" : "release emergency O₂") : "emergency O₂ reserve empty") },
+// M13: failed equipment is repaired instead of switched; the emergency kit in a burning room is its extinguisher.
+export const EQUIPMENT: Record<string, { action: EquipmentAction; verb: (s: LsState, ctx?: { fireHere?: boolean }) => string }> = {
+  "Life-support unit": { action: "life-support", verb: (s) => ((s.failed ?? []).some((k) => k === "o2Generator" || k === "scrubber") ? "repair life support" : s.systems.o2Generator && s.systems.scrubber ? "switch life support off" : "switch life support on") },
+  "Technical rack": { action: "fans", verb: (s) => ((s.failed ?? []).includes("fans") ? "repair ventilation" : s.systems.fans ? "switch ventilation off" : "switch ventilation on") },
+  "Emergency kit": { action: "release-o2", verb: (s, ctx) => (ctx?.fireHere ? "use the extinguisher (fire suppression)" : s.reserveO2Kg > 0 ? (s.events.releasing ? "releasing emergency O₂…" : "release emergency O₂") : "emergency O₂ reserve empty") },
 };
+export const zoneOfItem = (itemId: string) => itemId.slice(0, itemId.lastIndexOf(":"));
 export type Equipment = { itemId: string; label: string; x: number; z: number; y: number };
 export const EQUIP_REACH = 1.5;
 
@@ -32,7 +34,7 @@ export function nearestEquipment(list: Equipment[], p: { x: number; z: number })
   return best;
 }
 
-const active = (s: LsState, k: keyof LsState["systems"]) => s.systems[k] && !s.shed.includes(k);
+const active = (s: LsState, k: keyof LsState["systems"]) => s.systems[k] && !s.shed.includes(k) && !s.failed?.includes(k);
 // Status-light colour of a piece of equipment for the current simulation state.
 export function statusColor(label: string, s: LsState, overall: Status): string | null {
   if (label === "Life-support unit") {

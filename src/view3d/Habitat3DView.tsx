@@ -9,7 +9,7 @@ import { ZONE_META } from "../zoneMeta";
 import { applyOverlayVisibility, applySceneModel, applyStructure, makeMaterialSet, type Built, type BuiltStructure, type MaterialSet, type Pick } from "./applyScene";
 import { cameraPreset, PRESET_LABELS, type PresetName } from "./cameraPresets";
 import { cutawaySides, MODE_HELP, MODE_LABELS, modeSpec, OVERLAYS, sectionPlane, VIEW_MODES, visibleLayers, type LayerKey, type ViewMode } from "./modes";
-import { VIEW3D } from "./coords";
+import { toScene, VIEW3D } from "./coords";
 import { doorColliders, doorTarget, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
 import { groundShades, LIGHTING, LIGHTING_LABEL, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
 import { CROUCH, exitDistanceAt, GAIT, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type Gravity, type NavWorld, type Transfer } from "./navigation";
@@ -17,7 +17,7 @@ import { atExit, drillResult, nearestLights, roomAt, SIM_LABEL, simState, sunAt,
 import type { LsState, Reading, Status } from "../sim/lifeSupport";
 import { makeAstronaut, swing } from "./astronaut";
 import { craters, SKY, terrainHeight } from "./terrain";
-import { EQUIPMENT, equipmentOf, nearestEquipment, statusColor, type EquipmentAction } from "./equipment";
+import { EQUIPMENT, equipmentOf, nearestEquipment, statusColor, zoneOfItem, type EquipmentAction } from "./equipment";
 import { buildSceneModel, COLORS, type SceneModel } from "./sceneModel";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
 import { defaultWallSettings, itemBounds, LAYERS, type Structure, type WallSettings } from "./structure";
@@ -50,7 +50,9 @@ type Props = {
   env: { surroundings: Surroundings; hour: number };
   onEnv: (p: Partial<{ surroundings: Surroundings; hour: number }>) => void;
   life: { status: Status; readings: Reading[]; state: LsState };
-  onEquipment: (a: EquipmentAction) => void;
+  onEquipment: (a: EquipmentAction, zoneId?: string) => void;
+  // M13: the open mission (null = none): status strip, event markers (fire, failed equipment, breach).
+  mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach"; floorId: string; x: number; y: number; label: string }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number } | null;
 };
 type Quality = "low" | "medium" | "high";
 type Motion = { kind: "walk" } | { kind: "route"; zoneId: string } | null;
@@ -63,7 +65,7 @@ const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull",
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment }: Props) {
+export default function Habitat3DView({ visible, scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
@@ -505,6 +507,34 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const K = SKY[surroundings].earth;
     if (K) { const ed = far * (surroundings === "orbit" ? 1.1 : 0.95); t.earth.position.set(K.dir[0] * ed, bottom + K.dir[1] * ed, K.dir[2] * ed); t.earth.scale.setScalar(ed * K.size); }
   }
+  // MISSION MARKERS (M13): fire (orange beacon with a flickering light), failed equipment (red beacon over the
+  // room that holds it), hull breach (red beacon on the hull). Rebuilt only when the marker list changes.
+  const fireZoneRef = useRef<string | null>(null);
+  fireZoneRef.current = mission?.fireZoneId ?? null;
+  const markerKey = JSON.stringify(mission?.markers ?? []);
+  const markerObjs = useRef<THREE.Object3D[]>([]);
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    for (const o of markerObjs.current) { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
+    markerObjs.current = [];
+    for (const mk of mission?.markers ?? []) {
+      const fo = t.floors.get(mk.floorId);
+      if (!fo) continue;
+      const p = toScene(scenario.habitat, { x: mk.x, y: mk.y });
+      const g = new THREE.Group();
+      g.name = `mission-${mk.kind}`;
+      const color = mk.kind === "fire" ? "#ff7a1a" : "#ff3030";
+      const beacon = new THREE.Mesh(mk.kind === "fire" ? new THREE.ConeGeometry(0.45, 1.1, 12) : new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+      beacon.position.set(p.x, mk.kind === "fire" ? 0.55 : 2.5, p.z);
+      g.add(beacon);
+      if (mk.kind === "fire") { const l = new THREE.PointLight("#ff7a1a", 6, 9, 2); l.position.set(p.x, 1.2, p.z); g.add(l); }
+      fo.group.add(g);
+      markerObjs.current.push(g);
+    }
+    t.render();
+  }, [markerKey, storeys]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Equipment status lights follow the life-support simulation (recoloured only when a colour changes).
   const equipKey = storeys.length + ":" + ["Life-support unit", "Technical rack", "Emergency kit"].map((l) => statusColor(l, life.state, life.status)).join(",");
   useEffect(() => {
@@ -747,7 +777,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
           const deadLift = !simAtStart.liftsWork && (linkInReach(world, a, 1)?.kind === "elevator" || linkInReach(world, a, -1)?.kind === "elevator");
           const room = roomAt(scenario, a.floorId, a);
           const eq = nearestEquipment(equipOf.get(a.floorId) ?? [], a);
-          const hint = ride ? `${ride.tr.link.kind === "stair" ? "Climbing" : ride.tr.link.kind === "ladder" ? "On the ladder" : "In the lift"} · ${ride.tr.link.name}` : [simAtStart.drill && `Drill ${Math.round((now - drillStart) / 1000)} s`, up && `E: ${up.name} up`, down && `Q: ${down.name} down`, deadLift && "Lift out of service", door && (door.locked ? "Door locked" : `F: ${(openness.current.get(leafKey(a.floorId, door)) ?? 1) > 0.5 ? "close" : "open"} door`), eq && `V: ${EQUIPMENT[eq.label].verb(lifeRef.current.state)} (${eq.label})`, room && "G: room lights", crouch && "crouching (C)"].filter(Boolean).join(" · ");
+          const hint = ride ? `${ride.tr.link.kind === "stair" ? "Climbing" : ride.tr.link.kind === "ladder" ? "On the ladder" : "In the lift"} · ${ride.tr.link.name}` : [simAtStart.drill && `Drill ${Math.round((now - drillStart) / 1000)} s`, up && `E: ${up.name} up`, down && `Q: ${down.name} down`, deadLift && "Lift out of service", door && (door.locked ? "Door locked" : `F: ${(openness.current.get(leafKey(a.floorId, door)) ?? 1) > 0.5 ? "close" : "open"} door`), eq && `V: ${EQUIPMENT[eq.label].verb(lifeRef.current.state, { fireHere: !!fireZoneRef.current && zoneOfItem(eq.itemId) === fireZoneRef.current })} (${eq.label})`, room && "G: room lights", crouch && "crouching (C)"].filter(Boolean).join(" · ");
           const plan = { x: a.x + scenario.habitat.width / 2, y: a.z + scenario.habitat.length / 2 };
           setHud({ floor: world.floors.get(a.floorId)?.name ?? "", x: Math.round(plan.x * 10) / 10, y: Math.round(plan.y * 10) / 10, heading: Math.round((((-a.yaw * 180) / Math.PI) % 360 + 360) % 360), exit: eg ? exitDistanceAt(scenario, eg, a.floorId, a.x, a.z) : null, hint });
         }
@@ -785,7 +815,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         if (key === "f") { e.preventDefault(); toggleDoor(); return; }
         if (key === "l") { e.preventDefault(); setLampOn((v) => !v); return; }
         if (key === "c") { e.preventDefault(); crouch = !crouch; return; }
-        if (key === "v") { e.preventDefault(); const eq = nearestEquipment(equipOf.get(a.floorId) ?? [], a); if (eq) onEquipmentRef.current(EQUIPMENT[eq.label].action); return; }
+        if (key === "v") { e.preventDefault(); const eq = nearestEquipment(equipOf.get(a.floorId) ?? [], a); if (eq) onEquipmentRef.current(EQUIPMENT[eq.label].action, zoneOfItem(eq.itemId)); return; }
         if (key === "t") { e.preventDefault(); setThirdPerson((v) => !v); return; }
         if (key === "h") { e.preventDefault(); setHelmet((v) => !v); return; }
         if (key === "g") { e.preventDefault(); const room = roomAt(scenario, a.floorId, a); if (room) setRoomsOff((r) => (r.includes(room) ? r.filter((x) => x !== room) : [...r, room])); return; }
@@ -881,6 +911,12 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
           ))}
         </div>
         )}
+        {mission && (
+          <div className="view3d-label mission-strip" role="status">
+            <b>{mission.name}</b> · {mission.phase} · <span className="mono">{mission.clock}</span> · crew health {mission.health.toFixed(0)} % (simulated){mission.evacuated ? " · crew evacuated" : ""}
+            {mission.markers.length > 0 && <> · <b className="ls-unsafe">{mission.markers.map((m) => m.label).join(" · ")}</b></>}
+          </div>
+        )}
         {sel && <div className="view3d-label" aria-live="polite">{item?.label ? <><b>{item.label}</b> · </> : null}<b>{sel.name}</b> · {ZONE_META[sel.type].label} · {sel.rect.width} × {sel.rect.length} m{multi && selFloor ? ` · ${selFloor.name}` : ""}{sel.locked ? " · locked" : ""}</div>}
         {!sel && item?.connId && <div className="view3d-label" aria-live="polite"><b>{item.label}</b> · {(() => { const c = scenario.building?.connections.find((x) => x.id === item.connId); const sf = c ? servedFloors(scenario, c) : []; return sf.length ? `${sf[0].name} → ${sf[sf.length - 1].name}` : ""; })()}</div>}
         {notice && <p className="view3d-notice" role="status">{notice} <button className="btn small" onClick={() => setNotice(null)}>Dismiss</button></p>}
@@ -933,6 +969,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         <p className="view3d-note">Schematic 3D: wall heights, windows and furniture are illustrative and do not affect any check. All measurements come from the 2D plan. {MODE_HELP[mode]}</p>
       </div>
       {motion?.kind === "walk" && helmet && !thirdPerson && <div className="helmet-visor" aria-hidden />}
+      {motion?.kind === "walk" && mission && <div className="helmet-mission" role="status">{mission.phase} · {mission.clock} · crew {mission.health.toFixed(0)} % (sim){mission.markers.length ? ` · ${mission.markers.map((m) => m.label).join(" · ")}` : ""}</div>}
       {motion?.kind === "walk" && (
         <div className={`helmet-readout ls-${life.status}`} role="status" aria-label="Suit and habitat readings">
           {life.readings.filter((r) => ["o2", "co2", "pressure", "temp", "power"].includes(r.key)).map((r) => (

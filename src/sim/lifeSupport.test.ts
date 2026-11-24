@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoBuilding, demoScenario } from "../domain/sample";
-import { advance, batteryCapacity, habitatOf, hoursToUnsafe, initialState, LS, outsideTempC, overall, pressures, ratesPerHour, readings, step, type LsState } from "./lifeSupport";
+import { advance, batteryCapacity, nominalLoadKW, habitatOf, hoursToUnsafe, initialState, LS, outsideTempC, overall, pressures, ratesPerHour, readings, step, type LsState } from "./lifeSupport";
 
 const T = "2026-01-01T00:00:00.000Z";
 const h = habitatOf(demoScenario(T)); // 12 × 8 × 2.4 m, 4 crew
@@ -115,7 +115,7 @@ describe("life-support model (M12): readings, rates and forecasts", () => {
     const rs = readings(initialState(h), h, "orbit");
     expect(rs.map((r) => r.key)).toEqual(["o2", "co2", "pressure", "temp", "water", "power", "ventilation"]);
     expect(rs[0].note).toMatch(/unsafe < 16/);
-    expect(batteryCapacity(h)).toBe(80);
+    expect(batteryCapacity(h)).toBeCloseTo(nominalLoadKW(h) * 24, 9); // sized for 24 h of nominal load
   });
   it("is deterministic; advance equals repeated steps", () => {
     const s = initialState(h, 9);
