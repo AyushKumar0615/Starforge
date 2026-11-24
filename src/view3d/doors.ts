@@ -14,6 +14,7 @@ const centre = (d: DoorLeaf) => ({ x: d.box.centre.x, z: d.box.centre.z });
 
 // Target openness for one leaf. `walker` is the astronaut's position on this storey (null = not walking here).
 export function doorTarget(d: DoorLeaf, walker: { x: number; z: number } | null, mode: DoorMode, override?: "open" | "closed"): 0 | 1 {
+  if (d.locked) return 0; // a locked door (M11) stays shut, whatever the mode
   if (override) return override === "open" ? 1 : 0;
   if (mode !== "auto") return mode === "open" ? 1 : 0;
   if (!walker) return 1;

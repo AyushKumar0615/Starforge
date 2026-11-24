@@ -1,5 +1,6 @@
 import { ZONE_TYPES } from "./types";
 
+const DOOR_STATES = ["normal", "self-closing", "locked"];
 const CONNECTION_KINDS = ["stair", "elevator", "ladder", "shaft"];
 const UTILITIES = ["power", "water", "air", "comms"];
 
@@ -65,7 +66,7 @@ export function scenarioProblems(v: unknown): string[] {
 
 const zoneOk = (z: any) => {
   const c = LIMITS.coordinate;
-  return obj(z) && str(z.id, 200) && str(z.name) && ZONE_TYPES.includes(z.type) && obj(z.rect) && inRange(z.rect.x, -c, c) && inRange(z.rect.y, -c, c) && pos(z.rect.width) && pos(z.rect.length) && z.rect.width <= LIMITS.zoneSide && z.rect.length <= LIMITS.zoneSide && (z.notes === undefined || str(z.notes)) && (z.door === undefined || (obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide))) && (z.locked === undefined || typeof z.locked === "boolean");
+  return obj(z) && str(z.id, 200) && str(z.name) && ZONE_TYPES.includes(z.type) && obj(z.rect) && inRange(z.rect.x, -c, c) && inRange(z.rect.y, -c, c) && pos(z.rect.width) && pos(z.rect.length) && z.rect.width <= LIMITS.zoneSide && z.rect.length <= LIMITS.zoneSide && (z.notes === undefined || str(z.notes)) && (z.door === undefined || (obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide) && (z.door.width === undefined || inRange(z.door.width, 0.5, 3)) && (z.door.state === undefined || DOOR_STATES.includes(z.door.state)))) && (z.locked === undefined || typeof z.locked === "boolean");
 };
 // Zone ids must be unique across the whole building (selection and routes are keyed by zone id).
 function zoneList(zones: unknown, ids: Set<string>, p: string[], where = "") {

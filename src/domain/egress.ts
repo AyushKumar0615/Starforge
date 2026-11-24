@@ -37,7 +37,7 @@ export function exitClearance(e: Exit, width: number, length: number, a: Assumpt
 export function doorSegment(r: Rect, door: Door, a: Assumptions = ASSUMPTIONS): [Point, Point] {
   const horizontal = door.side === "north" || door.side === "south";
   const len = horizontal ? r.width : r.length;
-  const w = Math.min(a.doorWidth, len);
+  const w = Math.min(door.width ?? a.doorWidth, len);
   const c = Math.min(Math.max(door.offset, w / 2), len - w / 2);
   if (horizontal) {
     const y = door.side === "north" ? r.y : r.y + r.length;
@@ -49,8 +49,8 @@ export function doorSegment(r: Rect, door: Door, a: Assumptions = ASSUMPTIONS): 
 
 export const defaultDoor = (r: Rect, side: Side): Door => ({ side, offset: (side === "north" || side === "south" ? r.width : r.length) / 2 });
 
-export type Unreachable = "no-exit" | "door-blocked" | "no-path";
-export type DoorInfo = { segment: [Point, Point] | null; assumed: boolean; blocked: boolean };
+export type Unreachable = "no-exit" | "door-blocked" | "door-locked" | "no-path";
+export type DoorInfo = { segment: [Point, Point] | null; assumed: boolean; blocked: boolean; locked?: boolean };
 export type Evacuation = { longestRouteM: number; longestTimeS: number; groupEstimateS: number | null };
 export type EgressAnalysis = {
   reachable: Set<string>;
@@ -266,8 +266,10 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
   const bottleneckSet = new Set<number>();
   for (const z of s.zones) {
     const cells = doorCells(grid, z, a).filter((k) => free[k]);
-    doors.set(z.id, { segment: z.door ? doorSegment(z.rect, z.door, a) : null, assumed: !z.door, blocked: cells.length === 0 });
+    const locked = z.door?.state === "locked";
+    doors.set(z.id, { segment: z.door ? doorSegment(z.rect, z.door, a) : null, assumed: !z.door, blocked: cells.length === 0, ...(locked ? { locked } : {}) });
     if (!exitCells.length && !s.exits.length && !portalOf.size) { unreachable.set(z.id, "no-exit"); continue; }
+    if (locked) { unreachable.set(z.id, "door-locked"); continue; }
     if (!cells.length) { unreachable.set(z.id, "door-blocked"); continue; }
     const startOf = (k: number) => startPoint(grid, z, k, a);
     // Choose the first cell by total length, including the short leg from the door to that cell.
@@ -275,7 +277,8 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
       const t = run.dist[k] + distance(startOf(k), centre(k));
       return t < m.t ? { k, t } : m;
     }, { k: -1, t: Infinity });
-    let run = wideRun, status: Route["status"] = "clear";
+    // A door narrower than the passage model makes the route restricted even if the corridor is wide (M11).
+    let run = wideRun, status: Route["status"] = z.door && (z.door.width ?? a.doorWidth) < a.minPassageWidth ? "restricted" : "clear";
     let { k: best } = pick(run, cells.filter((k) => wide[k]));
     if (best === -1) {
       run = anyRun; status = "restricted";
@@ -289,15 +292,16 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
     const end = exitPoint.get(last) ?? centre(last);
     const pts = [start, ...path.map(centre), end];
     const distanceM = round(run.dist[best] + distance(start, centre(best)) + distance(centre(path[path.length - 1]), end));
+    const delayS = z.door?.state === "self-closing" ? a.selfClosingDelay : 0;
     for (const k of path) routeCells[k] = 1;
     const narrow = path.filter((k) => !wide[k]);
     narrow.forEach((k) => bottleneckSet.add(k));
     reachable.add(z.id);
-    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round(distanceM / a.walkingSpeed), narrowCells: narrow.map(toRect), ...(via ? { via } : {}) });
+    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round(distanceM / a.walkingSpeed + delayS), narrowCells: narrow.map(toRect), ...(via ? { via } : {}) });
   }
 
   const longest = routes.reduce((m, r) => Math.max(m, r.distanceM), 0);
-  const longestTimeS = round(longest / a.walkingSpeed);
+  const longestTimeS = routes.reduce((m, r) => Math.max(m, r.timeS), 0); // includes door delays (M11)
   const evacuation: Evacuation = {
     longestRouteM: longest,
     longestTimeS,

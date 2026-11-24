@@ -94,9 +94,12 @@ describe("astronaut navigation across storeys", () => {
     expect(t.to).toMatchObject({ floorId: "deck-1", y: 2.8 });
     expect(clear(t.to)).toBe(true);
     // The path climbs along the flight, from its low end (z min) to its high end (z max), rising with it.
-    const [, low, high, end] = t.path;
-    expect(low.z).toBeLessThan(high.z);
-    expect([low.y, high.y, end.y]).toEqual([0, 2.8, 2.8]);
+    const ys = t.path.map((q) => q.y);
+    expect(ys[0]).toBe(0);
+    expect(ys[ys.length - 1]).toBeCloseTo(2.8, 9);
+    expect(ys.some((y) => Math.abs(y - 1.4) < 1e-9)).toBe(true); // passes the mid-landing (M11)
+    ys.slice(1).forEach((y, i) => expect(y).toBeGreaterThanOrEqual(ys[i] - 1e-9)); // never goes down on the way up
+    expect(t.path[1].z).toBeLessThan(t.path[t.path.length - 2].z); // climbs from the low end towards +Z
     expect(t.seconds).toBeGreaterThan(Math.hypot(2, 2.8) / NAV.stairSpeed - 1e-9);
     // Following the path in 3D passes through the middle height.
     const L = t.path.slice(1).reduce((m, q, i) => m + Math.hypot(q.x - t.path[i].x, q.y - t.path[i].y, q.z - t.path[i].z), 0);
@@ -209,4 +212,52 @@ describe("performance at scale: 10 storeys × 200 rooms", () => {
     expect(warm).toBeLessThan(cold);
     console.log(`10 storeys × 200 rooms: building evacuation cold ${cold.toFixed(0)} ms, after editing one storey ${warm.toFixed(0)} ms`);
   }, 60_000);
+});
+
+describe("M11 movement: collision index, gait, crouch", async () => {
+  const { ColliderIndex, GAIT, CROUCH } = await import("./navigation");
+  const { moveBy } = await import("./walker");
+  const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
+  const big = { ...demoScenario(T), habitat: { shape: "rectangle" as const, width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }],
+    zones: Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south" as const, offset: 0.75 } })) };
+  const st = buildStoreys(big, defaultWallSettings(big));
+  const world = navWorld(big, st);
+  const all = st[0].structure.colliders, idx = world.floors.get("ground")!.index;
+  it("the index returns every collider that intersects a query box (no misses)", () => {
+    for (let k = 0; k < 200; k++) {
+      const x = -30 + (k * 7.3) % 60, z = -30 + (k * 11.7) % 60, b = { minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4 };
+      const truth = all.filter((c) => c.maxX > b.minX && c.minX < b.maxX && c.maxZ > b.minZ && c.minZ < b.maxZ);
+      const got = new Set(idx.query(b.minX, b.maxX, b.minZ, b.maxZ));
+      for (const c of truth) expect(got.has(c)).toBe(true);
+    }
+  });
+  it("walking with the index gives the same positions as testing every collider", () => {
+    let a = spawnAstronaut(world, "ground", { ...st[0].structure.spawn }), b = { ...a };
+    for (let i = 0; i < 300; i++) {
+      const input = { forward: 1, right: i % 60 < 30 ? 0.5 : -0.5 }, yaw = (i % 90) * 0.05;
+      a = stepAstronaut({ ...a, yaw }, input, 1 / 30, 1.4, world);
+      const plain = { ...b, yaw };
+      const f = stepAstronaut(plain, input, 1 / 30, 1.4, { ...world, floors: new Map([["ground", { ...world.floors.get("ground")!, index: new ColliderIndex([...all, ...world.obstacles.get("ground")!], 1000) }]]) });
+      b = f;
+    }
+    expect([a.x, a.z]).toEqual([b.x, b.z]);
+  });
+  it("benchmark: 10,000 collision steps on a 200-room storey, linear scan vs index", () => {
+    const pos = { x: st[0].structure.spawn.x, z: st[0].structure.spawn.z };
+    let t = performance.now();
+    for (let i = 0; i < 10_000; i++) moveBy(pos, 0.02 * Math.cos(i), 0.02 * Math.sin(i), all, st[0].structure.bounds);
+    const linear = performance.now() - t;
+    t = performance.now();
+    for (let i = 0; i < 10_000; i++) moveBy(pos, 0.02 * Math.cos(i), 0.02 * Math.sin(i), idx.query(pos.x - 0.3, pos.x + 0.3, pos.z - 0.3, pos.z + 0.3), st[0].structure.bounds);
+    const indexed = performance.now() - t;
+    expect(indexed).toBeLessThan(linear);
+    console.log(`collision, 200-room storey (${all.length} colliders), 10,000 steps: linear ${linear.toFixed(0)} ms, indexed ${indexed.toFixed(0)} ms`);
+  });
+  it("reduced gravity gives a slower, bouncier gait; crouching lowers the eye and slows you", () => {
+    expect(GAIT.moon.speed).toBeLessThan(GAIT.earth.speed);
+    expect(GAIT.moon.bob).toBeGreaterThan(GAIT.earth.bob);
+    expect(Math.abs(headBob(0.3, "moon"))).toBeGreaterThan(Math.abs(headBob(0.3, "earth")));
+    expect(CROUCH.eye).toBeLessThan(1.6);
+    expect(CROUCH.speed).toBeLessThan(1);
+  });
 });

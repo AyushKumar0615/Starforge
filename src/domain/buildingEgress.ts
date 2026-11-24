@@ -154,7 +154,7 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
   const disconnectedFloors = fs.filter((f) => !f.isGround && floorScenario(s, f.id).zones.length && !escapeOn(f.id).some((c) => (cost.get(key(c.id, f.id)) ?? Infinity) < Infinity)).map((f) => f.id);
   const routes = [...floors.values()].flatMap((eg) => eg.routes);
   const longest = routes.reduce((m, r) => Math.max(m, r.distanceM), 0);
-  const longestTimeS = round(longest / a.walkingSpeed);
+  const longestTimeS = routes.reduce((m, r) => Math.max(m, r.timeS), 0); // includes door delays (M11)
   const evacuation: Evacuation = { longestRouteM: longest, longestTimeS, groupEstimateS: routes.length && !unreachable.length ? round(a.responseTime + longestTimeS + (s.crewSize - 1) * a.exitHeadway) : null };
   const landingCost = new Map([...cost].map(([k, v]) => [k, v < Infinity ? round(v) : Infinity]));
   return { floors, landingCost, chains, disconnectedFloors, unreachable, evacuation };

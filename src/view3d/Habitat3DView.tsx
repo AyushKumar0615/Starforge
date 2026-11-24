@@ -13,7 +13,8 @@ import { cutawaySides, MODE_HELP, MODE_LABELS, modeSpec, OVERLAYS, sectionPlane,
 import { VIEW3D } from "./coords";
 import { doorColliders, doorTarget, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
 import { groundShades, LIGHTING, LIGHTING_LABEL, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
-import { exitDistanceAt, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type NavWorld, type Transfer } from "./navigation";
+import { CROUCH, exitDistanceAt, GAIT, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type Gravity, type NavWorld, type Transfer } from "./navigation";
+import { atExit, drillResult, nearestLights, roomAt, SIM_LABEL, simState, sunAt, type SimMode } from "./simulation";
 import { buildSceneModel, COLORS, type SceneModel } from "./sceneModel";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
 import { defaultWallSettings, itemBounds, LAYERS, type Structure, type WallSettings } from "./structure";
@@ -27,6 +28,10 @@ import { look, routePose, WALK } from "./walker";
 // M10: one material set shared by all storeys; overlays rebuilt only for storeys whose inputs changed;
 // sliding doors; lighting (day / night / emergency) and surroundings (lunar / Mars / orbit); furniture detail
 // for very large buildings; an astronaut who changes storey by stair, ladder or lift (E / Q) with a HUD.
+// M11: simulation modes (power failure, fire drill with a timer), room light switches, a daily sun arc, a pool
+// of real interior point lights near the camera, bloom on High, cached shadow maps (re-rendered only when
+// something that casts or receives shadows changed), lower resolution while orbiting very large buildings,
+// gait by gravity, crouching, locked doors drawn red and always shut.
 
 type Props = {
   visible: boolean;
@@ -55,7 +60,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; lamp: THREE.PointLight; grid: THREE.GridHelper;
-    ground: THREE.Mesh; stars: THREE.Points; materials: MaterialSet; leafMat: THREE.MeshStandardMaterial;
+    ground: THREE.Mesh; stars: THREE.Points; materials: MaterialSet; leafMat: THREE.MeshStandardMaterial; pool: THREE.PointLight[]; shadowDirty: boolean;
+    panels: { x: number; y: number; z: number; floorId: string; zoneId: string }[];
     floors: Map<string, FloorObjects>; chain: THREE.Line | null; outline: THREE.LineSegments | null; composer: EffectComposer | null; clip: THREE.Plane[]; render: () => void;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,8 +84,16 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const [detail, setDetail] = useState<Detail>("auto");
   const [doorMode, setDoorMode] = useState<DoorMode>("auto");
   const [lampOn, setLampOn] = useState(true);
+  const [sim, setSim] = useState<SimMode>("normal");
+  const [hour, setHour] = useState(12);
+  const [roomsOff, setRoomsOff] = useState<string[]>([]);
   const [hud, setHud] = useState<Hud | null>(null);
   const multi = fs.length > 1;
+  // Simulation mode overrides lighting, doors and lifts while active.
+  const simNow = simState(sim);
+  const effLighting = simNow.lighting ?? lighting;
+  const effDoorMode = simNow.doorMode ?? doorMode;
+  const gravity: Gravity = surroundings === "lunar" ? "moon" : surroundings === "mars" ? "mars" : "earth";
 
   // A new tallest clear height resets the wall height to it (walls never exceed their storey).
   useEffect(() => setWalls((w) => ({ ...w, wallHeight: tallest })), [tallest]);
@@ -114,9 +128,13 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   };
 
   // Everything render() needs that changes without a rebuild.
-  const view = useRef({ mode, layers, section, walking: false, W: frame.width, L: frame.length, dims: new Map<string, [number, number]>(), lighting, everywhere, floorId, lampOn });
-  view.current = { mode, layers, section, walking: motion !== null, W: frame.width, L: frame.length, dims: new Map(fs.map((f) => [f.id, [f.width, f.length]])), lighting, everywhere, floorId, lampOn };
+  const view = useRef({ mode, layers, section, walking: false, W: frame.width, L: frame.length, dims: new Map<string, [number, number]>(), lighting: effLighting, everywhere, floorId, lampOn, roomsOff: [] as string[] });
+  view.current = { mode, layers, section, walking: motion !== null, W: frame.width, L: frame.length, dims: new Map(fs.map((f) => [f.id, [f.width, f.length]])), lighting: effLighting, everywhere, floorId, lampOn, roomsOff };
 
+  const heavy = useRef(false);
+  heavy.current = storeys.reduce((n, st) => n + st.structure.parts.length, 0) > 20_000;
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
   // One-time setup: renderer, environment, lights, camera, controls. Everything is disposed on unmount.
   useEffect(() => {
     let renderer: THREE.WebGLRenderer;
@@ -130,6 +148,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // M11: shadow maps are re-rendered only when something changed (t.shadowDirty), not on every camera move.
+    renderer.shadowMap.autoUpdate = false;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#0b1220"); // (not the clear colour, so post-processing keeps it)
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -140,6 +160,9 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     scene.add(hemi);
     // Helmet lamp: follows the camera; used while walking at night or in an emergency (toggle with L).
     const lamp = new THREE.PointLight("#fff8ea", 0, 14, 1.6);
+    // Interior light pool: a fixed number of point lights (constant count, so shaders never recompile),
+    // moved to the ceiling panels nearest the camera.
+    const pool = Array.from({ length: 6 }, () => { const l = new THREE.PointLight("#fff4e6", 0, 7, 2); scene.add(l); return l; });
     lamp.position.set(0.15, -0.1, 0);
     const sun = new THREE.DirectionalLight("#fff4e0", 2.2);
     sun.castShadow = true;
@@ -169,8 +192,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.minDistance = 1;
     const materials = makeMaterialSet();
-    const leafMat = new THREE.MeshStandardMaterial({ color: "#b8c3d3", roughness: 0.35, metalness: 0.6 });
-    const t = { renderer, scene, camera, controls, sun, hemi, lamp, grid, ground, stars, materials, leafMat, floors: new Map<string, FloorObjects>(), chain: null as THREE.Line | null, outline: null as THREE.LineSegments | null, composer: null as EffectComposer | null, clip: [] as THREE.Plane[], render: () => {} };
+    const leafMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.35, metalness: 0.6 });
+    const t = { renderer, scene, camera, controls, sun, hemi, lamp, pool, grid, ground, stars, materials, leafMat, shadowDirty: true, panels: [] as { x: number; y: number; z: number; floorId: string; zoneId: string }[], floors: new Map<string, FloorObjects>(), chain: null as THREE.Line | null, outline: null as THREE.LineSegments | null, composer: null as EffectComposer | null, clip: [] as THREE.Plane[], render: () => {} };
     t.render = () => {
       const v = view.current, spec = modeSpec(v.mode);
       const lay = v.walking ? { ...v.layers, roof: true, ceilings: true } : v.layers;
@@ -187,6 +210,16 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         fo.overlays?.group.children.forEach((o) => { if (o.name === "routes") ((o as THREE.LineSegments).material as THREE.LineBasicMaterial).color.set(LIGHTING[v.lighting].route); });
       }
       lamp.intensity = v.walking && v.lampOn ? LIGHTING[v.lighting].lamp : 0;
+      // Interior light pool: nearest lit panels on visible storeys.
+      const lit = t.panels.filter((q) => t.floors.get(q.floorId)?.group.visible && !v.roomsOff.includes(q.zoneId));
+      const pick = nearestLights(lit, camera.position, pool.length);
+      const strength = v.lighting === "day" ? 1.2 : 2.4;
+      pool.forEach((l, i) => {
+        const q = pick[i];
+        l.intensity = q ? strength : 0;
+        if (q) { l.position.set(q.x, q.y + (t.floors.get(q.floorId)?.group.position.y ?? 0) - 0.25, q.z); l.color.set(v.lighting === "emergency" ? "#ff5a5a" : "#fff4e6"); }
+      });
+      if (t.shadowDirty) { renderer.shadowMap.needsUpdate = true; t.shadowDirty = false; }
       if (t.chain) t.chain.visible = lay.routes;
       // Section: one shared plane array on the habitat's materials only (the ground grid is never cut).
       t.clip.length = 0;
@@ -198,6 +231,9 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       if (t.composer) t.composer.render(); else renderer.render(scene, camera);
     };
     controls.addEventListener("change", () => t.render());
+    // Very large buildings: render at 1× pixels while the camera is being dragged, full resolution at rest.
+    controls.addEventListener("start", () => { if (heavy.current) renderer.setPixelRatio(1); });
+    controls.addEventListener("end", () => { if (heavy.current) { renderer.setPixelRatio(qualityRef.current === "low" ? 1 : Math.min(window.devicePixelRatio, 2)); const el = wrap.current; if (el?.clientWidth) renderer.setSize(el.clientWidth, el.clientHeight, false); t.render(); } });
     three.current = t;
     const ro = new ResizeObserver(() => {
       const el = wrap.current;
@@ -232,17 +268,20 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     let cancelled = false;
     t.renderer.setPixelRatio(quality === "low" ? 1 : Math.min(window.devicePixelRatio, 2));
     t.renderer.shadowMap.enabled = quality !== "low";
+    t.shadowDirty = true;
     t.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m)) m.needsUpdate = true; });
     t.composer?.dispose();
     t.composer = null;
     if (quality === "high") {
       // Loaded only when High is chosen, so the default 3D chunk stays smaller.
-      Promise.all([import("three/examples/jsm/postprocessing/EffectComposer.js"), import("three/examples/jsm/postprocessing/RenderPass.js"), import("three/examples/jsm/postprocessing/GTAOPass.js"), import("three/examples/jsm/postprocessing/OutputPass.js")])
-        .then(([{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }]) => {
+      Promise.all([import("three/examples/jsm/postprocessing/EffectComposer.js"), import("three/examples/jsm/postprocessing/RenderPass.js"), import("three/examples/jsm/postprocessing/GTAOPass.js"), import("three/examples/jsm/postprocessing/OutputPass.js"), import("three/examples/jsm/postprocessing/UnrealBloomPass.js")])
+        .then(([{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }, { UnrealBloomPass }]) => {
           if (cancelled || !three.current) return;
           const el = wrap.current!, c = new EffectComposer(t.renderer);
           c.addPass(new RenderPass(t.scene, t.camera));
           c.addPass(new GTAOPass(t.scene, t.camera, el.clientWidth, el.clientHeight));
+          // M11: a subtle bloom so light panels and exit signs glow (only very bright pixels).
+          c.addPass(new UnrealBloomPass(new THREE.Vector2(el.clientWidth, el.clientHeight), 0.35, 0.4, 0.92));
           c.addPass(new OutputPass());
           c.setSize(el.clientWidth, el.clientHeight);
           t.composer = c;
@@ -307,6 +346,9 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         placeLeaves(st, fo);
       }
     }
+    // Ceiling light panels (storey-local positions) for the interior light pool.
+    t.panels = storeys.flatMap((st) => st.structure.parts.filter((q) => q.mat === "light" && q.layer === "ceilings" && q.zoneId).map((q) => ({ x: q.box.centre.x, y: q.box.centre.y, z: q.box.centre.z, floorId: st.floor.id, zoneId: q.zoneId! })));
+    t.shadowDirty = true;
     if (firstFrame.current) { firstFrame.current = false; setPreset("iso"); } else t.render();
   }, [storeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -346,11 +388,10 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const r = Math.hypot(envelope.width, envelope.length) / 2 + 2;
     t.grid.position.y = bottom - 0.47; // below the floor beams
     t.ground.position.y = bottom - 0.48;
-    t.sun.position.set(r * 0.6, top + r * 1.6, r * 0.9);
-    t.sun.target.position.set(0, bottom, 0);
-    t.sun.target.updateMatrixWorld();
     Object.assign(t.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: r * 4 + (top - bottom) * 2 });
     t.sun.shadow.camera.updateProjectionMatrix();
+    placeSun();
+    t.shadowDirty = true;
     t.render();
   }, [storeys, gap, floorMode, hidden, floorId, chain]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -358,9 +399,10 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   useEffect(() => {
     const t = three.current;
     if (!t) return;
-    const L = LIGHTING[lighting], S = SURROUNDINGS[surroundings];
-    t.sun.intensity = L.sun; t.sun.color.set(L.sunColor); t.sun.castShadow = L.sun > 0;
-    t.hemi.intensity = L.hemi; t.hemi.color.set(L.sky); t.hemi.groundColor.set(L.ground);
+    const L = LIGHTING[effLighting], S = SURROUNDINGS[surroundings];
+    const day = effLighting === "day" ? sunAt(hour).daylight : 1;
+    t.sun.intensity = L.sun * day; t.sun.color.set(L.sunColor); t.sun.castShadow = L.sun * day > 0;
+    t.hemi.intensity = L.hemi * (effLighting === "day" ? 0.35 + 0.65 * day : 1); t.hemi.color.set(L.sky); t.hemi.groundColor.set(L.ground);
     t.scene.environmentIntensity = L.env;
     t.renderer.toneMappingExposure = L.exposure;
     (t.materials.materials.light as THREE.MeshBasicMaterial).color.set(L.panel);
@@ -371,8 +413,32 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     if (S.ground) (t.ground.material as THREE.MeshStandardMaterial).color.set(S.ground);
     t.grid.visible = S.grid;
     t.stars.visible = S.stars;
+    placeSun();
+    t.shadowDirty = true;
     t.render();
-  }, [lighting, surroundings]);
+  }, [effLighting, surroundings, hour]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Sun on its daily arc around the building (illustrative).
+  function placeSun() {
+    const t = three.current;
+    if (!t) return;
+    const r = Math.hypot(envelope.width, envelope.length) / 2 + 2, d = sunAt(hour).dir, dist = r * 2 + (top - bottom);
+    t.sun.position.set(d.x * dist, bottom + Math.max(d.y, 0.05) * dist, d.z * dist);
+    t.sun.target.position.set(0, bottom, 0);
+    t.sun.target.updateMatrixWorld();
+  }
+  // Room lights switched off (G while walking): their panels go dark and leave the light pool.
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    const c = new THREE.Color();
+    for (const fo of t.floors.values()) for (const o of fo.structure?.group.children ?? []) {
+      if (o.name !== "ceilings:light") continue;
+      const m = o as THREE.InstancedMesh, ids = m.userData.ids as ({ zoneId?: string } | null)[];
+      ids.forEach((id, i) => m.setColorAt(i, c.set(id?.zoneId && roomsOff.includes(id.zoneId) ? "#151515" : "#fff6e6")));
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    t.render();
+  }, [roomsOff, storeys]);
   useEffect(() => { three.current?.render(); }, [everywhere, lampOn]);
 
   // Mode, layers and section changes only re-render.
@@ -414,7 +480,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const openness = useRef(new Map<string, number>());
   const doorOverride = useRef(new Map<string, "open" | "closed">());
   const doorModeRef = useRef(doorMode);
-  doorModeRef.current = doorMode;
+  doorModeRef.current = effDoorMode;
   const storeysRef = useRef(storeys);
   storeysRef.current = storeys;
   function placeLeaves(st: Storey, fo: FloorObjects) {
@@ -424,8 +490,11 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       const o = leafOffset(d, openness.current.get(leafKey(st.floor.id, d)) ?? 1);
       m.compose(new THREE.Vector3(d.box.centre.x + o.x, d.box.centre.y, d.box.centre.z + o.z), q, new THREE.Vector3(d.box.size.x, d.box.size.y, d.box.size.z));
       fo.leaves!.setMatrixAt(i, m);
+      fo.leaves!.setColorAt(i, new THREE.Color(d.locked ? "#d94848" : "#b8c3d3")); // locked doors are red (M11)
     });
     fo.leaves.instanceMatrix.needsUpdate = true;
+    if (fo.leaves.instanceColor) fo.leaves.instanceColor.needsUpdate = true;
+    if (three.current) three.current.shadowDirty = true;
     fo.leaves.computeBoundingSphere();
   }
   // Moves every leaf towards its target; returns true while any is still moving.
@@ -459,7 +528,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     };
     settling.current = requestAnimationFrame(tick);
   };
-  useEffect(() => { settleDoors(); }, [doorMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { settleDoors(); }, [effDoorMode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => cancelAnimationFrame(settling.current), []);
 
   // WALKTHROUGH and ROUTE FOLLOWING: an animation loop runs only while one of them is active.
@@ -469,6 +538,10 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   motionRef.current = motion;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const simRef = useRef(sim);
+  simRef.current = sim;
+  const gravityRef = useRef(gravity);
+  gravityRef.current = gravity;
   const onFloorRef = useRef(onFloor);
   onFloorRef.current = onFloor;
   const active = storeys.find((x) => x.floor.id === floorId) ?? storeys[0];
@@ -489,13 +562,18 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const eyeOf = (id: string) => Math.min(WALK.eye, (sts.find((x) => x.floor.id === id)?.structure.wallHeight ?? 2.4) - 0.25);
     const leavesOf = (id: string) => sts.find((x) => x.floor.id === id)?.structure.doors ?? [];
     let a = spawnAstronaut(world, start.floor.id, start.structure.spawn);
+    const simAtStart = simState(simRef.current), gait = GAIT[gravityRef.current];
+    let crouch = false;
+    // Fire drill: timed from the first frame; the model's estimate is for the starting spot.
+    const drillStart = performance.now();
+    const drillModelM = simAtStart.drill ? exitDistanceAt(scenario, buildingRef.current.floors.get(a.floorId)!, a.floorId, a.x, a.z) : null;
     astro.current = motion.kind === "walk" ? a : null;
     let ride: { tr: Transfer; d: number; length: number } | null = null;
     const pts = motion.kind === "route" ? chainPoints(scenario, routeOf(motion.zoneId) ?? [], (id) => sts.find((x) => x.floor.id === id)?.floor.elevation ?? 0).map((p) => ({ ...p, y: p.y - VIEW3D.routeLift })) : [];
     let d = 0, last = performance.now(), raf = 0, hudAt = 0;
     const pathLen = (p: { x: number; y: number; z: number }[]) => p.slice(1).reduce((m, q, i) => m + Math.hypot(q.x - p[i].x, q.y - p[i].y, q.z - p[i].z), 0);
     const startRide = (dir: 1 | -1) => {
-      const tr = transfer(world, a, dir);
+      const tr = transfer(world, a, dir, simAtStart.liftsWork);
       if (tr) ride = { tr, d: 0, length: pathLen(tr.path) };
     };
     const toggleDoor = () => {
@@ -522,16 +600,24 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
           const turn = (k.has("arrowleft") ? 1 : 0) - (k.has("arrowright") ? 1 : 0);
           const doorsHere = leavesOf(a.floorId);
           const shut = doorColliders(doorsHere, (dl) => openness.current.get(leafKey(a.floorId, dl)) ?? 1);
-          a = stepAstronaut({ ...a, yaw: a.yaw + turn * 1.8 * dt }, input, dt, speedRef.current * fast, world, shut);
-          camY = a.y + eyeOf(a.floorId) + headBob(a.walked);
+          a = stepAstronaut({ ...a, yaw: a.yaw + turn * 1.8 * dt }, input, dt, speedRef.current * fast * gait.speed * (crouch ? CROUCH.speed : 1), world, shut);
+          camY = a.y + (crouch ? Math.min(CROUCH.eye, eyeOf(a.floorId)) : eyeOf(a.floorId)) + headBob(a.walked, gravityRef.current);
+          if (simAtStart.drill && atExit(scenario, a.floorId, a)) {
+            const r = drillResult((performance.now() - drillStart) / 1000, drillModelM);
+            setMotion(null);
+            setNotice(`Drill complete: out in ${r.elapsedS} s.${r.modelS !== null ? ` The evacuation model estimates ${r.modelS} s of walking from where you started (${r.ratio}× the model).` : ""} Walk time only; it is not a certified evacuation test.`);
+            return;
+          }
         }
         astro.current = a;
         stepDoors(dt);
         if (now - hudAt > 200) {
           hudAt = now;
           const eg = buildingRef.current.floors.get(a.floorId);
-          const up = linkInReach(world, a, 1), down = linkInReach(world, a, -1), door = nearestDoor(leavesOf(a.floorId), a);
-          const hint = ride ? `${ride.tr.link.kind === "stair" ? "Climbing" : ride.tr.link.kind === "ladder" ? "On the ladder" : "In the lift"} · ${ride.tr.link.name}` : [up && `E: ${up.name} up`, down && `Q: ${down.name} down`, door && `F: ${(openness.current.get(leafKey(a.floorId, door)) ?? 1) > 0.5 ? "close" : "open"} door`].filter(Boolean).join(" · ");
+          const up = linkInReach(world, a, 1, simAtStart.liftsWork), down = linkInReach(world, a, -1, simAtStart.liftsWork), door = nearestDoor(leavesOf(a.floorId), a);
+          const deadLift = !simAtStart.liftsWork && (linkInReach(world, a, 1)?.kind === "elevator" || linkInReach(world, a, -1)?.kind === "elevator");
+          const room = roomAt(scenario, a.floorId, a);
+          const hint = ride ? `${ride.tr.link.kind === "stair" ? "Climbing" : ride.tr.link.kind === "ladder" ? "On the ladder" : "In the lift"} · ${ride.tr.link.name}` : [simAtStart.drill && `Drill ${Math.round((now - drillStart) / 1000)} s`, up && `E: ${up.name} up`, down && `Q: ${down.name} down`, deadLift && "Lift out of service", door && (door.locked ? "Door locked" : `F: ${(openness.current.get(leafKey(a.floorId, door)) ?? 1) > 0.5 ? "close" : "open"} door`), room && "G: room lights", crouch && "crouching (C)"].filter(Boolean).join(" · ");
           const plan = { x: a.x + scenario.habitat.width / 2, y: a.z + scenario.habitat.length / 2 };
           setHud({ floor: world.floors.get(a.floorId)?.name ?? "", x: Math.round(plan.x * 10) / 10, y: Math.round(plan.y * 10) / 10, heading: Math.round((((-a.yaw * 180) / Math.PI) % 360 + 360) % 360), exit: eg ? exitDistanceAt(scenario, eg, a.floorId, a.x, a.z) : null, hint });
         }
@@ -557,6 +643,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         if (key === "q") { e.preventDefault(); startRide(-1); return; }
         if (key === "f") { e.preventDefault(); toggleDoor(); return; }
         if (key === "l") { e.preventDefault(); setLampOn((v) => !v); return; }
+        if (key === "c") { e.preventDefault(); crouch = !crouch; return; }
+        if (key === "g") { e.preventDefault(); const room = roomAt(scenario, a.floorId, a); if (room) setRoomsOff((r) => (r.includes(room) ? r.filter((x) => x !== room) : [...r, room])); return; }
       }
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(key)) { e.preventDefault(); if (e.type === "keydown") keys.current.add(key); else keys.current.delete(key); }
     };
@@ -681,9 +769,12 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
                 <label><input type="checkbox" checked={walls.windows} onChange={(e) => setWalls((w) => ({ ...w, windows: e.target.checked }))} /> Hull windows</label>
               </fieldset>
               <fieldset><legend>Environment</legend>
-                <label>Lighting <select value={lighting} onChange={(e) => setLighting(e.target.value as Lighting)}>{(Object.keys(LIGHTING_LABEL) as Lighting[]).map((k) => <option key={k} value={k}>{LIGHTING_LABEL[k]}</option>)}</select></label>
+                <label>Lighting <select value={lighting} disabled={!!simNow.lighting} onChange={(e) => setLighting(e.target.value as Lighting)}>{(Object.keys(LIGHTING_LABEL) as Lighting[]).map((k) => <option key={k} value={k}>{LIGHTING_LABEL[k]}</option>)}</select></label>
                 <label>Surroundings <select value={surroundings} onChange={(e) => setSurroundings(e.target.value as Surroundings)}>{(Object.keys(SURROUNDINGS_LABEL) as Surroundings[]).map((k) => <option key={k} value={k}>{SURROUNDINGS_LABEL[k]}</option>)}</select></label>
-                <label>Doors <select value={doorMode} onChange={(e) => { doorOverride.current.clear(); setDoorMode(e.target.value as DoorMode); }}><option value="auto">Automatic (open on approach)</option><option value="open">All open</option><option value="closed">All closed</option></select></label>
+                <label>Simulation <select value={sim} onChange={(e) => setSim(e.target.value as SimMode)}>{(Object.keys(SIM_LABEL) as SimMode[]).map((k) => <option key={k} value={k}>{SIM_LABEL[k]}</option>)}</select></label>
+                {simNow.message && <p className="hint">{simNow.message}</p>}
+                <label>Local time {String(Math.floor(hour)).padStart(2, "0")}:{hour % 1 ? "30" : "00"} (sun) <input type="range" min={0} max={23.5} step={0.5} value={hour} onChange={(e) => setHour(Number(e.target.value))} disabled={effLighting !== "day"} /></label>
+                <label>Doors <select value={doorMode} disabled={!!simNow.doorMode} onChange={(e) => { doorOverride.current.clear(); setDoorMode(e.target.value as DoorMode); }}><option value="auto">Automatic (open on approach)</option><option value="open">All open</option><option value="closed">All closed</option></select></label>
               </fieldset>
               <fieldset><legend>Rendering</legend>
                 <label>Quality <select value={quality} onChange={(e) => setQuality(e.target.value as Quality)}><option value="low">Low (no shadows)</option><option value="medium">Medium (shadows)</option><option value="high">High (shadows + ambient occlusion)</option></select></label>
@@ -699,7 +790,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         <div className="view3d-hud" role="status">
           {motion.kind === "walk" ? <span className="hud-text">
             <b>{hud?.floor ?? active.floor.name}</b>{hud ? <> · x {hud.x} m, y {hud.y} m · heading {hud.heading}° · {hud.exit === null ? "no route to the exit from here" : `exit ${hud.exit} m along the evacuation route`}</> : null}
-            <br />{hud?.hint ? <><b>{hud.hint}</b> · </> : null}W/S move, A/D step, ←/→ turn, click to look with the mouse, Shift faster, L lamp · Esc to leave
+            <br />{hud?.hint ? <><b>{hud.hint}</b> · </> : null}W/S move, A/D step, ←/→ turn, click to look, Shift faster, C crouch, L lamp · {GAIT[gravity].label} gait · Esc to leave
           </span> : <>Following the evacuation route of {allZones(scenario).find((z) => z.id === motion.zoneId)?.name}{multi ? " (stairs and ladders included)" : ""} · Shift faster · Esc to stop</>}
           <button className="btn small" onClick={() => setMotion(null)}>Leave</button>
         </div>

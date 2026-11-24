@@ -396,3 +396,27 @@
 - Console: only errors from synthetic test key events dispatched on `window` (the App key handler is now guarded against non-element targets).
 
 **Not tested:** E/Q transfers and door toggling in the browser at real frame rate (unit-tested only), mouse look, Safari/Firefox, a real phone, a 10-storey building in the browser.
+
+## M11: immersive simulation (2026-11-24)
+
+### Automated (Vitest): 330 pass (+27)
+- `domain/doorStates.test.ts` (7): unchanged results without the new fields; locked → `door-locked`, EGR-01 error, no group estimate; self-closing adds time, not distance; width sets the opening, < 1 m restricts the route (EGR-04), < 0.9 m ACC-01, wide door clean; locked door on an upper storey; validation; optimizer keeps width/state.
+- `audit/auditClient.test.ts` (5): small layouts synchronous and identical; large layouts via the worker protocol, identical results; newest request wins; fallback on crash / no Worker / watchdog; blocking benchmark.
+- `view3d/stairs.test.ts` (4): straight, landing, switchback plans inside the footprint; steps climb in their flight's direction.
+- `view3d/simulation.test.ts` (7): mode states; lifts out of service refuse the lift but stairs work; drill exit detection and result; room-at; sun arc; light pool; locked leaves stay shut.
+- `view3d/m10.test.ts` (+4): collision index never misses; identical walk with and without the index; collision benchmark; gait and crouch.
+- Updated expectations: the demo stair now has a mid-landing (storeys, navigation tests).
+
+### Build
+Main 382 kB (123 kB gzipped); 3D chunk 637 kB (165 kB gzipped); audit worker 30 kB and bloom 10 kB as separate lazy chunks.
+
+### Browser checks done by Claude (Chromium, browser pane hidden: ~2 fps animation, no frame-rate or feel judgement)
+- Real Web Worker audit of 10 × 200 rooms: done via the worker, 401 findings, 473 ms; main-thread audit 331 ms blocking; longest pause during the worker run 69 ms.
+- 3-deck demo render 0.8 ms cached shadows vs 1.6 ms every frame; 116 draw calls; 6 pool lights active.
+- Night lighting: interiors lit around the camera.
+- Fire drill: settings message, lighting locked to emergency, HUD "Drill 2 s".
+- Inspector: Galley door set to Locked → "6/7 zones reach an exit", DOOR LOCKED label, "Door locked" in the route table; back to Normal → 7/7. Door width field present.
+- Console: no errors.
+
+### Manual QA still required (not done by a person)
+Checklist sections H (M8), I (M9), J (M10), K (M11): walkthrough feel at real frame rate, mouse look, E/Q along landings and switchbacks, crouch, gait, room lights, drill to completion, power failure, bloom on High, sun slider, Safari/Firefox, a real phone, a 10-storey building loaded in the app.

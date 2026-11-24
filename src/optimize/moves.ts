@@ -26,7 +26,7 @@ export function rotateZone(z: HabitatZone, a: Assumptions = ASSUMPTIONS): Habita
   const o = z.door.offset;
   // north (o, 0) → east offset o; east (W, o) → south offset L − o; south (o, L) → west offset o; west (0, o) → north offset L − o.
   const offset = z.door.side === "east" || z.door.side === "west" ? L - o : o;
-  return { ...z, rect, door: { side: CW[z.door.side], offset } };
+  return { ...z, rect, door: { ...z.door, side: CW[z.door.side], offset } }; // keeps width/state (M11)
 }
 
 // Exchange the centres of two zones (each snapped to the grid); each keeps its size and door.
@@ -39,7 +39,7 @@ function swapZones(p: HabitatZone, q: HabitatZone, a: Assumptions): [HabitatZone
 export function applyMove(s: HabitatScenario, m: Move, a: Assumptions = ASSUMPTIONS): HabitatScenario {
   const zones = s.zones.map((z): HabitatZone => {
     if (m.kind === "move" && z.id === m.zoneId) return { ...z, rect: { ...z.rect, x: m.x, y: m.y } };
-    if (m.kind === "door" && z.id === m.zoneId) return { ...z, door: { ...m.door } };
+    if (m.kind === "door" && z.id === m.zoneId) return { ...z, door: { ...(z.door?.width !== undefined ? { width: z.door.width } : {}), ...(z.door?.state ? { state: z.door.state } : {}), ...m.door } }; // keeps width/state (M11)
     if (m.kind === "rotate" && z.id === m.zoneId) return rotateZone(z, a);
     return z;
   });

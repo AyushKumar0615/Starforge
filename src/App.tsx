@@ -7,7 +7,7 @@ import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
 import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
-import { auditBuilding } from "./domain/buildingAudit";
+import { AuditClient } from "./audit/auditClient";
 import { analyseBuildingEgress } from "./domain/buildingEgress";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
@@ -31,6 +31,10 @@ export function App() {
   // M9: the storey being edited. All per-floor tools work on its floor view (the scenario itself on the ground).
   const [floorId, setFloorIdState] = useState(GROUND_ID);
   const [floorsOpen, setFloorsOpen] = useState(false);
+  // M11: large buildings are audited in a background worker; `auditing` shows progress, the button stays usable.
+  const auditClient = useRef<AuditClient | null>(null);
+  const [auditing, setAuditing] = useState(false);
+  useEffect(() => () => auditClient.current?.dispose(), []);
   const [library, setLibrary] = useState(initialLibrary.scenarios);
   const [notice, setNotice] = useState<string | undefined>(initialLibrary.warning);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -93,7 +97,17 @@ export function App() {
     const s = { ...scenario, updatedAt: new Date().toISOString() };
     if (persist(saved ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s])) { setScenario(s); setBaseline(JSON.stringify(s)); }
   };
-  const runAudit = () => setResult({ audit: auditBuilding(scenario, undefined, new Date(), dragging ? undefined : building), json });
+  const runAudit = () => {
+    const at = json, s = scenario;
+    auditClient.current ??= new AuditClient();
+    setAuditing(true);
+    auditClient.current.run(s).then((o) => {
+      if (o.kind === "superseded") return;
+      setAuditing(false);
+      setResult({ audit: o.result, json: at });
+      if (o.fallbackReason) setNotice(`Audit ran on the main thread (${o.fallbackReason}).`);
+    });
+  };
   const setRect = (id: string, rect: Rect) => updateView((s) => ({ ...s, zones: s.zones.map((z) => (z.id === id ? { ...z, rect } : z)) }));
   // Every new edit clears redo, and any open preview (it was computed for the previous layout).
   const record = (e: UndoEntry) => { setUndoStack((st) => push(st, { e, floorId: activeFloor })); setRedoStack([]); setPreview(null); };
@@ -186,7 +200,7 @@ export function App() {
           <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Replace the canvas with the demo layout (contains intentional issues)">Load demo</button>
           <button className="btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
-          <button className="btn primary" onClick={runAudit}>Run habitat audit</button>
+          <button className="btn primary" onClick={runAudit} aria-busy={auditing}>{auditing ? "Auditing…" : "Run habitat audit"}</button>
         </div>
       </header>
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}

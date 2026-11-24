@@ -61,7 +61,7 @@ export function buildSceneModel({ scenario: s, egress, findings = [], selectedId
       solids.push({ kind: "door-blocked", zoneId: z.id, box: rectToBox(hf, sideStrip(r, z.door.side, hz ? a.x : a.y, hz ? b.x : b.y, 0.3), 0, 0.06), color: COLORS.blocked });
     }
     const why = egress.unreachable.get(z.id);
-    if (why && s.exits.length) markers.push({ kind: why === "door-blocked" ? "door-blocked" : "no-route", zoneId: z.id, position: toScene(hf, { x: r.x + r.width / 2, y: r.y + r.length / 2 }, Math.min(wallH - 0.4, 2.3)) });
+    if (why && s.exits.length) markers.push({ kind: why === "door-blocked" || why === "door-locked" ? "door-blocked" : "no-route", zoneId: z.id, position: toScene(hf, { x: r.x + r.width / 2, y: r.y + r.length / 2 }, Math.min(wallH - 0.4, 2.3)) });
     if (z.id === selectedId) volumes.push({ kind: "selected", zoneIds: [z.id], box: rectToBox(hf, r, 0, wallH), color: COLORS.selected });
   }
 

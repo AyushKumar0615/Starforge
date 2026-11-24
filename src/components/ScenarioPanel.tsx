@@ -1,6 +1,6 @@
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { defaultDoor } from "../domain/egress";
-import type { HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
+import type { DoorState, HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
 import { ZONE_TYPES } from "../domain/types";
 import { LIMITS } from "../domain/validate";
 import { exitSpec, placeExit, type Wall } from "../scenarioOps";
@@ -29,7 +29,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
   // Door centre as the engine uses it: clamped so the opening stays on the side (e.g. after a resize).
   const horizontalDoor = zone?.door?.side === "north" || zone?.door?.side === "south";
   const doorSide = zone ? (horizontalDoor ? zone.rect.width : zone.rect.length) : 0;
-  const doorHalf = Math.min(ASSUMPTIONS.doorWidth, doorSide) / 2;
+  const doorHalf = Math.min(zone?.door?.width ?? ASSUMPTIONS.doorWidth, doorSide) / 2;
   const doorCentre = zone?.door ? Math.round(Math.min(Math.max(zone.door.offset, doorHalf), doorSide - doorHalf) * 100) / 100 : 0;
   const updateZone = (patch: Partial<NonNullable<typeof zone>>) => onChange({ ...s, zones: s.zones.map((z) => (z.id === selectedId ? { ...z, ...patch } : z)) });
 
@@ -86,7 +86,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
             </label>
             <div className="row2">
               <label className="field"><span className="field-label">Door side</span>
-                <select value={zone.door?.side ?? ""} onChange={(e) => updateZone({ door: e.target.value ? defaultDoor(zone.rect, e.target.value as Side) : undefined })}>
+                <select value={zone.door?.side ?? ""} onChange={(e) => updateZone({ door: e.target.value ? { ...zone.door, ...defaultDoor(zone.rect, e.target.value as Side) } : undefined })}>
                   <option value="">Not set (any side)</option><option value="north">North</option><option value="south">South</option><option value="west">West</option><option value="east">East</option>
                 </select>
               </label>
@@ -95,6 +95,17 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
                   onCommit={(n) => updateZone({ door: { ...zone.door!, offset: n } })} />
               ) : <p className="hint">Without a door the route may leave from any side (older layouts).</p>}
             </div>
+            {zone.door && (
+              <div className="row2">
+                <NumberField label="Door clear width" unit="m" value={zone.door.width ?? ASSUMPTIONS.doorWidth} min={0.5} max={Math.min(3, doorSide)} step={0.05}
+                  onCommit={(n) => updateZone({ door: { ...zone.door!, width: n } })} />
+                <label className="field"><span className="field-label">Door in an emergency</span>
+                  <select value={zone.door.state ?? "normal"} onChange={(e) => { const { state: _s, ...d } = zone.door!; updateZone({ door: e.target.value === "normal" ? d : { ...d, state: e.target.value as DoorState } }); }}>
+                    <option value="normal">Normal (opens)</option><option value="self-closing">Self-closing (+{ASSUMPTIONS.selfClosingDelay} s)</option><option value="locked">Locked (no evacuation)</option>
+                  </select>
+                </label>
+              </div>
+            )}
             <div className="row2">
               <NumberField label="X" unit="m" value={zone.rect.x} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, x: n })} />
               <NumberField label="Y" unit="m" value={zone.rect.y} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, y: n })} />

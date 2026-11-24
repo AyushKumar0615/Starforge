@@ -179,3 +179,15 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Engineering link in the walkthrough:** the HUD reads the exit distance straight from the evacuation model.
 
 **Reason:** the user's direction (engineering-grade simulation, backward compatibility, no unnecessary dependencies) and the M8/M9 audit findings (D-023/D-024 left rebuild and memory hot spots).
+
+## D-026 — Immersive simulation and door states (M11)
+
+**Decision:**
+- **Door width and state in the safety engine** as optional `Door` fields (backward compatible, validated, preserved by the optimizer). Locked = no route (error); self-closing = +3 s; narrow door = restricted route; < 0.9 m = ACC-01 warning. Thresholds are prototype assumptions.
+- **Walkthrough door toggles stay visual**: the evacuation model uses the configured state, so a walk never changes the audit.
+- **Audits over 300 rooms in a Web Worker** with main-thread fallback and newest-wins; small layouts stay synchronous so behaviour and tests are unchanged.
+- **Stairs keep guided transfers** (ambiguity of stacked flights), now along a planned walking line with landings and switchbacks.
+- **Rendering by reuse**: cached shadow maps, a fixed pool of 6 interior lights (constant light count, no shader recompiles), bloom only on High.
+- **Simulation modes are scripted states**, not physics; the fire-drill result is labelled as a walk time, not a certified test.
+
+**Reason:** the M11 priorities and the M10 audit (doors absent from evacuation, audit freezes, per-frame shadow cost, linear collision).

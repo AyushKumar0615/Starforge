@@ -121,3 +121,14 @@ EGR-06 warns when the group estimate exceeds `evacuationTarget` (120 s). These f
 | 60 × 60 m, 200 zones (limit) | 2.8–4.2 ms | 6–8 ms |
 
 The previous breadth-first model took about 47 ms per analysis at the limit. Adding a zone to a 60 m habitat that already holds 199 zones took 8 ms, using a placement search bounded by grid size. Routes are recalculated after each completed edit, never on pointer moves during a drag.
+
+## Door width and emergency state (M11)
+
+Each door may set `width` (clear opening, 0.5–3 m; default `doorWidth` 1.0 m) and `state` (`normal`, `self-closing`, `locked`). Without them, results are exactly as before.
+
+- **Locked** door: the room has no evacuation route (reason `door-locked`). **EGR-01** error "Door of X is locked".
+- **Self-closing** door: the room's route time gains `selfClosingDelay` (3 s); the distance is unchanged. The group estimate uses route times.
+- Door **narrower than `minPassageWidth`** (1 m): the room's route is restricted. **EGR-04** warning "Door of X is narrower than the passage model".
+- **ACC-01** (warning, egress): door narrower than `accessibleDoorWidth` (0.9 m, prototype assumption for wheelchair or stretcher access).
+
+All three thresholds are prototype assumptions in `src/domain/assumptions.ts`, not standards.

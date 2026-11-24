@@ -103,7 +103,9 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
   else
     for (const z of s.zones) {
       const why = eg.unreachable.get(z.id);
-      if (why === "door-blocked")
+      if (why === "door-locked")
+        f.push(finding("EGR-01", "error", "egress", [z], `Door of ${z.name} is locked`, `${z.name}'s ${z.door!.side} door is set to "locked", so in this model the crew inside cannot leave it in an emergency.`, `Set the door to "normal" or "self-closing" in the inspector, or give ${z.name} a second exit.`, { door: z.door!.side, state: "locked" }));
+      else if (why === "door-blocked")
         f.push(finding("EGR-01", "error", "egress", [z], `Door of ${z.name} is blocked`, `The floor just outside ${z.name}${z.door ? "'s" : ""} ${z.door ? `${z.door.side} door` : "sides"} is covered by another zone or is the habitat wall, so nobody can leave the zone.`, z.door ? `Move the door to a side that faces open floor, or move the zone blocking it.` : `Move ${z.name} so at least one side faces open floor.`, { door: z.door?.side ?? "any side" }));
       else if (why)
         f.push(finding("EGR-01", "error", "egress", [z], `No route from ${z.name} to the exit`, `No walkable path (even through narrow gaps of ${a.gridStep} m) connects ${z.name}'s door to the exit${opts.viaConnections ? " or to a stair or ladder that leads to it" : ""}${eg.blockedExitIds.length ? "; the floor at the exit opening itself is blocked" : ""}.`, opts.viaConnections ? `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and a stair or ladder, or add one (Floors…).` : `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and the exit.`, { gridStepM: a.gridStep }));
@@ -112,8 +114,17 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     if (r.status === "restricted") {
       const z = s.zones.find((x) => x.id === r.zoneId)!;
       const at = r.narrowCells[0];
+      if (!at) { // M11: the corridor is wide enough; the room's own door is narrower than the passage model
+        const w = z.door?.width ?? a.doorWidth;
+        f.push(finding("EGR-04", "warning", "egress", [z], `Door of ${z.name} is narrower than the passage model`, `${z.name}'s door is ${w} m wide; the route model assumes ${a.minPassageWidth} m clear passage, so its route is restricted.`, `Widen ${z.name}'s door to at least ${a.minPassageWidth} m in the inspector.`, { doorWidthM: w, minPassageWidthM: a.minPassageWidth }));
+        continue;
+      }
       f.push(finding("EGR-04", "warning", "egress", [z], `Route from ${z.name} needs a narrow passage`, `The only route from ${z.name} passes ${round(r.narrowCells.length * a.gridStep)} m of floor narrower than ${a.minPassageWidth} m (first at x ${at.x}, y ${at.y} m). It is shown hatched on the plan.`, `Widen that passage to at least ${a.minPassageWidth} m, or move ${z.name}'s door so a wider route exists.`, { narrowCells: r.narrowCells.length, minPassageWidthM: a.minPassageWidth, distanceM: r.distanceM }));
     }
+  // ACC-01 (M11): accessibility of door openings (clear width), an assumption, not a standard.
+  for (const z of s.zones)
+    if (z.door && (z.door.width ?? a.doorWidth) < a.accessibleDoorWidth)
+      f.push(finding("ACC-01", "warning", "egress", [z], `Door of ${z.name} is narrower than the accessible width`, `${z.name}'s door is ${z.door.width} m wide; the prototype accessible clear width is ${a.accessibleDoorWidth} m (wheelchair or stretcher access).`, `Widen ${z.name}'s door to at least ${a.accessibleDoorWidth} m.`, { doorWidthM: z.door.width!, accessibleWidthM: a.accessibleDoorWidth }));
   const noDoor = s.zones.filter((z) => !z.door);
   if (noDoor.length)
     f.push(finding("EGR-05", "info", "egress", noDoor, `${noDoor.length} zone(s) have no door set`, `Routes for ${noDoor.map((z) => z.name).slice(0, 5).join(", ")}${noDoor.length > 5 ? ", …" : ""} assume the zone can be left from any side (layouts saved before doors existed).`, "Select each zone and set its door side in the inspector.", { zones: noDoor.length }));

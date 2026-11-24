@@ -5,7 +5,7 @@ import type { HabitatScenario } from "../domain/types";
 
 type Props = { scenario: HabitatScenario; egress: EgressAnalysis; dragging: boolean; selectedId: string | null; onSelect: (id: string) => void };
 
-const REASON = { "door-blocked": "Door blocked", "no-path": "No route", "no-exit": "No exit" } as const;
+const REASON = { "door-blocked": "Door blocked", "door-locked": "Door locked", "no-path": "No route", "no-exit": "No exit" } as const;
 
 // Live route table: recalculated after each completed edit (not during a drag).
 // Memoized: during a drag App passes the frozen scenario and the same egress, so the table does not

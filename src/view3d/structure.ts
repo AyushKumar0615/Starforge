@@ -17,7 +17,7 @@ export type Part = { layer: Layer; mat: Mat; box: Box; color: string; zoneId?: s
 export type Collider = { minX: number; maxX: number; minZ: number; maxZ: number };
 // A sliding door leaf (M10), in its closed position; it slides along `slide` (unit, scene X/Z) by `travel`.
 // Leaves are animated by the view (doors.ts), so they are not static parts.
-export type DoorLeaf = { zoneId: string; box: Box; slide: { x: number; z: number }; travel: number };
+export type DoorLeaf = { zoneId: string; box: Box; slide: { x: number; z: number }; travel: number; locked?: boolean }; // locked (M11): door state "locked"
 export type Structure = { parts: Part[]; colliders: Collider[]; spawn: { x: number; z: number; yaw: number }; bounds: Collider; wallHeight: number; doors: DoorLeaf[] };
 
 export type WallSettings = { wallHeight: number; wallThickness: number; doorHeight: number; windows: boolean };
@@ -163,7 +163,7 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
         if (travel > 0.2) {
           const strip = sideStrip(r, side, gap[0] + f, gap[1] - f, t);
           const leaf = horiz(side) ? { ...strip, y: strip.y + t / 4, length: t / 2 } : { ...strip, x: strip.x + t / 4, width: t / 2 };
-          doors.push({ zoneId: z.id, box: box(leaf, 0.02, doorH - f - 0.02), slide: horiz(side) ? { x: -1, z: 0 } : { x: 0, z: -1 }, travel });
+          doors.push({ zoneId: z.id, box: box(leaf, 0.02, doorH - f - 0.02), slide: horiz(side) ? { x: -1, z: 0 } : { x: 0, z: -1 }, travel, ...(z.door!.state === "locked" ? { locked: true } : {}) });
         }
       }
     }

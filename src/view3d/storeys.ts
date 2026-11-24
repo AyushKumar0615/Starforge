@@ -2,6 +2,7 @@ import { CONNECTION_LABEL, floorScenario, floorsOf, servedFloors, UTILITY_LABEL,
 import type { Leg } from "../domain/buildingEgress";
 import type { HabitatScenario, Rect, VerticalConnection } from "../domain/types";
 import { rectToBox, toScene, VIEW3D, type Vec3 } from "./coords";
+import { flightSteps, stairPlan } from "./stairs";
 import { buildStructure, HULL, type Part, type Structure, type StoreyOptions, type WallSettings } from "./structure";
 
 // STOREYS (M9, pure). One architecture per storey, built in the storey's own vertical frame (floor surface at
@@ -27,18 +28,23 @@ export function connectionParts(frame: Habitat, c: VerticalConnection, rise: num
       add("vertical", mat, w, y0, h, color);
   };
   if (c.kind === "stair" && rise > 0) {
-    const n = Math.max(3, Math.ceil(rise / 0.18)), long = along ? r.length : r.width, d = long / n, rs = rise / n;
-    for (let i = 0; i < n; i++) {
-      const step: Rect = along ? { x: r.x + 0.05, y: r.y + i * d, width: r.width - 0.1, length: d } : { x: r.x + i * d, y: r.y + 0.05, width: d, length: r.length - 0.1 };
-      const top = (i + 1) * rs;
-      add("vertical", "trim", step, Math.max(0, top - 0.2), Math.min(0.2, top), "#9aa6b8");
-      if (i % 3 === 0) for (const side of [0, 1]) {
-        const post: Rect = along ? { x: side ? r.x + r.width - 0.05 : r.x, y: r.y + i * d, width: 0.05, length: 0.05 } : { x: r.x + i * d, y: side ? r.y + r.length - 0.05 : r.y, width: 0.05, length: 0.05 };
-        add("vertical", "metal", post, top, 0.9, "#cbd5e1");
-      }
+    // Flights, landings, stringers and handrail posts from the stair plan (stairs.ts).
+    const plan = stairPlan(r, rise);
+    for (const seg of plan.segments) {
+      if (seg.kind === "landing") { add("vertical", "trim", seg.rect, seg.y0 - 0.15, 0.15, "#aab5c5"); continue; }
+      const steps = flightSteps(seg, plan.along);
+      steps.forEach((st, i) => {
+        add("vertical", "trim", st.rect, Math.max(0, st.top - 0.2), Math.min(0.2, st.top), "#9aa6b8");
+        if (i % 3 === 0) for (const side of [0, 1]) {
+          const q = st.rect;
+          const post: Rect = plan.along === "y" ? { x: side ? q.x + q.width - 0.05 : q.x, y: q.y, width: 0.05, length: 0.05 } : { x: q.x, y: side ? q.y + q.length - 0.05 : q.y, width: 0.05, length: 0.05 };
+          add("vertical", "metal", post, st.top, 0.9, "#cbd5e1");
+        }
+      });
+      // Stringers along both sides of the flight.
+      const q = seg.rect;
+      for (const side of [0, 1]) add("vertical", "metal", plan.along === "y" ? { x: side ? q.x + q.width - 0.05 : q.x, y: q.y, width: 0.05, length: q.length } : { x: q.x, y: side ? q.y + q.length - 0.05 : q.y, width: q.width, length: 0.05 }, seg.y0, seg.y1 - seg.y0, "#6b7a90");
     }
-    // Side stringers (load-bearing strips along the flight).
-    for (const side of [0, 1]) add("vertical", "metal", along ? { x: side ? r.x + r.width - 0.05 : r.x, y: r.y, width: 0.05, length: r.length } : { x: r.x, y: side ? r.y + r.length - 0.05 : r.y, width: r.width, length: 0.05 }, 0, rise, "#6b7a90");
   }
   if (c.kind === "ladder" && rise > 0) {
     const cx = r.x + r.width / 2, cy = r.y + r.length / 2, half = 0.225;

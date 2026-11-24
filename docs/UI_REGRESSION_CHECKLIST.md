@@ -132,3 +132,17 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 9. **Exploded view while walking:** storeys rejoin while walking and separate again after Esc.
 10. **Large building:** with a 10-storey × 200-room layout, Furniture "Automatic" shows furniture only on the edited storey; orbiting stays smooth; selecting a room is quick.
 11. **No effect on checks:** changing doors, lighting or surroundings never changes the audit, routes or score.
+
+## K. Immersive simulation (M11)
+
+1. **Door width/state (2D):** select a room, set "Door clear width" to 0.8 m → the door gap narrows, the route turns narrow, the audit shows EGR-04 and ACC-01. Set "Door in an emergency" to Locked → DOOR LOCKED, "Door locked" in the route table, EGR-01 error; Self-closing → its route time grows by 3 s. Normal restores everything.
+2. **Old layouts:** a layout saved before M11 opens with identical routes and score.
+3. **Background audit:** with a layout over 300 rooms (e.g. 2 × 200), "Run habitat audit" shows "Auditing…", the page stays responsive (you can orbit or scroll), and the result appears.
+4. **Stairs:** a stair at least 2 m long shows a mid-landing; one at least 1.8 m wide shows a switchback. E/Q follows the flights, pausing direction at the landing.
+5. **Movement:** C crouches (lower view, slower); on Lunar or Mars surroundings the stride is slower and bouncier; you never pass through walls, furniture, shafts or closed doors; sliding along walls is smooth.
+6. **Locked doors in 3D:** a locked room door is red and never opens (F says "Door locked").
+7. **Room lights:** G inside a room turns its lights off/on.
+8. **Power failure:** emergency lighting, doors held open, lift says "Lift out of service".
+9. **Fire drill:** walk from an upper deck to the exit by stairs; on reaching the exit a message gives your time and the model's estimate.
+10. **Sun:** in Day lighting the Local time slider moves the sun and shadows; night hours darken the outside.
+11. **Rendering:** Night shows lit rooms near the camera; High adds a soft glow on light panels and exit signs; orbiting a very large building stays smooth.

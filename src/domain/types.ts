@@ -10,7 +10,11 @@ export type Rect = { x: number; y: number; width: number; length: number };
 
 export type Side = "north" | "south" | "east" | "west";
 // Door centre is `offset` metres along `side`, measured from its left end (north/south) or top end (east/west).
-export type Door = { side: Side; offset: number };
+// M11 (optional, backward compatible): `width` = clear opening width in metres (absent = ASSUMPTIONS.doorWidth);
+// `state` = how the door behaves in an evacuation: "normal" (absent), "self-closing" (opens, adds a delay),
+// "locked" (cannot be opened from inside without a key: the room has no evacuation route).
+export type DoorState = "normal" | "self-closing" | "locked";
+export type Door = { side: Side; offset: number; width?: number; state?: DoorState };
 
 // `door` is optional for backward compatibility: zones saved before doors existed are treated as
 // accessible from any side (and flagged with EGR-05).

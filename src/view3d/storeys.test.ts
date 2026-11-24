@@ -56,7 +56,8 @@ describe("storeys: the demo building", () => {
   });
   it("stairs climb exactly one storey height per segment; ladder only between the upper decks; lift car on the lowest storey; riser carries 4 utilities", () => {
     const steps = g.structure.parts.filter((p) => p.connId === "c-stair");
-    expect(Math.max(...steps.map((p) => hi(p, "y")))).toBeCloseTo(2.8 + 0.9, 6); // top step + handrail post
+    expect(Math.max(...steps.filter((p) => p.mat === "trim").map((p) => hi(p, "y")))).toBeCloseTo(2.8, 6); // top step (M11: flights + landing)
+    expect(steps.some((p) => p.mat === "trim" && Math.abs(hi(p, "y") - 1.4) < 1e-9 && p.box.size.y === 0.15)).toBe(true); // mid-landing slab
     expect(steps.every((p) => p.label?.startsWith("Staircase “Main stair”"))).toBe(true);
     expect(g.structure.parts.some((p) => p.connId === "c-ladder")).toBe(false);
     expect(d1.structure.parts.some((p) => p.connId === "c-ladder")).toBe(true);

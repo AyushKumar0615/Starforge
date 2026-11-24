@@ -2,6 +2,7 @@ import { floorScenario, servedFloors } from "../domain/building";
 import { cellCentre, type EgressAnalysis } from "../domain/egress";
 import type { HabitatScenario, Point, Rect } from "../domain/types";
 import { fromScene, toScene, type Vec3 } from "./coords";
+import { stairPlan } from "./stairs";
 import type { Storey } from "./storeys";
 import type { Collider } from "./structure";
 import { forwardVector, moveBy, type WalkInput } from "./walker";
@@ -16,8 +17,43 @@ import { forwardVector, moveBy, type WalkInput } from "./walker";
 //   "up" and "down"; a guided transfer is unambiguous and cannot leave the astronaut inside a wall.
 // Heights are world heights of floor surfaces without the exploded-view gap (walking uses the real model).
 
-export type Link = { connId: string; name: string; kind: "stair" | "ladder" | "elevator"; area: Collider; axis: "x" | "z"; floors: { id: string; elevation: number }[] };
-export type NavFloor = { id: string; name: string; elevation: number; colliders: Collider[]; bounds: Collider };
+// `climb` (stairs): the walking line up one flight segment, from the stair plan (landings included), in scene X/Z
+// with heights above the lower storey; the same for every segment (all segments of one stair share a footprint).
+export type Link = { connId: string; name: string; kind: "stair" | "ladder" | "elevator"; area: Collider; axis: "x" | "z"; floors: { id: string; elevation: number }[]; rect: Rect; frame: HabitatScenario["habitat"] };
+export type NavFloor = { id: string; name: string; elevation: number; colliders: Collider[]; bounds: Collider; index: ColliderIndex };
+
+// COLLISION INDEX (M11): colliders bucketed in a uniform 2 m grid, so a step tests only nearby boxes instead of
+// every wall and furniture piece on the storey (~2,100 on a 200-room storey).
+export class ColliderIndex {
+  private cells = new Map<string, number[]>();
+  constructor(readonly items: Collider[], readonly cell = 2) {
+    items.forEach((c, i) => {
+      for (let x = Math.floor(c.minX / cell); x <= Math.floor(c.maxX / cell); x++)
+        for (let z = Math.floor(c.minZ / cell); z <= Math.floor(c.maxZ / cell); z++) {
+          const k = `${x},${z}`;
+          (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(i);
+        }
+    });
+  }
+  // Colliders whose cells touch the box (a superset of those that intersect it).
+  query(minX: number, maxX: number, minZ: number, maxZ: number): Collider[] {
+    const seen = new Set<number>(), out: Collider[] = [];
+    for (let x = Math.floor(minX / this.cell); x <= Math.floor(maxX / this.cell); x++)
+      for (let z = Math.floor(minZ / this.cell); z <= Math.floor(maxZ / this.cell); z++)
+        for (const i of this.cells.get(`${x},${z}`) ?? []) if (!seen.has(i)) { seen.add(i); out.push(this.items[i]); }
+    return out;
+  }
+}
+
+// GAIT (M11, illustrative, not biomechanics): reduced gravity gives a slower, bouncier stride. Orbit means an
+// artificially loaded (1 g) habitat for walking purposes.
+export type Gravity = "earth" | "mars" | "moon";
+export const GAIT: Record<Gravity, { label: string; speed: number; bob: number; stride: number }> = {
+  earth: { label: "1 g", speed: 1, bob: 0.025, stride: 1.8 },
+  mars: { label: "0.38 g (Mars)", speed: 0.9, bob: 0.05, stride: 1.2 },
+  moon: { label: "0.17 g (Moon)", speed: 0.75, bob: 0.08, stride: 0.8 },
+};
+export const CROUCH = { eye: 1.1, speed: 0.5 };
 export type NavWorld = { floors: Map<string, NavFloor>; links: Link[]; obstacles: Map<string, Collider[]> };
 export type Astronaut = { x: number; z: number; yaw: number; pitch: number; floorId: string; y: number; vx: number; vz: number; walked: number };
 export type Transfer = { to: Astronaut; seconds: number; link: Link; path: Vec3[] };
@@ -33,7 +69,6 @@ const pathLength = (p: Vec3[]) => p.slice(1).reduce((t, q, i) => t + Math.hypot(
 
 export function navWorld(s: HabitatScenario, storeys: Storey[]): NavWorld {
   const frame = s.habitat;
-  const floors = new Map(storeys.map((st) => [st.floor.id, { id: st.floor.id, name: st.floor.name, elevation: st.floor.elevation, colliders: st.structure.colliders, bounds: st.structure.bounds }]));
   const obstacles = new Map<string, Collider[]>(storeys.map((st) => [st.floor.id, []]));
   const links: Link[] = [];
   for (const c of s.building?.connections ?? []) {
@@ -41,8 +76,10 @@ export function navWorld(s: HabitatScenario, storeys: Storey[]): NavWorld {
     if (served.length < 2) continue;
     const area = areaOf(frame, c.rect);
     for (const f of served) obstacles.get(f.id)?.push(area);
-    if (c.kind !== "shaft") links.push({ connId: c.id, name: c.name, kind: c.kind, area, axis: c.rect.length >= c.rect.width ? "z" : "x", floors: served.map((f) => ({ id: f.id, elevation: f.elevation })) });
+    if (c.kind !== "shaft") links.push({ connId: c.id, name: c.name, kind: c.kind, area, axis: c.rect.length >= c.rect.width ? "z" : "x", floors: served.map((f) => ({ id: f.id, elevation: f.elevation })), rect: c.rect, frame });
   }
+  // Each storey's index holds its walls/furniture and the connection footprints (shafts are solid).
+  const floors = new Map(storeys.map((st) => [st.floor.id, { id: st.floor.id, name: st.floor.name, elevation: st.floor.elevation, colliders: st.structure.colliders, bounds: st.structure.bounds, index: new ColliderIndex([...st.structure.colliders, ...(obstacles.get(st.floor.id) ?? [])]) }]));
   return { floors, links, obstacles };
 }
 
@@ -61,14 +98,19 @@ export function stepAstronaut(a: Astronaut, input: WalkInput, dt: number, speed:
   if (len > 1e-9) { dx = (dx / len) * speed; dz = (dz / len) * speed; }
   const k = Math.min(1, dt * NAV.accel);
   const vx = a.vx + (dx - a.vx) * k, vz = a.vz + (dz - a.vz) * k;
-  const moved = moveBy(a, vx * dt, vz * dt, [...fl.colliders, ...(world.obstacles.get(a.floorId) ?? []), ...extra], fl.bounds);
+  // Only colliders near the swept step (plus `extra`) are tested.
+  const mx = vx * dt, mz = vz * dt, R = 0.3;
+  const near = fl.index.query(Math.min(a.x, a.x + mx) - R, Math.max(a.x, a.x + mx) + R, Math.min(a.z, a.z + mz) - R, Math.max(a.z, a.z + mz) + R);
+  const moved = moveBy(a, mx, mz, extra.length ? [...near, ...extra] : near, fl.bounds);
   return { ...moved, vx, vz, walked: a.walked + Math.hypot(moved.x - a.x, moved.z - a.z), y: fl.elevation };
 }
 
 // The nearest stair, ladder or elevator within reach that continues in direction `dir` (+1 up, −1 down).
-export function linkInReach(world: NavWorld, a: Astronaut, dir: 1 | -1): Link | null {
+// `liftsWork` false (power failure, fire drill) leaves elevators out of service.
+export function linkInReach(world: NavWorld, a: Astronaut, dir: 1 | -1, liftsWork = true): Link | null {
   let best: Link | null = null, bd = NAV.reach;
   for (const l of world.links) {
+    if (!liftsWork && l.kind === "elevator") continue;
     const i = l.floors.findIndex((f) => f.id === a.floorId);
     const d = distTo(l.area, a.x, a.z);
     if (i !== -1 && l.floors[i + dir] && d <= bd) { bd = d; best = l; }
@@ -78,8 +120,8 @@ export function linkInReach(world: NavWorld, a: Astronaut, dir: 1 | -1): Link | 
 
 // Guided storey change: the path the camera follows (world positions of the feet), the duration, and where
 // the astronaut ends up. Null when nothing in reach goes that way, or there is no free spot to step off.
-export function transfer(world: NavWorld, a: Astronaut, dir: 1 | -1): Transfer | null {
-  const link = linkInReach(world, a, dir);
+export function transfer(world: NavWorld, a: Astronaut, dir: 1 | -1, liftsWork = true): Transfer | null {
+  const link = linkInReach(world, a, dir, liftsWork);
   if (!link) return null;
   const i = link.floors.findIndex((f) => f.id === a.floorId), from = link.floors[i], next = link.floors[i + dir];
   const target = world.floors.get(next.id);
@@ -88,24 +130,26 @@ export function transfer(world: NavWorld, a: Astronaut, dir: 1 | -1): Transfer |
   const blocking = [...target.colliders, ...(world.obstacles.get(next.id) ?? [])];
   const clear = (q: { x: number; z: number }) => blocking.every((c) => q.x + 0.3 <= c.minX || q.x - 0.3 >= c.maxX || q.z + 0.3 <= c.minZ || q.z - 0.3 >= c.maxZ)
     && q.x > target.bounds.minX + 0.3 && q.x < target.bounds.maxX - 0.3 && q.z > target.bounds.minZ + 0.3 && q.z < target.bounds.maxZ - 0.3;
-  // Low and high ends of the flight (stairs climb from the low end, as drawn).
-  const lowEnd = link.axis === "z" ? { x: cx, z: A.minZ } : { x: A.minX, z: cz };
-  const highEnd = link.axis === "z" ? { x: cx, z: A.maxZ } : { x: A.maxX, z: cz };
-  const beyond = (e: { x: number; z: number }) => ({ x: e.x + (link.axis === "x" ? Math.sign(e.x - cx) * 0.35 : 0), z: e.z + (link.axis === "z" ? Math.sign(e.z - cz) * 0.35 : 0) });
-  // Step off: straight ahead off the flight (stairs) or where you stood (ladder/lift), else the first free spot around.
-  const first = link.kind === "stair" ? beyond(dir > 0 ? highEnd : lowEnd) : { x: a.x, z: a.z };
+  // Stairs: the walking line of the stair plan (flights and landings), going up or down.
+  const y0 = from.elevation, y1 = next.elevation;
+  const lowY = Math.min(y0, y1), rise = Math.abs(y1 - y0);
+  const line = link.kind === "stair" ? stairPlan(link.rect, rise).path.map((q) => ({ ...toScene(link.frame, q), y: lowY + q.h })) : [];
+  const climb = dir > 0 ? line : [...line].reverse();
+  // Step off: straight ahead off the end of the walking line (stairs) or where you stood (ladder/lift),
+  // else the first free spot around the footprint.
+  const beyond = (p: Vec3, q: Vec3) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return { x: q.x + ((q.x - p.x) / l) * 0.45, z: q.z + ((q.z - p.z) / l) * 0.45 }; };
+  const first = link.kind === "stair" ? beyond(climb[climb.length - 2], climb[climb.length - 1]) : { x: a.x, z: a.z };
   let spot: { x: number; z: number } | null = clear(first) ? first : null;
   for (const d of [0.5, 0.9, 1.4, 2]) for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const q = { x: cx + ux * (hw + d), z: cz + uz * (hl + d) };
     if (!spot && clear(q)) spot = q;
   }
   if (!spot) return null;
-  const y0 = from.elevation, y1 = next.elevation;
   const p = (q: { x: number; z: number }, y: number): Vec3 => ({ x: q.x, y, z: q.z });
   const path: Vec3[] = link.kind === "stair"
-    ? (dir > 0 ? [p(a, y0), p(lowEnd, y0), p(highEnd, y1), p(spot, y1)] : [p(a, y0), p(highEnd, y0), p(lowEnd, y1), p(spot, y1)])
+    ? [p(a, y0), ...climb, p(spot, y1)]
     : [p(a, y0), p({ x: cx, z: cz }, y0), p({ x: cx, z: cz }, y1), p(spot, y1)];
-  const L = pathLength(path), rise = Math.abs(y1 - y0);
+  const L = pathLength(path);
   const seconds = link.kind === "stair" ? L / NAV.stairSpeed : link.kind === "ladder" ? rise / NAV.ladderSpeed + (L - rise) : rise / NAV.liftSpeed + NAV.liftDoors + (L - rise);
   const last = path[path.length - 2], moved = Math.hypot(spot.x - last.x, spot.z - last.z) > 1e-6;
   const yaw = moved ? Math.atan2(-(spot.x - last.x), -(spot.z - last.z)) : a.yaw;
@@ -125,4 +169,4 @@ export function exitDistanceAt(s: HabitatScenario, eg: EgressAnalysis, floorId: 
   return Math.round((d + Math.hypot(c.x - p.x, c.y - p.y)) * 10) / 10;
 }
 
-export const headBob = (walked: number) => 0.025 * Math.sin(walked * Math.PI * 1.8);
+export const headBob = (walked: number, g: Gravity = "earth") => GAIT[g].bob * Math.sin(walked * Math.PI * GAIT[g].stride);
