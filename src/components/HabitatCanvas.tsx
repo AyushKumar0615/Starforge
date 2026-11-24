@@ -2,7 +2,7 @@ import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { doorSegment, exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
 import { round } from "../domain/geometry";
-import type { HabitatScenario, HabitatZone, Point, Rect, Route } from "../domain/types";
+import type { HabitatScenario, HabitatZone, Point, Rect, Route, VerticalConnection } from "../domain/types";
 import { sameRect } from "../undo";
 import { ZONE_META } from "../zoneMeta";
 
@@ -21,12 +21,14 @@ type Props = {
   // Optimizer preview: proposed zone versions (ghosts) and the routes the layout would have.
   preview?: { from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean } | null;
   onDelete: (id: string) => void;
+  connections?: VerticalConnection[]; // M9: stairs, elevators, ladders and shafts on this storey (edited in Floors…)
 };
+const CONN_CODE = { stair: "STAIR", elevator: "LIFT", ladder: "LADDER", shaft: "SHAFT" } as const;
 
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview }: Props) {
+export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, connections = [] }: Props) {
   const { width: W, length: L } = scenario.habitat;
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
@@ -117,6 +119,14 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
           </g>
         );
       })}
+
+      {connections.map((c) => (
+        <g key={c.id} className={`vconn vconn-${c.kind}`} aria-label={`${c.name} (${c.kind})`}>
+          <title>{`${c.name}: ${c.kind}, ${c.rect.width} × ${c.rect.length} m`}</title>
+          <rect x={c.rect.x} y={c.rect.y} width={c.rect.width} height={c.rect.length} />
+          <text x={c.rect.x + c.rect.width / 2} y={c.rect.y + c.rect.length / 2 + 0.1} textAnchor="middle">{CONN_CODE[c.kind]}</text>
+        </g>
+      ))}
 
       {scenario.zones.map((z) => {
         const r = z.rect;

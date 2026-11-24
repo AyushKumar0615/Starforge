@@ -24,6 +24,17 @@ export type DailyTrip = { a: ZoneType; b: ZoneType; perCrewPerDay: number };
 // position = centre of the exit opening, on the habitat boundary.
 export type Exit = { id: string; position: Point; width: number };
 
+// MULTI-STOREY (M9). Optional and additive: a layout without `building` is a single-floor habitat exactly as
+// before. The ground floor is always the top-level habitat/exits/zones (elevation 0, id GROUND_ID); `floors`
+// holds the other storeys, which share the ground floor's origin (top-left corner) and units (metres).
+export type ConnectionKind = "stair" | "elevator" | "ladder" | "shaft";
+export type UtilityKind = "power" | "water" | "air" | "comms";
+// elevation = height of the floor surface above the ground floor surface (m); may be negative (lower level).
+export type Floor = { id: string; name: string; elevation: number; clearHeight: number; width: number; length: number; zones: HabitatZone[] };
+// A vertical connection has one footprint (rect) on every floor it serves; floorIds must be consecutive storeys.
+export type VerticalConnection = { id: string; name: string; kind: ConnectionKind; rect: Rect; floorIds: string[]; utilities?: UtilityKind[] };
+export type Building = { groundName?: string; floors: Floor[]; connections: VerticalConnection[] };
+
 export type HabitatScenario = {
   id: string;
   name: string;
@@ -33,12 +44,13 @@ export type HabitatScenario = {
   exits: Exit[];
   zones: HabitatZone[];
   dailyTrips?: DailyTrip[]; // per-layout copy of the trip table; absent = ASSUMPTIONS.dailyTrips
+  building?: Building; // M9: other storeys and vertical connections; absent = single floor
   createdAt: string;
   updatedAt: string;
 };
 
 export type Severity = "error" | "warning" | "info";
-export type Category = "geometry" | "space" | "adjacency" | "noise" | "egress";
+export type Category = "geometry" | "space" | "adjacency" | "noise" | "egress" | "structure";
 
 export type Finding = {
   id: string;
@@ -55,7 +67,9 @@ export type Finding = {
 export type RouteStatus = "clear" | "restricted";
 // A computed evacuation route from a zone's door to the exit. `narrowCells` are grid cells on the
 // path where the clear width is below minPassageWidth.
-export type Route = { zoneId: string; points: Point[]; status: RouteStatus; distanceM: number; timeS: number; narrowCells: Rect[] };
+// `via` (M9): the vertical connection this floor's route leads to; distanceM then includes the rest of the
+// way to the exterior exit (vertical travel and the walk on the other floors).
+export type Route = { zoneId: string; points: Point[]; status: RouteStatus; distanceM: number; timeS: number; narrowCells: Rect[]; via?: string };
 
 export type AuditResult = {
   overallStatus: "safe" | "caution" | "unsafe";

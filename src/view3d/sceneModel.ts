@@ -23,17 +23,19 @@ export type SceneInput = {
   selectedId?: string | null;
   preview?: { to: HabitatZone[]; routes: Route[]; valid: boolean } | null;
   wallHeight?: number; // the 3D view's room wall height (defaults to the clear height)
+  frame?: HabitatScenario["habitat"]; // M9: habitat whose centre is the scene origin (the ground floor), so storeys line up
 };
 
 export const COLORS = { exit: "#34d399", blocked: "#f87171", error: "#f87171", walk: "#2b3f66", bottleneck: "#fbbf24", route: "#46c6ff", narrow: "#fbbf24", ghost: "#46c6ff", selected: "#ffffff" };
 
-export function buildSceneModel({ scenario: s, egress, findings = [], selectedId = null, preview = null, wallHeight }: SceneInput): SceneModel {
+export function buildSceneModel({ scenario: s, egress, findings = [], selectedId = null, preview = null, wallHeight, frame }: SceneInput): SceneModel {
   const h = s.habitat, { width: W, length: L, clearHeight: H } = h;
+  const hf = frame ?? h;
   const wallH = Math.min(wallHeight ?? H, H);
   const solids: Solid[] = [], patches: Patch[] = [], volumes: Volume[] = [], lines: Line[] = [], markers: Marker[] = [];
   const errorZones = new Set(findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds));
 
-  for (const e of s.exits) patches.push({ kind: "exit-clear", box: rectToBox(h, exitClearance(e, W, L), 0, VIEW3D.cellLift * 2), color: COLORS.exit });
+  for (const e of s.exits) patches.push({ kind: "exit-clear", box: rectToBox(hf, exitClearance(e, W, L), 0, VIEW3D.cellLift * 2), color: COLORS.exit });
 
   // Walkable 1 m-wide floor (corridors), merged into row runs; bottleneck cells on top.
   const g = egress.grid;
@@ -43,24 +45,24 @@ export function buildSceneModel({ scenario: s, egress, findings = [], selectedId
       const on = i < g.nx && g.wide[j * g.nx + i] === 1;
       if (on && start < 0) start = i;
       if (!on && start >= 0) {
-        patches.push({ kind: "walk", box: rectToBox(h, { x: start * g.st, y: j * g.st, width: (i - start) * g.st, length: g.st }, 0, VIEW3D.cellLift), color: COLORS.walk });
+        patches.push({ kind: "walk", box: rectToBox(hf, { x: start * g.st, y: j * g.st, width: (i - start) * g.st, length: g.st }, 0, VIEW3D.cellLift), color: COLORS.walk });
         start = -1;
       }
     }
   }
-  for (const c of egress.bottlenecks) patches.push({ kind: "bottleneck", box: rectToBox(h, c, 0, VIEW3D.cellLift * 2.5), color: COLORS.bottleneck });
+  for (const c of egress.bottlenecks) patches.push({ kind: "bottleneck", box: rectToBox(hf, c, 0, VIEW3D.cellLift * 2.5), color: COLORS.bottleneck });
 
   // Rooms: red floor tint for rooms with an audit error, red threshold for a blocked door, a marker for no route.
   for (const z of s.zones) {
     const r = z.rect;
-    if (errorZones.has(z.id)) patches.push({ kind: "room-error", zoneId: z.id, box: rectToBox(h, r, 0, VIEW3D.cellLift * 3), color: COLORS.error });
+    if (errorZones.has(z.id)) patches.push({ kind: "room-error", zoneId: z.id, box: rectToBox(hf, r, 0, VIEW3D.cellLift * 3), color: COLORS.error });
     if (z.door && egress.doors.get(z.id)?.blocked) {
       const [a, b] = doorSegment(r, z.door), hz = z.door.side === "north" || z.door.side === "south";
-      solids.push({ kind: "door-blocked", zoneId: z.id, box: rectToBox(h, sideStrip(r, z.door.side, hz ? a.x : a.y, hz ? b.x : b.y, 0.3), 0, 0.06), color: COLORS.blocked });
+      solids.push({ kind: "door-blocked", zoneId: z.id, box: rectToBox(hf, sideStrip(r, z.door.side, hz ? a.x : a.y, hz ? b.x : b.y, 0.3), 0, 0.06), color: COLORS.blocked });
     }
     const why = egress.unreachable.get(z.id);
-    if (why && s.exits.length) markers.push({ kind: why === "door-blocked" ? "door-blocked" : "no-route", zoneId: z.id, position: toScene(h, { x: r.x + r.width / 2, y: r.y + r.length / 2 }, Math.min(wallH - 0.4, 2.3)) });
-    if (z.id === selectedId) volumes.push({ kind: "selected", zoneIds: [z.id], box: rectToBox(h, r, 0, wallH), color: COLORS.selected });
+    if (why && s.exits.length) markers.push({ kind: why === "door-blocked" ? "door-blocked" : "no-route", zoneId: z.id, position: toScene(hf, { x: r.x + r.width / 2, y: r.y + r.length / 2 }, Math.min(wallH - 0.4, 2.3)) });
+    if (z.id === selectedId) volumes.push({ kind: "selected", zoneIds: [z.id], box: rectToBox(hf, r, 0, wallH), color: COLORS.selected });
   }
 
   // Violations: the exact overlap volume of two zones; the part of a zone inside the exit keep-clear area.
@@ -73,24 +75,24 @@ export function buildSceneModel({ scenario: s, egress, findings = [], selectedId
     const zs = f.affectedZoneIds.map((id) => s.zones.find((z) => z.id === id)).filter(Boolean) as HabitatZone[];
     if (f.ruleId === "GEO-02" && zs.length === 2) {
       const o = intersect(zs[0].rect, zs[1].rect);
-      if (o) volumes.push({ kind: "overlap", zoneIds: zs.map((z) => z.id), box: rectToBox(h, o, 0, wallH + 0.05), color: COLORS.error });
+      if (o) volumes.push({ kind: "overlap", zoneIds: zs.map((z) => z.id), box: rectToBox(hf, o, 0, wallH + 0.05), color: COLORS.error });
     }
     if (f.ruleId === "EGR-02" && zs.length === 1)
       for (const e of s.exits) {
         const o = intersect(zs[0].rect, exitClearance(e, W, L));
-        if (o) volumes.push({ kind: "obstruction", zoneIds: [zs[0].id], box: rectToBox(h, o, 0, wallH + 0.05), color: COLORS.error });
+        if (o) volumes.push({ kind: "obstruction", zoneIds: [zs[0].id], box: rectToBox(hf, o, 0, wallH + 0.05), color: COLORS.error });
       }
   }
 
   // Routes (or the previewed routes) as floor lines; the selected room's route is highlighted.
-  const lift = (r: Route): Vec3[] => r.points.map((p) => toScene(h, p, VIEW3D.routeLift));
+  const lift = (r: Route): Vec3[] => r.points.map((p) => toScene(hf, p, VIEW3D.routeLift));
   if (preview) {
     for (const r of preview.routes) lines.push({ kind: "preview-route", zoneId: r.zoneId, points: lift(r) });
     for (const z of preview.to) {
-      volumes.push({ kind: "ghost", zoneIds: [z.id], box: rectToBox(h, z.rect, 0, wallH), color: preview.valid ? COLORS.ghost : COLORS.error });
+      volumes.push({ kind: "ghost", zoneIds: [z.id], box: rectToBox(hf, z.rect, 0, wallH), color: preview.valid ? COLORS.ghost : COLORS.error });
       const old = s.zones.find((x) => x.id === z.id);
       if (old && (old.rect.x !== z.rect.x || old.rect.y !== z.rect.y)) {
-        const c = (q: Rect) => toScene(h, { x: q.x + q.width / 2, y: q.y + q.length / 2 }, Math.min(wallH - 0.2, 2.5));
+        const c = (q: Rect) => toScene(hf, { x: q.x + q.width / 2, y: q.y + q.length / 2 }, Math.min(wallH - 0.2, 2.5));
         lines.push({ kind: "preview-arrow", zoneId: z.id, points: [c(old.rect), c(z.rect)] });
       }
     }

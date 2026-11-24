@@ -100,3 +100,21 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 14. **Exit route:** select a room, then **Walk exit route** follows its route to the exit and stops with "Reached the exit."
 15. **Quality:** High adds soft contact shadows (ambient occlusion) with no console errors; Low removes shadows.
 16. **Sync:** move a room in 2D, switch to 3D: walls, door and furniture follow. Optimizer Preview ghosts still appear.
+
+## I. Multi-storey (M9)
+
+1. **Old layouts:** open a layout saved before M9. It shows "+ Floors…", no storey selector, and behaves exactly as before (audit score, routes, 3D, Optimize tab).
+2. **Demo:** Floors… → Load 3-deck demo. The selector lists Lab deck (+5.6 m), Habitation deck (+2.8 m), Ground deck (+0 m). The Floors dialog shows "No floor or connection issues found."
+3. **Storey editing:** switch to the Lab deck. Its rooms, a LADDER and a STAIR footprint are shown; routes lead to them; the Scenario panel explains that there is no exterior exit. Add a room: it avoids the footprints.
+4. **Undo across storeys:** after adding a room on the Lab deck, switch to the Ground deck and press Undo. The view returns to the Lab deck and the room is gone.
+5. **Floors dialog:** add a floor above (elevation = top + clear height + 0.4 m), rename it, change its elevation to collide with the storey below (STR-01 appears), fix it, then remove it (asks first).
+6. **Connections:** add a stair from Ground deck to Habitation deck over a room (STR-05 appears and the room's finding shows after an audit); move it to free floor (OK). Add a utility shaft with water and power.
+7. **Compare:** tick two storeys: plans side by side and the metrics table.
+8. **Audit:** findings start with the storey name; clicking one on another storey switches to it. Structural findings show under their own rules and do not change the score.
+9. **Elevator-only storey:** delete the stair and the ladder: STR-08 for both upper decks, their rooms unreachable, the 2D legend shows 0/5.
+10. **3D:** all storeys stacked; Layers & settings → Storeys: only the edited storey, up to the edited storey, hide one storey, exploded view. The elevation buttons move the camera and switch the edited storey.
+11. **3D connections:** stairs with steps, glass lift with a car on the ground, orange ladder between the upper decks, riser with four coloured conduits. Clicking one shows its name, utilities and storeys.
+12. **Cross-storey route:** select the Clinic (Lab deck). Its route is drawn down to the exit; Walk exit route follows it down the stairs to "Reached the exit."
+13. **Optimize tab:** on a multi-storey layout it explains it is single-storey only; on a single-floor layout it works as before.
+14. **Save, reload, export, import** the 3-deck demo: everything is restored, including connections and storey names.
+15. **Mobile 375 px:** storey selector, Floors dialog (cards), 3D elevation buttons and toolbars fit without overlap.

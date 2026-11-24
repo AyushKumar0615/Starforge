@@ -39,7 +39,15 @@ export const ASSUMPTIONS = {
     { a: "work", b: "medical", perCrewPerDay: 0.2 },
   ] as DailyTrip[],
   marginFactor: 1.25, // optimizer prefers noise/adjacency gaps of 1.25 × their threshold (soft margin)
-  categoryMax: { geometry: 25, space: 20, adjacency: 15, noise: 15, egress: 25 } as Record<Category, number>,
+  // "structure" (M9 multi-storey consistency checks) is listed but not scored: max 0, so a single-floor
+  // score is unchanged and structural findings show as findings, not points.
+  categoryMax: { geometry: 25, space: 20, adjacency: 15, noise: 15, egress: 25, structure: 0 } as Record<Category, number>,
+  // MULTI-STOREY (M9) — prototype assumptions, not structural or evacuation standards.
+  minSlabThickness: 0.2, // m, minimum gap between one floor's clear height and the next floor surface
+  // Vertical travel as an equivalent walking distance per metre of height climbed or descended.
+  stairDistancePerMetre: 2.0, // m per m of rise (stairs)
+  ladderDistancePerMetre: 4.0, // m per m of rise (emergency ladders are slower)
+  // Elevators and utility shafts are never evacuation routes in this model (they block floor space instead).
   deduction: { error: 15, warning: 5, info: 0 },
 };
 

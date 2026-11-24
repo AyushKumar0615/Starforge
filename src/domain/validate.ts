@@ -1,8 +1,11 @@
 import { ZONE_TYPES } from "./types";
 
+const CONNECTION_KINDS = ["stair", "elevator", "ladder", "shaft"];
+const UTILITIES = ["power", "water", "air", "comms"];
+
 // Upper limits keep the egress grid search fast and reject absurd imported data.
 // The editor inputs use the same or tighter maxima, so anything typed in the app stays valid.
-export const LIMITS = { habitatSide: 60, clearHeight: 20, crew: 1000, missionDays: 100000, zones: 200, exitWidth: 10, zoneSide: 100, coordinate: 1000, textLength: 2000 };
+export const LIMITS = { habitatSide: 60, clearHeight: 20, crew: 1000, missionDays: 100000, zones: 200, exitWidth: 10, zoneSide: 100, coordinate: 1000, textLength: 2000, floors: 10, connections: 50, elevation: 500 };
 
 // Appends a suffix such as " (copy)" while keeping the name within the text limit.
 export const withSuffix = (name: string, suffix: string) => name.slice(0, LIMITS.textLength - suffix.length) + suffix;
@@ -43,19 +46,9 @@ export function scenarioProblems(v: unknown): string[] {
       if (!onWall) p.push("exit opening must lie fully on one habitat wall");
     }
   }
-  if (!Array.isArray(v.zones) || v.zones.length > LIMITS.zones) p.push(`zones must be a list of at most ${LIMITS.zones}`);
-  else {
-    const ids = new Set<string>();
-    for (const z of v.zones) {
-      const c = LIMITS.coordinate;
-      if (!obj(z) || !str(z.id, 200) || !str(z.name) || !ZONE_TYPES.includes(z.type) || !obj(z.rect) || !inRange(z.rect.x, -c, c) || !inRange(z.rect.y, -c, c) || !pos(z.rect.width) || !pos(z.rect.length) || z.rect.width > LIMITS.zoneSide || z.rect.length > LIMITS.zoneSide || (z.notes !== undefined && !str(z.notes)) || (z.door !== undefined && !(obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide))) || (z.locked !== undefined && typeof z.locked !== "boolean")) {
-        p.push(`invalid zone${obj(z) && typeof z.name === "string" ? ` “${z.name.slice(0, 40)}”` : ""}`);
-        continue;
-      }
-      if (ids.has(z.id)) p.push(`duplicate zone id ${z.id}`);
-      ids.add(z.id);
-    }
-  }
+  const ids = new Set<string>();
+  zoneList(v.zones, ids, p);
+  if (v.building !== undefined) buildingProblems(v.building, ids, p);
   if (v.dailyTrips !== undefined) {
     const pairs = new Set<string>();
     if (!Array.isArray(v.dailyTrips) || v.dailyTrips.length > ZONE_TYPES.length ** 2) p.push("dailyTrips must be a list");
@@ -68,4 +61,45 @@ export function scenarioProblems(v: unknown): string[] {
       }
   }
   return p;
+}
+
+const zoneOk = (z: any) => {
+  const c = LIMITS.coordinate;
+  return obj(z) && str(z.id, 200) && str(z.name) && ZONE_TYPES.includes(z.type) && obj(z.rect) && inRange(z.rect.x, -c, c) && inRange(z.rect.y, -c, c) && pos(z.rect.width) && pos(z.rect.length) && z.rect.width <= LIMITS.zoneSide && z.rect.length <= LIMITS.zoneSide && (z.notes === undefined || str(z.notes)) && (z.door === undefined || (obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide))) && (z.locked === undefined || typeof z.locked === "boolean");
+};
+// Zone ids must be unique across the whole building (selection and routes are keyed by zone id).
+function zoneList(zones: unknown, ids: Set<string>, p: string[], where = "") {
+  if (!Array.isArray(zones) || zones.length > LIMITS.zones) { p.push(`zones${where} must be a list of at most ${LIMITS.zones}`); return; }
+  for (const z of zones) {
+    if (!zoneOk(z)) { p.push(`invalid zone${where}${obj(z) && typeof z.name === "string" ? ` “${z.name.slice(0, 40)}”` : ""}`); continue; }
+    if (ids.has(z.id)) p.push(`duplicate zone id ${z.id}`);
+    ids.add(z.id);
+  }
+}
+
+// M9 multi-storey part (optional). Structural consistency (elevations, footprints, connections) is reported
+// by the audit, not rejected here, so a layout with a building problem can still be opened and fixed.
+function buildingProblems(b: unknown, zoneIds: Set<string>, p: string[]) {
+  if (!obj(b) || !Array.isArray(b.floors) || !Array.isArray(b.connections)) { p.push("building must have floors and connections lists"); return; }
+  if (b.groundName !== undefined && !str(b.groundName, 200)) p.push("building ground floor name must be text");
+  if (b.floors.length > LIMITS.floors - 1) p.push(`at most ${LIMITS.floors} storeys including the ground floor`);
+  const floorIds = new Set<string>(["ground"]);
+  for (const f of b.floors) {
+    if (!obj(f) || !str(f.id, 200) || !f.id || floorIds.has(f.id) || !str(f.name, 200) || !inRange(f.elevation, -LIMITS.elevation, LIMITS.elevation) || !pos(f.clearHeight) || f.clearHeight > LIMITS.clearHeight || !pos(f.width) || !pos(f.length) || f.width > LIMITS.habitatSide || f.length > LIMITS.habitatSide) {
+      p.push(`invalid floor${obj(f) && typeof f.name === "string" ? ` “${f.name.slice(0, 40)}”` : ""} (unique id, name, elevation ±${LIMITS.elevation} m, size up to ${LIMITS.habitatSide} m, clear height up to ${LIMITS.clearHeight} m)`);
+      continue;
+    }
+    floorIds.add(f.id);
+    zoneList(f.zones, zoneIds, p, ` on ${String(f.name).slice(0, 40)}`);
+  }
+  if (b.connections.length > LIMITS.connections) p.push(`at most ${LIMITS.connections} vertical connections`);
+  const connIds = new Set<string>();
+  const c = LIMITS.coordinate;
+  for (const x of b.connections) {
+    const ok = obj(x) && str(x.id, 200) && x.id && !connIds.has(x.id) && str(x.name, 200) && CONNECTION_KINDS.includes(x.kind) && obj(x.rect) && inRange(x.rect.x, -c, c) && inRange(x.rect.y, -c, c) && pos(x.rect.width) && pos(x.rect.length) && x.rect.width <= LIMITS.zoneSide && x.rect.length <= LIMITS.zoneSide
+      && Array.isArray(x.floorIds) && x.floorIds.length <= LIMITS.floors && x.floorIds.every((id: unknown) => str(id, 200))
+      && (x.utilities === undefined || (Array.isArray(x.utilities) && x.utilities.every((u: unknown) => UTILITIES.includes(u as string))));
+    if (!ok) { p.push(`invalid vertical connection${obj(x) && typeof x.name === "string" ? ` “${x.name.slice(0, 40)}”` : ""}`); continue; }
+    connIds.add(x.id);
+  }
 }

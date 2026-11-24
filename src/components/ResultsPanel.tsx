@@ -94,6 +94,7 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
           <li>Noise: {ASSUMPTIONS.noisyZones.join(", ")} at least {ASSUMPTIONS.noiseSeparation} m from {ASSUMPTIONS.quietZones.join(", ")}.</li>
           <li>Egress: shortest walkable path on a {ASSUMPTIONS.gridStep} m grid from each zone's {ASSUMPTIONS.doorWidth} m door to the exit. Passages under {ASSUMPTIONS.minPassageWidth} m are "narrow" (EGR-04). {ASSUMPTIONS.exitClearanceDepth} m keep-clear area at the exit. Zones without a door are assumed open on every side.</li>
           <li>Time: walking {ASSUMPTIONS.walkingSpeed} m/s; group estimate adds {ASSUMPTIONS.responseTime} s response and {ASSUMPTIONS.exitHeadway} s per extra person at the exit; target {ASSUMPTIONS.evacuationTarget} s (EGR-06). Indicative only.</li>
+          <li>Storeys (M9): vertical travel counts as {ASSUMPTIONS.stairDistancePerMetre} m of walking per metre climbed on stairs and {ASSUMPTIONS.ladderDistancePerMetre} m on emergency ladders; elevators and utility shafts are never escape routes; minimum slab between storeys {ASSUMPTIONS.minSlabThickness} m (STR-01). Structural (STR) checks compare layout geometry only and are not engineering calculations.</li>
           <li>Scoring: each category starts at its maximum; −{ASSUMPTIONS.deduction.error} per error, −{ASSUMPTIONS.deduction.warning} per warning, floor 0.</li>
         </ul>
         <p className="hint">Edit in <code>src/domain/assumptions.ts</code>.</p>

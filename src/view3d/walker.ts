@@ -40,19 +40,20 @@ export function look(w: Walker, dx: number, dy: number, sensitivity = WALK.sensi
   return { ...w, yaw: w.yaw - dx * sensitivity, pitch: Math.min(Math.max(w.pitch - dy * sensitivity, -WALK.maxPitch), WALK.maxPitch) };
 }
 
-// Route following ("walk the evacuation route"): the pose at distance d along a polyline in scene
-// coordinates, facing along the current segment. Returns done = true at (or past) the end.
-export function routePose(points: Vec3[], d: number): { x: number; z: number; yaw: number; done: boolean } {
-  if (points.length === 0) return { x: 0, z: 0, yaw: 0, done: true };
-  let left = Math.max(d, 0);
+// Route following ("walk the evacuation route"): the pose at distance d along a 3D polyline in scene
+// coordinates (stairs between storeys included), facing along the current segment (keeping the last
+// heading on purely vertical segments). Returns done = true at (or past) the end.
+export function routePose(points: Vec3[], d: number): { x: number; y: number; z: number; yaw: number; done: boolean } {
+  if (points.length === 0) return { x: 0, y: 0, z: 0, yaw: 0, done: true };
+  let left = Math.max(d, 0), yaw = 0;
   for (let i = 0; i + 1 < points.length; i++) {
-    const a = points[i], b = points[i + 1], seg = Math.hypot(b.x - a.x, b.z - a.z);
+    const a = points[i], b = points[i + 1], seg = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
     if (seg < 1e-9) continue;
-    const yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-    if (left <= seg) return { x: a.x + ((b.x - a.x) * left) / seg, z: a.z + ((b.z - a.z) * left) / seg, yaw, done: false };
+    if (Math.hypot(b.x - a.x, b.z - a.z) > 1e-9) yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    if (left <= seg) { const t = left / seg; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, yaw, done: false }; }
     left -= seg;
-    if (i + 2 === points.length) return { x: b.x, z: b.z, yaw, done: true };
+    if (i + 2 === points.length) return { x: b.x, y: b.y, z: b.z, yaw, done: true };
   }
   const last = points[points.length - 1];
-  return { x: last.x, z: last.z, yaw: 0, done: true };
+  return { x: last.x, y: last.y, z: last.z, yaw, done: true };
 }

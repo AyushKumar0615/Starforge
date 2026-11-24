@@ -15,13 +15,15 @@ type Props = {
   selectedId: string | null;
   onRectChange: (id: string, r: Rect) => void;
   onDelete: (id: string) => void;
+  storeyName?: string; // M9: set when the layout has several storeys; size/height/exit fields then apply to this storey
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete }: Props) {
-  const ex = exitSpec(s);
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName }: Props) {
+  // Upper storeys have no exterior exit (they evacuate by stairs and ladders).
+  const ex = s.exits.length ? exitSpec(s) : null;
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
     const next = { ...s, habitat: { ...s.habitat, ...patch } };
-    onChange({ ...next, exits: s.exits.length ? placeExit(next, ex.wall, ex.offset, ex.width) : [] });
+    onChange({ ...next, exits: ex ? placeExit(next, ex.wall, ex.offset, ex.width) : [] });
   };
   const zone = s.zones.find((z) => z.id === selectedId);
   // Door centre as the engine uses it: clamped so the opening stays on the side (e.g. after a resize).
@@ -47,9 +49,9 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
           <NumberField label="Length" unit="m" value={s.habitat.length} min={2} max={60} onCommit={(n) => setHabitat({ length: n })} />
           <NumberField label="Height" unit="m" value={s.habitat.clearHeight} min={1} max={20} step={0.1} onCommit={(n) => setHabitat({ clearHeight: n })} />
         </div>
-        <p className="hint">Shape: rectangle (MVP). Units are metres; origin is the top-left corner.</p>
+        <p className="hint">{storeyName ? <>Width, length and height of <b>{storeyName}</b>. All storeys share the ground floor's origin (top-left corner). </> : null}Shape: rectangle (MVP). Units are metres; origin is the top-left corner.</p>
         <h3>Emergency exit</h3>
-        <div className="row3">
+        {!ex ? <p className="hint">{storeyName} has no exterior exit: its rooms evacuate by stairs and emergency ladders to the ground floor exit (Floors…).</p> : <div className="row3">
           <label className="field"><span className="field-label">Wall</span>
             <select value={ex.wall} onChange={(e) => onChange({ ...s, exits: placeExit(s, e.target.value as Wall, ex.offset, ex.width) })}>
               <option value="north">North</option><option value="south">South</option><option value="west">West</option><option value="east">East</option>
@@ -57,7 +59,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
           </label>
           <NumberField label="Centre at" unit="m" value={ex.offset} min={ex.width / 2} max={(ex.wall === "west" || ex.wall === "east" ? s.habitat.length : s.habitat.width) - ex.width / 2} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, n, ex.width) })} />
           <NumberField label="Width" unit="m" value={ex.width} min={0.5} max={10} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, ex.offset, n) })} />
-        </div>
+        </div>}
       </section>
 
       <section>

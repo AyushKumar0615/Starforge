@@ -155,3 +155,16 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Walkthrough is keyboard-complete** (arrows turn) so it works without pointer lock; it is disabled on touch-only devices.
 
 **Reason:** the user's constraints (no schema change unless necessary, explain any dependency, don't break 2D/safety/optimizer); keep 3D cheap to update while editing.
+
+## D-024 — Multi-storey architecture (M9)
+
+**Decision:**
+- **Additive schema, no version bump.** One optional `building` field; the ground floor stays the top-level habitat/exits/zones. Every pre-M9 layout is unchanged and needs no migration; tests assert identical audit and evacuation results.
+- **Floor views.** Every single-floor tool edits a storey through `floorScenario` / `withFloorScenario`, so the 2D editor, inspector, undo and audit code did not need a multi-floor rewrite. Undo steps carry their storey.
+- **Evacuation extends the engine.** Stairs and ladders become extra destinations (portals) with a remaining distance computed over a landing graph; elevators and shafts are obstacles. Vertical travel is an equivalent walking distance (2 m per m for stairs, 4 m per m for ladders), a prototype assumption.
+- **Structural checks are consistency checks.** New category "structure" with max score 0: findings are listed and can make the status unsafe, but the 100-point score is unchanged, and every message says it is not an engineering calculation.
+- **Optimizer stays single-storey.** Disabled with an explanation on multi-storey layouts rather than producing suggestions that ignore stairs and other storeys.
+- **3D per-storey groups with a cache**, so explode, isolate and visibility never rebuild, and an edit rebuilds only its storey.
+- **10 storeys maximum**, documented and tested at 10 × 200 rooms.
+
+**Reason:** the user's requirements (backward compatibility, extend not replace the engine, no certification claims, no new dependencies) and keeping per-floor editing as fast as single-floor editing.

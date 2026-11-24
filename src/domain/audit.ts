@@ -9,7 +9,27 @@ const CATEGORY_LABEL: Record<Category, string> = {
   adjacency: "Neighbour conflicts",
   noise: "Noise separation",
   egress: "Emergency egress",
+  structure: "Floors & vertical links",
 };
+
+// Score per category from findings. Categories with max 0 (structure) are not scored and not listed.
+export function scoreFindings(f: Finding[], a: Assumptions = ASSUMPTIONS): AuditResult["scoreBreakdown"] {
+  return (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => a.categoryMax[c] > 0).map((c) => {
+    const mine = f.filter((x) => x.category === c);
+    const errors = mine.filter((x) => x.severity === "error").length;
+    const warnings = mine.filter((x) => x.severity === "warning").length;
+    const max = a.categoryMax[c];
+    const lost = errors * a.deduction.error + warnings * a.deduction.warning;
+    return { category: c, label: CATEGORY_LABEL[c], maxScore: max, score: Math.max(0, max - lost), explanation: mine.length ? `${errors} error(s) × −${a.deduction.error}, ${warnings} warning(s) × −${a.deduction.warning}, capped at 0` : "No issues found" };
+  });
+}
+export const overallStatus = (f: Finding[]): AuditResult["overallStatus"] => (f.some((x) => x.severity === "error") ? "unsafe" : f.some((x) => x.severity === "warning") ? "caution" : "safe");
+
+// M9 options for auditing one storey of a multi-storey building (all default off = single-floor behaviour):
+// skipSpace — volume/required-type/sleep/storage rules are checked once for the whole building instead;
+// viaConnections — this storey has no exterior exit of its own; its routes lead to stairs or ladders.
+// volumeM3 — habitable volume to use instead of width × length × clear height (all storeys of a building).
+export type AuditOptions = { skipSpace?: boolean; viaConnections?: boolean; volumeM3?: number };
 
 function finding(ruleId: string, severity: Severity, category: Category, zones: HabitatZone[], title: string, message: string, recommendation: string, evidence?: Finding["evidence"]): Finding {
   return { id: [ruleId, ...zones.map((z) => z.id)].join(":"), ruleId, severity, category, title, message, recommendation, evidence, affectedZoneIds: zones.map((z) => z.id) };
@@ -18,7 +38,7 @@ function finding(ruleId: string, severity: Severity, category: Category, zones: 
 const pairs = <T,>(xs: T[]) => xs.flatMap((a, i) => xs.slice(i + 1).map((b) => [a, b] as const));
 
 // `egress` may be passed in when the caller already analysed this exact scenario (saves a second run).
-export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date(), egress?: EgressAnalysis): AuditResult {
+export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date(), egress?: EgressAnalysis, opts: AuditOptions = {}): AuditResult {
   const { width: W, length: L, clearHeight: H } = s.habitat;
   const f: Finding[] = [];
 
@@ -35,30 +55,30 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
 
   // AREA-01 (also CREW/MISSION-dependent: target steps with mission length, divided per crew member)
-  const volumePerCrew = round((W * L * H) / s.crewSize);
+  const volumePerCrew = round((opts.volumeM3 ?? W * L * H) / s.crewSize);
   const vTarget = volumeTarget(s.missionDurationDays, a);
-  if (volumePerCrew < vTarget) {
+  if (volumePerCrew < vTarget && !opts.skipSpace) {
     const sev = volumePerCrew < vTarget * a.volumeErrorRatio ? "error" : "warning";
-    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${W} × ${L} × ${H} m ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
+    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${opts.volumeM3 !== undefined ? `${round(opts.volumeM3)} m³ over all storeys` : `${W} × ${L} × ${H} m`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
   }
 
   // REQ-01
   const missing = ZONE_TYPES.filter((t) => !s.zones.some((z) => z.type === t));
-  if (missing.length)
+  if (missing.length && !opts.skipSpace)
     f.push(finding("REQ-01", "warning", "space", [], "Required zone types missing", `This layout has no ${missing.join(", ")} zone.`, `Add ${missing.join(", ")} from the zone palette.`, { missing: missing.join(", ") }));
 
   // CREW-01
   const sleep = s.zones.filter((z) => z.type === "sleep");
   const sleepArea = round(sleep.reduce((t, z) => t + area(z.rect), 0));
   const sleepTarget = round(s.crewSize * a.sleepAreaPerCrew);
-  if (sleep.length && sleepArea < sleepTarget)
+  if (sleep.length && sleepArea < sleepTarget && !opts.skipSpace)
     f.push(finding("CREW-01", "warning", "space", sleep, "Sleep area too small for crew", `Sleep zones total ${sleepArea} m². Target is ${s.crewSize} crew × ${a.sleepAreaPerCrew} m² = ${sleepTarget} m².`, `Enlarge the sleep zone(s) by ${round(sleepTarget - sleepArea)} m² or add another.`, { sleepAreaM2: sleepArea, targetM2: sleepTarget }));
 
   // MISSION-01
   const storage = s.zones.filter((z) => z.type === "storage");
   const storageArea = round(storage.reduce((t, z) => t + area(z.rect), 0));
   const storageTarget = round(s.crewSize * s.missionDurationDays * a.storageAreaPerCrewDay);
-  if (storage.length && storageArea < storageTarget)
+  if (storage.length && storageArea < storageTarget && !opts.skipSpace)
     f.push(finding("MISSION-01", "warning", "space", storage, "Storage too small for mission length", `Storage totals ${storageArea} m². Target is ${s.crewSize} crew × ${s.missionDurationDays} days × ${a.storageAreaPerCrewDay} m² = ${storageTarget} m².`, `Enlarge storage by ${round(storageTarget - storageArea)} m² or shorten the mission.`, { storageAreaM2: storageArea, targetM2: storageTarget }));
 
   // ADJ-01
@@ -79,14 +99,14 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
 
   // EGR-01 / 04 / 05 / 06 (route model in egress.ts), EGR-02 / 03 (exit geometry)
   const eg = egress ?? analyseEgress(s, a);
-  if (!s.exits.length) f.push(finding("EGR-01", "error", "egress", [], "No emergency exit defined", "The habitat has no exit, so no zone can be evacuated.", "Add an exit in Scenario setup."));
+  if (!s.exits.length && !opts.viaConnections) f.push(finding("EGR-01", "error", "egress", [], "No emergency exit defined", "The habitat has no exit, so no zone can be evacuated.", "Add an exit in Scenario setup."));
   else
     for (const z of s.zones) {
       const why = eg.unreachable.get(z.id);
       if (why === "door-blocked")
         f.push(finding("EGR-01", "error", "egress", [z], `Door of ${z.name} is blocked`, `The floor just outside ${z.name}${z.door ? "'s" : ""} ${z.door ? `${z.door.side} door` : "sides"} is covered by another zone or is the habitat wall, so nobody can leave the zone.`, z.door ? `Move the door to a side that faces open floor, or move the zone blocking it.` : `Move ${z.name} so at least one side faces open floor.`, { door: z.door?.side ?? "any side" }));
       else if (why)
-        f.push(finding("EGR-01", "error", "egress", [z], `No route from ${z.name} to the exit`, `No walkable path (even through narrow gaps of ${a.gridStep} m) connects ${z.name}'s door to the exit${eg.blockedExitIds.length ? "; the floor at the exit opening itself is blocked" : ""}.`, `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and the exit.`, { gridStepM: a.gridStep }));
+        f.push(finding("EGR-01", "error", "egress", [z], `No route from ${z.name} to the exit`, `No walkable path (even through narrow gaps of ${a.gridStep} m) connects ${z.name}'s door to the exit${opts.viaConnections ? " or to a stair or ladder that leads to it" : ""}${eg.blockedExitIds.length ? "; the floor at the exit opening itself is blocked" : ""}.`, opts.viaConnections ? `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and a stair or ladder, or add one (Floors…).` : `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and the exit.`, { gridStepM: a.gridStep }));
     }
   for (const r of eg.routes)
     if (r.status === "restricted") {
@@ -109,21 +129,14 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
         f.push(finding("EGR-02", "error", "egress", [z], `${z.name} obstructs the exit`, `${z.name} intrudes into the ${a.exitClearanceDepth} m keep-clear area in front of the exit.`, `Move ${z.name} out of the shaded exit clearance area.`, { overlapM2: round(overlapArea(z.rect, c)), clearanceDepthM: a.exitClearanceDepth }));
   }
 
-  const scoreBreakdown = (Object.keys(CATEGORY_LABEL) as Category[]).map((c) => {
-    const mine = f.filter((x) => x.category === c);
-    const errors = mine.filter((x) => x.severity === "error").length;
-    const warnings = mine.filter((x) => x.severity === "warning").length;
-    const max = a.categoryMax[c];
-    const lost = errors * a.deduction.error + warnings * a.deduction.warning;
-    return { category: c, label: CATEGORY_LABEL[c], maxScore: max, score: Math.max(0, max - lost), explanation: mine.length ? `${errors} error(s) × −${a.deduction.error}, ${warnings} warning(s) × −${a.deduction.warning}, capped at 0` : "No issues found" };
-  });
+  const scoreBreakdown = scoreFindings(f, a);
 
   // Sum of clipped zone areas minus pairwise overlaps (exact unless three zones overlap one spot).
   const clipped = s.zones.reduce((t, z) => t + overlapArea(z.rect, { x: 0, y: 0, width: W, length: L }), 0);
   const occupiedArea = round(clipped - pairs(s.zones).reduce((t, [x, y]) => t + overlapArea(x.rect, y.rect), 0));
 
   return {
-    overallStatus: f.some((x) => x.severity === "error") ? "unsafe" : f.some((x) => x.severity === "warning") ? "caution" : "safe",
+    overallStatus: overallStatus(f),
     score: scoreBreakdown.reduce((t, b) => t + b.score, 0),
     scoreBreakdown,
     findings: f,

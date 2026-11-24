@@ -12,7 +12,7 @@ import type { Layer, Mat, Part, Structure } from "./structure";
 // View modes never rebuild anything: they toggle visibility, opacity and clipping on existing objects.
 // dispose() releases every geometry and material each build created.
 
-export type Pick = { zoneId: string; itemId?: string; label?: string };
+export type Pick = { zoneId?: string; itemId?: string; connId?: string; label?: string };
 export type Built = { group: THREE.Group; pick: (object: THREE.Object3D, instanceId?: number) => Pick | null; dispose: () => void };
 export type BuiltStructure = Built & {
   materials: Record<Mat, THREE.Material>;
@@ -22,7 +22,7 @@ export type BuiltStructure = Built & {
 
 const unitBox = () => new THREE.BoxGeometry(1, 1, 1);
 
-type Inst = { box: Box; color: string; zoneId?: string; itemId?: string; label?: string };
+type Inst = { box: Box; color: string; zoneId?: string; itemId?: string; connId?: string; label?: string };
 function instanced(items: Inst[], material: THREE.Material, name: string): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(unitBox(), material, Math.max(1, items.length));
   mesh.name = name;
@@ -33,7 +33,7 @@ function instanced(items: Inst[], material: THREE.Material, name: string): THREE
     mesh.setMatrixAt(i, m);
     mesh.setColorAt(i, c.set(b.color));
   });
-  mesh.userData.ids = items.map((b) => (b.zoneId ? { zoneId: b.zoneId, itemId: b.itemId, label: b.label } : null));
+  mesh.userData.ids = items.map((b) => (b.zoneId || b.connId ? { zoneId: b.zoneId, itemId: b.itemId, connId: b.connId, label: b.label } : null));
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
@@ -81,7 +81,7 @@ export function makeMaterials(): Record<Mat, THREE.Material> {
 const NO_SHADOW = new Set<Mat>(["glass", "light", "exit"]);
 const SIDED = new Set<Layer>(["shell", "windows"]);
 // Clickable architecture: anything that belongs to a room (walls, doors, floor finish, ceilings, furniture).
-const PICKABLE = new Set<Layer>(["floor", "walls", "doors", "ceilings", "furniture", "lighting"]);
+const PICKABLE = new Set<Layer>(["floor", "walls", "doors", "ceilings", "furniture", "lighting", "vertical", "utilities"]);
 
 export function applyStructure(st: Structure): BuiltStructure {
   const group = new THREE.Group();

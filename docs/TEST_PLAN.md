@@ -350,3 +350,28 @@
 - Console: no errors from the 3D view (errors seen came from synthetic test events dispatched on `window`).
 
 **Not tested:** mouse look under real pointer lock (scripted clicks don't grant it), walkthrough feel at real frame rate, a real phone GPU, Safari/Firefox, WebGL-unavailable fallback.
+
+## M9: multi-storey architecture (2026-11-24)
+
+**Automated: 286 pass** (+48 vs 238; M8 tests unchanged).
+- Backward compatibility: a single-floor layout is one ground storey whose view is the layout itself; building evacuation and building audit equal the single-floor results exactly; a stored pre-M9 record (schema 1, no building) loads unchanged; a building round-trips through storage and export/import.
+- Floor model: storeys sorted by elevation; floor views have their own size and rooms and no exterior exit; edits write back to one storey only; add above/below with default heights; rename and move; remove (connections shortened or dropped; back to a plain layout when nothing is left).
+- Structural checks: the demo building passes; STR-01 to STR-08 each triggered by a constructed case; messages state they are not engineering calculations.
+- Evacuation: every room on all three demo storeys reaches the exit via a stair or ladder; landing costs rise by 2.8 m × 2 per storey; chains run storey by storey to the exit point; an elevator-only building disconnects the upper storeys; a blocked stair falls back to the ladder; ladders cost 4 m per m; lifts and shafts are obstacles.
+- Building audit: storey-prefixed findings, building-wide space rules, unique finding ids, structural findings unscored.
+- Validation: malformed building, floor, connection; zone ids unique across storeys; at most 10 storeys.
+- 3D storeys: single-floor architecture identical to M8; hull height to the next slab; roof only on the top storey; slab openings at connections; stair rise, ladder only between the upper decks, lift car on the lowest storey, four utility conduits; shared frame for smaller storeys; upper-storey walkthrough start clear of colliders; connections pickable; unchanged input returns the same storey objects; an edit on one storey rebuilds only that storey; cross-storey route as one 3D line and followed in 3D.
+- Performance (Node, parallel run; alone in brackets where measured): building evacuation 2 / 5 / 10 storeys × 200 rooms: 17–100 / 35–125 / 73–219 ms; building audit 45–157 / 129–376 / 399–999 ms; 3D architecture + objects 30–35 / 35–64 / 57–148 ms with 53 / 131 / 261 meshes.
+
+**Build:** main bundle 376 kB (121 kB gzipped), +32 kB for the building model and Floors dialog; 3D chunk 611 kB (156 kB gzipped).
+
+**Browser** (Chromium, pane hidden, so no frame-rate numbers):
+- "+ Floors…" on a single-floor layout; Load 3-deck demo; storey selector; ground deck shows STAIR / LIFT / SHAFT footprints; Lab deck shows its rooms, LADDER and STAIR, routes leading to them, "5/5 zones reach an exit via stairs/ladders", distances including the stairs (24.8–31.8 m), and the no-exterior-exit note instead of exit fields.
+- Audit: storey-prefixed findings; clicking a Ground deck finding while editing the Lab deck switches storeys and selects the room.
+- Adding a room on the Lab deck, switching to the ground floor and pressing Undo switches back and removes it.
+- 3D: three storeys stacked; summary text names storeys and connections; exploded view; "Only the edited storey"; elevation ruler moves to the Lab deck; clicking the Clinic in 3D selects it (label "· Lab deck", inspector updated); Walk exit route enabled.
+- GPU memory: adding and removing a storey and two wall-height rebuilds: geometries 105 → 120 → 96, textures 5 → 5 (no growth). 3-storey demo: 109 draw calls, 1.4 ms per render.
+- 375 px: no page overflow; toolbars and elevation buttons wrap without overlap; Floors dialog stacks into cards; Optimize tab shows the multi-storey notice.
+- No console errors.
+
+**Not tested:** route following and walkthrough at real frame rate, a 10-storey building in the browser (Node only), touch on a real phone, Safari/Firefox.

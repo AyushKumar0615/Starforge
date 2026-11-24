@@ -10,7 +10,9 @@ import type { Door, Exit, HabitatScenario, HabitatZone, Point, Rect, Route, Side
 //   the shortest walkable path from every cell in one pass. It runs twice: wide cells only, then
 //   all free cells. A zone reachable only in the second pass has a "restricted" route.
 // - Routes start at the zone's door (or any side for zones without a door) and end at the exit.
-// Not modelled: furniture, hatches, smoke, crew mobility, congestion, multiple floors.
+// - Multi-storey (M9, optional `extra`): stairs/ladders on this floor are extra destinations ("portals")
+//   whose start cost is the remaining distance to the exterior exit; elevators/shafts block floor cells.
+// Not modelled: furniture, hatches, smoke, crew mobility, congestion.
 
 const EPS = 1e-6;
 type Wall = Side;
@@ -111,7 +113,12 @@ export type Grid = {
 export const cellRect = (g: Grid, k: number): Rect => ({ x: (k % g.nx) * g.st, y: Math.floor(k / g.nx) * g.st, width: g.st, length: g.st });
 export const cellCentre = (g: Grid, k: number): Point => ({ x: (k % g.nx + 0.5) * g.st, y: (Math.floor(k / g.nx) + 0.5) * g.st });
 
-export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Grid {
+// A destination other than the exterior exit: a stair or ladder footprint with the remaining distance (m)
+// from it to the exterior exit. Its cells end a route.
+export type Portal = { id: string; rect: Rect; cost: number };
+export type EgressExtra = { portals?: Portal[]; blockers?: Rect[] };
+
+export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, blockers: Rect[] = []): Grid {
   const { width: W, length: L } = s.habitat;
   const st = a.gridStep;
   const nx = Math.max(0, Math.floor(W / st + EPS));
@@ -121,8 +128,7 @@ export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Gri
 
   // Rasterise zones: any positive overlap blocks the cell.
   const free = new Uint8Array(N).fill(1);
-  for (const z of s.zones) {
-    const r = z.rect;
+  for (const r of [...s.zones.map((z) => z.rect), ...blockers]) {
     const i0 = Math.max(0, Math.floor(r.x / st + EPS)), i1 = Math.min(nx - 1, Math.ceil((r.x + r.width) / st - EPS) - 1);
     const j0 = Math.max(0, Math.floor(r.y / st + EPS)), j1 = Math.min(ny - 1, Math.ceil((r.y + r.length) / st - EPS) - 1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) free[j * nx + i] = 0;
@@ -228,13 +234,29 @@ export function startPoint(g: Grid, z: HabitatZone, k: number, a: Assumptions = 
   return { x: Math.min(Math.max(p.x, r.x), r.x + r.width), y: Math.min(Math.max(p.y, r.y), r.y + r.length) };
 }
 
-export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): EgressAnalysis {
-  const grid = buildGrid(s, a);
+// Free cells whose centre lies inside r.
+export function rectCells(g: Grid, r: Rect): number[] {
+  const out: number[] = [];
+  for (let j = Math.max(0, Math.floor(r.y / g.st)); j < g.ny && j * g.st < r.y + r.length; j++)
+    for (let i = Math.max(0, Math.floor(r.x / g.st)); i < g.nx && i * g.st < r.x + r.width; i++) {
+      const c = cellCentre(g, j * g.nx + i);
+      if (c.x > r.x && c.x < r.x + r.width && c.y > r.y && c.y < r.y + r.length && g.free[j * g.nx + i]) out.push(j * g.nx + i);
+    }
+  return out;
+}
+
+export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, extra: EgressExtra = {}): EgressAnalysis {
+  const grid = buildGrid(s, a, extra.blockers);
   const { free, wide, exitCells, exitPoint, blockedExitIds } = grid;
   const centre = (k: number) => cellCentre(grid, k);
   const toRect = (k: number) => cellRect(grid, k);
-  const wideRun = shortestPaths(grid, wide, exitCells);
-  const anyRun = shortestPaths(grid, free, exitCells);
+  // Portal cells start with the remaining distance to the exterior exit; exit cells start at 0.
+  const portalOf = new Map<number, Portal>();
+  for (const p of extra.portals ?? []) if (Number.isFinite(p.cost)) for (const k of rectCells(grid, p.rect)) if (!portalOf.has(k) || portalOf.get(k)!.cost > p.cost) portalOf.set(k, p);
+  const sources = [...exitCells, ...portalOf.keys()];
+  const startCost = portalOf.size ? (k: number) => (exitPoint.has(k) ? 0 : portalOf.get(k)!.cost) : undefined;
+  const wideRun = shortestPaths(grid, wide, sources, startCost);
+  const anyRun = shortestPaths(grid, free, sources, startCost);
   const routeCells = new Uint8Array(grid.N);
 
   const reachable = new Set<string>();
@@ -245,7 +267,7 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
   for (const z of s.zones) {
     const cells = doorCells(grid, z, a).filter((k) => free[k]);
     doors.set(z.id, { segment: z.door ? doorSegment(z.rect, z.door, a) : null, assumed: !z.door, blocked: cells.length === 0 });
-    if (!exitCells.length && !s.exits.length) { unreachable.set(z.id, "no-exit"); continue; }
+    if (!exitCells.length && !s.exits.length && !portalOf.size) { unreachable.set(z.id, "no-exit"); continue; }
     if (!cells.length) { unreachable.set(z.id, "door-blocked"); continue; }
     const startOf = (k: number) => startPoint(grid, z, k, a);
     // Choose the first cell by total length, including the short leg from the door to that cell.
@@ -263,14 +285,15 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS):
     const path: number[] = [];
     for (let k = best; k !== -1; k = run.parent[k]) path.push(k);
     const start = startOf(best);
-    const end = exitPoint.get(path[path.length - 1])!;
+    const last = path[path.length - 1], via = exitPoint.has(last) ? undefined : portalOf.get(last)?.id;
+    const end = exitPoint.get(last) ?? centre(last);
     const pts = [start, ...path.map(centre), end];
     const distanceM = round(run.dist[best] + distance(start, centre(best)) + distance(centre(path[path.length - 1]), end));
     for (const k of path) routeCells[k] = 1;
     const narrow = path.filter((k) => !wide[k]);
     narrow.forEach((k) => bottleneckSet.add(k));
     reachable.add(z.id);
-    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round(distanceM / a.walkingSpeed), narrowCells: narrow.map(toRect) });
+    routes.push({ zoneId: z.id, points: simplify(pts), status, distanceM, timeS: round(distanceM / a.walkingSpeed), narrowCells: narrow.map(toRect), ...(via ? { via } : {}) });
   }
 
   const longest = routes.reduce((m, r) => Math.max(m, r.distanceM), 0);

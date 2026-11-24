@@ -14,7 +14,7 @@ export const MODE_HELP: Record<ViewMode, string> = {
   cutaway: "Roof, ceilings and the hull walls facing the camera are removed.",
   section: "A vertical cutting plane slices the habitat; move it with the slider.",
   transparent: "Hull, roof, walls and ceilings are see-through.",
-  structural: "Walls, doors, hull and columns only; furniture and fittings hidden.",
+  structural: "Walls, doors, hull, columns and vertical connections; furniture and fittings hidden.",
 };
 export type Overlay = "routes" | "safety" | "analysis";
 export const OVERLAYS: Overlay[] = ["routes", "safety", "analysis"];
@@ -29,7 +29,7 @@ export type ModeSpec = {
   wallOpacity: number | null;
 };
 
-const ALL: Record<LayerKey, boolean> = { floor: true, shell: true, roof: true, walls: true, doors: true, windows: true, ceilings: true, lighting: true, structure: true, furniture: true, routes: true, safety: true, analysis: true };
+const ALL: Record<LayerKey, boolean> = { vertical: true, utilities: true, floor: true, shell: true, roof: true, walls: true, doors: true, windows: true, ceilings: true, lighting: true, structure: true, furniture: true, routes: true, safety: true, analysis: true };
 
 export function modeSpec(mode: ViewMode): ModeSpec {
   const base: ModeSpec = { layers: { ...ALL }, cutaway: false, section: false, shellOpacity: null, wallOpacity: null };

@@ -9,10 +9,10 @@ import { placeFurniture } from "./furniture";
 // walkthrough. Depends only on the layout and the view settings, never on selection or audit state, so
 // it is rebuilt only when the layout or the wall settings change. Everything is schematic.
 
-export type Layer = "floor" | "shell" | "roof" | "walls" | "doors" | "windows" | "ceilings" | "lighting" | "structure" | "furniture";
-export const LAYERS: Layer[] = ["floor", "shell", "roof", "walls", "doors", "windows", "ceilings", "lighting", "structure", "furniture"];
+export type Layer = "floor" | "shell" | "roof" | "walls" | "doors" | "windows" | "ceilings" | "lighting" | "structure" | "furniture" | "vertical" | "utilities";
+export const LAYERS: Layer[] = ["floor", "shell", "roof", "walls", "doors", "windows", "ceilings", "lighting", "structure", "furniture", "vertical", "utilities"];
 export type Mat = "slab" | "floor" | "hull" | "wall" | "trim" | "glass" | "metal" | "fabric" | "plastic" | "plant" | "light" | "exit" | "emergency";
-export type Part = { layer: Layer; mat: Mat; box: Box; color: string; zoneId?: string; itemId?: string; label?: string; side?: Side; collide?: boolean };
+export type Part = { layer: Layer; mat: Mat; box: Box; color: string; zoneId?: string; itemId?: string; connId?: string; label?: string; side?: Side; collide?: boolean };
 // Axis-aligned rectangle on the floor in scene coordinates (X, Z), for walkthrough collisions.
 export type Collider = { minX: number; maxX: number; minZ: number; maxZ: number };
 export type Structure = { parts: Part[]; colliders: Collider[]; spawn: { x: number; z: number; yaw: number }; bounds: Collider; wallHeight: number };
@@ -50,10 +50,37 @@ export function sideStrip(r: Rect, side: Side, from: number, to: number, t: numb
 const SIDES: Side[] = ["north", "south", "west", "east"];
 const horiz = (side: Side) => side === "north" || side === "south";
 
-export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWallSettings(s)): Structure {
+// Rect minus holes, as non-overlapping rects (for slabs and roofs with stair/shaft openings).
+export function subtract(r: Rect, holes: Rect[]): Rect[] {
+  let pieces = [r];
+  for (const o of holes) {
+    pieces = pieces.flatMap((p) => {
+      const x0 = Math.max(p.x, o.x), x1 = Math.min(p.x + p.width, o.x + o.width), y0 = Math.max(p.y, o.y), y1 = Math.min(p.y + p.length, o.y + o.length);
+      if (x1 - x0 <= 1e-9 || y1 - y0 <= 1e-9) return [p];
+      return [
+        { x: p.x, y: p.y, width: p.width, length: y0 - p.y },
+        { x: p.x, y: y1, width: p.width, length: p.y + p.length - y1 },
+        { x: p.x, y: y0, width: x0 - p.x, length: y1 - y0 },
+        { x: x1, y: y0, width: p.x + p.width - x1, length: y1 - y0 },
+      ].filter((q) => q.width > 1e-9 && q.length > 1e-9);
+    });
+  }
+  return pieces;
+}
+
+// M9 storey options. frame: the habitat whose centre is the scene origin (the ground floor, so all storeys
+// line up); slabHoles / roofHoles: openings for vertical connections; roofCover: roof areas covered by the
+// storey above (no roof drawn there); hullHeight: hull walls up to the next storey's slab; spawnNear: start
+// point for the walkthrough on a storey without an exterior exit (a stair landing).
+type Habitat = HabitatScenario["habitat"];
+export type StoreyOptions = { frame?: Habitat; slabHoles?: Rect[]; roofHoles?: Rect[]; roofCover?: Rect[]; hullHeight?: number; spawnNear?: Rect };
+
+export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWallSettings(s), opt: StoreyOptions = {}): Structure {
   const h = s.habitat, { width: W, length: L, clearHeight: H } = h;
+  const frame = opt.frame ?? h;
+  const hullH = Math.max(opt.hullHeight ?? H, H);
   const parts: Part[] = [];
-  const box = (r: Rect, y0: number, height: number) => rectToBox(h, r, y0, height);
+  const box = (r: Rect, y0: number, height: number) => rectToBox(frame, r, y0, height);
   const add = (p: Part) => parts.push(p);
   const T = HULL.thickness;
   const wallH = Math.min(Math.max(ws.wallHeight, 1), H);
@@ -61,7 +88,7 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
   const t = Math.min(Math.max(ws.wallThickness, 0.04), 0.3);
 
   // Floor slab (with thickness) under the habitat and its hull, top at y = 0.
-  add({ layer: "floor", mat: "slab", box: box({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, -HULL.slab, HULL.slab), color: "#3b4558" });
+  for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, opt.slabHoles ?? [])) add({ layer: "floor", mat: "slab", box: box(r, -HULL.slab, HULL.slab), color: "#3b4558" });
 
   // Hull walls (outside the floor), with the exit opening (and a lintel above it) and window openings.
   const whole: Rect = { x: 0, y: 0, width: W, length: L };
@@ -79,16 +106,16 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       }
     // Full-height pieces between openings (corners extended by T so the shell closes).
     const gaps = [...windows, ...(exitGap ? [exitGap] : [])];
-    for (const [a, b] of cut(-T, len + T, gaps)) add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, a, b, T, true), 0, H), color: "#c4cede", side, collide: true });
+    for (const [a, b] of cut(-T, len + T, gaps)) add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, a, b, T, true), 0, hullH), color: "#c4cede", side, collide: true });
     for (const [a, b] of windows) {
       add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, a, b, T, true), 0, HULL.sill), color: "#c4cede", side, collide: true });
-      add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, a, b, T, true), head, H - head), color: "#c4cede", side });
+      add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, a, b, T, true), head, hullH - head), color: "#c4cede", side });
       const pane = sideStrip(whole, side, a, b, T, true);
       const mid = horiz(side) ? { ...pane, y: pane.y + T / 2 - HULL.glass / 2, length: HULL.glass } : { ...pane, x: pane.x + T / 2 - HULL.glass / 2, width: HULL.glass };
       add({ layer: "windows", mat: "glass", box: box(mid, HULL.sill, head - HULL.sill), color: "#9fd8ff", side, collide: true });
     }
     if (exitGap) {
-      if (H - doorH > 0.01) add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), doorH, H - doorH), color: "#c4cede", side });
+      if (hullH - doorH > 0.01) add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), doorH, hullH - doorH), color: "#c4cede", side });
       add({ layer: "doors", mat: "exit", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), 0, 0.04), color: "#34d399", side });
       // Illuminated exit sign above the opening, inside the hull.
       const sign = sideStrip(whole, side, (exitGap[0] + exitGap[1]) / 2 - 0.3, (exitGap[0] + exitGap[1]) / 2 + 0.3, 0.04);
@@ -96,9 +123,9 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
     }
   }
   // Roof and corner columns.
-  add({ layer: "roof", mat: "hull", box: box({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, H, HULL.roof), color: "#aeb9cc" });
+  for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, [...(opt.roofHoles ?? []), ...(opt.roofCover ?? [])])) add({ layer: "roof", mat: "hull", box: box(r, hullH, HULL.roof), color: "#aeb9cc" });
   const c = HULL.column;
-  for (const [x, y] of [[-T, -T], [W + T - c, -T], [-T, L + T - c], [W + T - c, L + T - c]]) add({ layer: "structure", mat: "metal", box: box({ x: x - 0.05, y: y - 0.05, width: c, length: c }, -HULL.slab, H + HULL.slab + HULL.roof), color: "#8c9ab0", collide: true });
+  for (const [x, y] of [[-T, -T], [W + T - c, -T], [-T, L + T - c], [W + T - c, L + T - c]]) add({ layer: "structure", mat: "metal", box: box({ x: x - 0.05, y: y - 0.05, width: c, length: c }, -HULL.slab, hullH + HULL.slab + HULL.roof), color: "#8c9ab0", collide: true });
 
   // Rooms: floor finish, inset walls with real door openings (lintel above), door frame, ceiling and light.
   for (const z of s.zones) {
@@ -131,21 +158,35 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
   // Walkthrough start: just inside the exit, facing into the habitat, at the first spot clear of every
   // collider (the exit area may be obstructed); the habitat centre if there is no exit.
   const e = s.exits[0];
-  let spawn = { ...toScene(h, { x: W / 2, y: L / 2 }), yaw: 0 };
+  let spawn = { ...toScene(frame, { x: W / 2, y: L / 2 }), yaw: 0 };
   if (e) {
     const wall = exitWall(e, W, L);
     const inward = { west: [1, 0], east: [-1, 0], north: [0, 1], south: [0, -1] }[wall];
     // yaw 0 looks towards −Z (2D "up"); yaw turns anticlockwise seen from above.
     const yaw = wall === "west" ? -Math.PI / 2 : wall === "east" ? Math.PI / 2 : wall === "north" ? Math.PI : 0;
     const free = (x: number, z: number) => colliders.every((c) => x + 0.3 <= c.minX || x - 0.3 >= c.maxX || z + 0.3 <= c.minZ || z - 0.3 >= c.maxZ);
-    let best = toScene(h, { x: e.position.x + inward[0] * 1.2, y: e.position.y + inward[1] * 1.2 });
+    let best = toScene(frame, { x: e.position.x + inward[0] * 1.2, y: e.position.y + inward[1] * 1.2 });
     search: for (const d of [1.2, 0.8, 1.6, 2, 2.5, 3]) for (const lat of [0, 0.3, -0.3, 0.6, -0.6]) {
-      const p = toScene(h, { x: e.position.x + inward[0] * d + inward[1] * lat, y: e.position.y + inward[1] * d + inward[0] * lat });
+      const p = toScene(frame, { x: e.position.x + inward[0] * d + inward[1] * lat, y: e.position.y + inward[1] * d + inward[0] * lat });
       if (free(p.x, p.z)) { best = p; break search; }
     }
     spawn = { ...best, yaw };
+  } else if (opt.spawnNear) {
+    // No exterior exit on this storey: start beside the stair/ladder landing, facing into the storey.
+    const n = opt.spawnNear, cx = n.x + n.width / 2, cy = n.y + n.length / 2;
+    const free = (x: number, z: number) => colliders.every((c) => x + 0.3 <= c.minX || x - 0.3 >= c.maxX || z + 0.3 <= c.minZ || z - 0.3 >= c.maxZ);
+    search: for (const d of [0.8, 1.2, 1.6, 2.2, 3]) for (const [dx, dy] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) {
+      const q = { x: cx + dx * (n.width / 2 + d), y: cy + dy * (n.length / 2 + d) };
+      if (q.x < 0.3 || q.y < 0.3 || q.x > W - 0.3 || q.y > L - 0.3) continue;
+      const p = toScene(frame, q);
+      // Candidates are outside the footprint by construction; face away from the landing (yaw 0 looks to −Z).
+      if (free(p.x, p.z)) {
+        spawn = { ...p, yaw: Math.atan2(-dx, -dy) };
+        break search;
+      }
+    }
   }
-  return { parts, colliders, spawn: { x: spawn.x, z: spawn.z, yaw: spawn.yaw }, bounds: { minX: -W / 2 - T, maxX: W / 2 + T, minZ: -L / 2 - T, maxZ: L / 2 + T }, wallHeight: wallH };
+  return { parts, colliders, spawn: { x: spawn.x, z: spawn.z, yaw: spawn.yaw }, bounds: { minX: toScene(frame, { x: -T, y: 0 }).x, maxX: toScene(frame, { x: W + T, y: 0 }).x, minZ: toScene(frame, { x: 0, y: -T }).z, maxZ: toScene(frame, { x: 0, y: L + T }).z }, wallHeight: wallH };
 }
 
 // Bounding box of one furniture item (the union of its parts), for the selection outline.

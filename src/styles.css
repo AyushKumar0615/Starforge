@@ -321,3 +321,34 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .view3d-note { margin: 0; font-size: 11px; color: var(--muted); background: rgb(11 18 32 / .7); padding: 2px 6px; border-radius: 4px; }
 .view3d-error, .view3d-loading { padding: 24px; color: var(--muted); }
 @media (max-width: 1100px) { .view3d { height: 62vh; } }
+
+/* M9 multi-storey */
+.floor-nav { display: inline-flex; gap: 4px; align-items: center; }
+.floor-select select { font-size: 12px; padding: 2px 4px; max-width: 220px; }
+.vconn rect { fill: url(#bhatch); stroke: #fbbf24; stroke-width: 0.06; stroke-dasharray: 0.2 0.1; }
+.vconn-elevator rect, .vconn-shaft rect { stroke: #94a3b8; }
+.vconn text { fill: #fde68a; font: 700 0.32px var(--mono); pointer-events: none; }
+.vconn { pointer-events: none; }
+.view3d-levels { display: flex; flex-wrap: wrap; gap: 3px; }
+.view3d-levels .btn { text-align: left; display: flex; justify-content: space-between; gap: 8px; background: rgb(11 18 32 / .85); }
+.view3d-levels .btn.active { border-color: var(--accent); color: var(--accent); }
+.view3d-levels .lvl-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floors .floors-table td { vertical-align: top; }
+.floors .floors-table .field { margin: 0; min-width: 70px; }
+.floors .floors-table .field-label { font-size: 10px; }
+.floors .tight { display: flex; gap: 4px; }
+.floors .floor-name { width: 100%; min-width: 120px; }
+.floors .floor-thumb { width: 90px; }
+.thumbs.two { grid-template-columns: repeat(2, 1fr); }
+.conn-form { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 8px 0; display: grid; gap: 6px; }
+.conn-form .row3 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.conn-form .utilities { border: 1px solid var(--line); border-radius: 4px; display: flex; flex-wrap: wrap; gap: 8px; }
+.checks { margin: 0; padding-left: 18px; font-size: 12px; display: grid; gap: 4px; }
+.checks .sev-error b { color: var(--unsafe, #f87171); }
+.checks .sev-warning b { color: var(--caution, #fbbf24); }
+@media (max-width: 700px) {
+  .floors .floors-table thead { display: none; }
+  .floors .floors-table tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
+  .floors .floors-table td { border: 0; }
+  .conn-form .row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

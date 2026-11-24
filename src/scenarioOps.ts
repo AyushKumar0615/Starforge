@@ -36,11 +36,12 @@ export function placeExit(s: HabitatScenario, wall: Wall, offset: number, width:
 // shortcut: the number of route analyses per click is capped by grid size (≈0.3 M cell-visits),
 // so a very full or very large habitat may get a weaker spot; the audit reports any route problem.
 const TRY_BUDGET_CELLS = 300_000;
-export function addZone(s: HabitatScenario, type: ZoneType): { scenario: HabitatScenario; id: string } {
+// `avoid`: other footprints new zones must not cover (M9: stairs, elevators, ladders, shafts on this storey).
+export function addZone(s: HabitatScenario, type: ZoneType, avoid: Rect[] = []): { scenario: HabitatScenario; id: string } {
   const [w, l] = ZONE_META[type].size;
   const { width: W, length: L } = s.habitat;
   const step = ASSUMPTIONS.gridStep;
-  const blocked = [...s.zones.map((z) => z.rect), ...s.exits.map((e) => exitClearance(e, W, L))];
+  const blocked = [...s.zones.map((z) => z.rect), ...s.exits.map((e) => exitClearance(e, W, L)), ...avoid];
   const n = s.zones.filter((z) => z.type === type).length;
   const id = newId();
   const withZone = (rect: Rect, side: Side): HabitatScenario => ({ ...s, zones: [...s.zones, { id, type, name: ZONE_META[type].label + (n ? ` ${n + 1}` : ""), rect, door: defaultDoor(rect, side) }] });
