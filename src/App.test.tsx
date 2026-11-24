@@ -30,6 +30,16 @@ describe("App shell (server-rendered)", () => {
     expect(html).toMatch(/<div role="tabpanel" aria-labelledby="opt-tab-alternatives" hidden="">/);
   });
 
+  it("2D is the default view; the 3D view is offered but not loaded until opened", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">2D plan<\/button>/);
+    expect(html).toMatch(/aria-pressed="false">3D view<\/button>/);
+    expect(html).not.toMatch(/class="view3d"/); // Three.js chunk is not even requested before the user opens 3D
+    expect(html).toMatch(/<div class="canvas-2d">/);
+  });
+
   it("the route table is memoized (no re-render per drag move)", async () => {
     const { RouteAnalysis } = await import("./components/RouteAnalysis");
     expect((RouteAnalysis as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.memo"));

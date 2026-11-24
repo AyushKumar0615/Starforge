@@ -81,3 +81,15 @@ const zones = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[
 const s = { id: "big200", name: "Big station (200 zones)", crewSize: 40, missionDurationDays: 365, habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], zones, createdAt: T, updatedAt: T };
 const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: "orbital-layouts", schemaVersion: 1, scenarios: [s] })])); a.download = "big200.json"; a.click();
 ```
+
+## H. 3D view (M8)
+
+1. **Open 3D:** **3D view** shows the habitat in Isometric. The note "Schematic 3D…" is visible. The console has no errors.
+2. **Plan preset:** **Plan** (or key 1 with the 3D view focused) matches the 2D orientation: the exit is on the same wall, and rooms are in the same places.
+3. **Camera:** drag orbits; right-drag or two fingers pan; scroll or pinch zooms. The camera never goes below the floor. Each preset button frames the whole habitat.
+4. **Selection:** clicking a room in 3D selects it (label in 3D, inspector on the left). Switching to 2D keeps the selection, and back again.
+5. **Audit:** after **Run habitat audit**, rooms with errors are red, and the overlap and exit-obstruction volumes are red.
+6. **Blocked door:** a blocked door (for example Galley's door set to north) shows a red door strip and a red marker.
+7. **Preview:** an optimizer **Preview** shows ghost volumes and an arrow in 3D; Escape clears it.
+8. **200 zones:** with `docs/fixtures/big200.json`, orbiting is smooth.
+9. **Mobile:** at 375 px the 3D view fits, the preset buttons are tappable, and touch orbit/zoom works.

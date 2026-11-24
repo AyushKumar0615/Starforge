@@ -296,3 +296,34 @@
   - Earlier in the session, a run that finished while the Audit tab was open kept its 9 suggestions after switching back.
 - **Drag on the 200-zone layout with the route table visible:** median 6.9 ms per pointer move (was 9.2 ms), p95 8.5 ms, max 12.4 ms. The route table did not change during the drag (MutationObserver: 0 changes).
 - **Manual checklist added:** `docs/UI_REGRESSION_CHECKLIST.md`. Not yet run by a human.
+
+## M8: 3D view (2026-11-24)
+
+**Automated: 207 pass** (+21 in `src/view3d/` and +1 app-structure test).
+- Mapping: corners, round trip, box footprint.
+- Camera presets: Plan looks straight down with the 2D top at the top; the others frame the whole habitat; a narrow viewport moves the camera back.
+- Scene model:
+  - Walls per room, and door strips exactly equal to `doorSegment`.
+  - The hull gap is exactly the exit opening.
+  - Doorless rooms get 4 walls; an empty habitat works.
+  - The overlap volume equals the GEO-02 intersection; exit obstruction equals the EGR-02 intersection.
+  - Error rooms are red; a blocked door is red with a marker; bottlenecks are the engine's.
+  - Routes are the engine's points; the selected route is highlighted; a preview replaces the routes with ghosts and arrows.
+  - Deterministic, with a summary text.
+- Three.js adapter (Node, no WebGL): instance counts and positions/colours equal the model; picking returns the zone id; dispose releases all geometries and materials.
+- 200 zones: model about 1 ms, model + objects 3.7 ms (measured alone; the CI threshold is generous).
+- App structure: 2D is the default; the 3D toggle is present; no 3D markup before it is opened.
+
+**Build:** Three.js is only in the lazy `Habitat3DView-*.js` chunk (563 kB, 141 kB gzipped); the main bundle has 0 `WebGLRenderer` references.
+
+**Browser** (Chromium, real clicks; pane hidden, so timings are main-thread work, not frame rate):
+- 3D renders the demo. The Plan preset matches the 2D orientation.
+- Clicking Crew quarters in 3D selects it in the 2D inspector and the 3D label. Switching to 2D keeps the selection.
+- After an audit, error rooms are red and the summary reports 2 errors.
+- 200 zones: camera moves 0.3–2 ms; a selection change takes 109 ms end to end (mostly React re-rendering the hidden 2D plan and the panels).
+- 375 px: no overflow; touch goes to the 3D controls.
+- No console errors.
+
+**Not tested:**
+- By a human: orbit feel, touch on a real phone, GPU frame rate on a low-end device, Safari and Firefox.
+- The "WebGL unavailable" fallback in a real browser without WebGL.

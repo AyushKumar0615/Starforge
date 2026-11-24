@@ -71,6 +71,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Phase 1 QA report](docs/QA_REPORT_PHASE1.md)
 - [2.1 optimization design](docs/OPTIMIZATION_DESIGN.md)
 - [Manual UI regression checklist](docs/UI_REGRESSION_CHECKLIST.md)
+- [3D architecture and M8](docs/3D_DESIGN.md)
 
 ## Important engineering disclaimer
 
@@ -95,6 +96,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 - A comparison table and thumbnails show original / current / all-applied, with each metric labelled *measured* (geometry) or *estimate* (depends on assumed values).
 - Zones can be **locked**, and the **daily-trip table** is editable; both are saved with the layout.
 - Results are suggested improvements, not optimal or certified layouts. Design: [docs/OPTIMIZATION_DESIGN.md](docs/OPTIMIZATION_DESIGN.md). |
+| 3D view (M8) | **2D plan / 3D view** toggle above the plan. The 3D view is generated from the 2D layout (2D stays the editor and source of truth). It shows the hull with the exit opening, rooms in their 2D colours with walls cut at 60 % of height, door openings (red if blocked), 1 m walkable floor, bottlenecks, evacuation routes, and violation volumes (overlap, exit obstruction) after an audit. It also shows optimizer previews as ghost volumes. Orbit/pan/zoom (mouse or touch), camera presets (Plan, Isometric, Front, Side, Fit; keys 1–5), click a room to select it everywhere. It is a schematic: walls, heights and doors are illustrative; all measurements come from the 2D model. Three.js loads only when 3D is first opened. Design: [docs/3D_DESIGN.md](docs/3D_DESIGN.md). |
 | Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
@@ -168,10 +170,11 @@ src/optimize/     ORBITAL 2.1 optimizer (no UI yet): metrics (evaluate, cost), m
                  apply (fresh re-validation before preview/apply, stale detection)
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
+src/view3d/      3D view (M8): coords, cameraPresets, sceneModel (pure), applyScene (Three.js), Habitat3DView
 src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanThumb, saved-layouts dialog)
 ```
 
 ```bash
-npm test        # 163 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 207 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

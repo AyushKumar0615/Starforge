@@ -133,3 +133,13 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Shared worker:** alternatives and step-by-step suggestions use the same worker and cache, one search at a time.
 
 **Reason:** follows the approved design; never overwrite or apply silently.
+
+## D-022 — 3D view (M8)
+**Decisions:**
+- The 3D view is a **read-only, derived view**. The 2D layout stays the source of truth, and no data model, engine, optimizer or file format changed.
+- **Three.js only** (`three` 0.187.0 + `@types/three`, pinned exactly), not React Three Fiber. The scene is rebuilt from data in one pass by an imperative adapter.
+- **A pure scene model** sits between the domain and Three.js, so what 3D shows is unit-tested in Node.
+- **Instanced meshes** (about 14 objects for 200 zones); render on demand; lazy-loaded chunk; schematic labelling.
+- **The 3D view uses the layout frozen during 2D drags** and the same audit findings as 2D (only when the audit is not stale).
+
+**Reason:** the approved design (docs/3D_DESIGN.md); minimal dependencies; two views that cannot disagree.

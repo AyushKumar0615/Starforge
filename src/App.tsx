@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HabitatCanvas } from "./components/HabitatCanvas";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { OptimizePanel, type PreviewData } from "./components/OptimizePanel";
@@ -17,6 +17,8 @@ import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
 
 const initialLibrary = loadLayouts();
+// Three.js loads only when the 3D view is first opened (separate chunk); 2D users never download it.
+const Habitat3DView = lazy(() => import("./view3d/Habitat3DView"));
 
 export function App() {
   const [scenario, setScenario] = useState<HabitatScenario>(() => demoScenario());
@@ -32,6 +34,9 @@ export function App() {
   const [redoStack, setRedoStack] = useState<UndoEntry[]>([]);
   const [tab, setTab] = useState<"audit" | "optimize">("audit");
   const [preview, setPreview] = useState<PreviewData | null>(null);
+  // 2D is the editor and the default; the 3D view is read-only and mounted the first time it is opened.
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  const [opened3d, setOpened3d] = useState(false);
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(scenario));
 
@@ -137,7 +142,7 @@ export function App() {
   // Same function identity on every render, so the memoized route table is not re-rendered needlessly.
   const selectRef = useRef(select);
   selectRef.current = select;
-  const stableSelect = useCallback((id: string) => selectRef.current(id), []);
+  const stableSelect = useCallback((id: string | null) => selectRef.current(id), []);
   const showFinding = (f: Finding) => { setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
 
   const tabBar = (
@@ -172,6 +177,11 @@ export function App() {
         <ScenarioPanel scenario={scenario} onChange={setScenario} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} />
         <section className="stage" aria-label="Habitat editor">
           <div className="stage-bar">
+            <div className="view-toggle" role="group" aria-label="View">
+              {(["2d", "3d"] as const).map((v) => (
+                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D view"}</button>
+              ))}
+            </div>
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
               title={undoStack.length ? `${undoLabel(undoStack.at(-1)!)} (⌘Z / Ctrl+Z)` : "Nothing to undo"}>↶ Undo</button>
             <button className="btn small" onClick={redo} disabled={!redoStack.length} aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
@@ -183,7 +193,15 @@ export function App() {
           </div>
           <div className="canvas-wrap">
             {scenario.zones.length === 0 && <div className="canvas-empty">Empty habitat. Add zones from the palette on the left.</div>}
-            <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
+            <div className="canvas-2d" hidden={viewMode !== "2d"}>
+              <HabitatCanvas scenario={scenario} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
+            </div>
+            {opened3d && (
+              <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
+                <Habitat3DView visible={viewMode === "3d"} scenario={routeSource.current} egress={egress} findings={result && !stale ? result.audit.findings : undefined}
+                  selectedId={selectedId} preview={preview} onSelect={stableSelect} />
+              </Suspense>
+            )}
           </div>
         </section>
         <div className="right-col">
