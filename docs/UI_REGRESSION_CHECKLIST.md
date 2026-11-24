@@ -146,3 +146,15 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 9. **Fire drill:** walk from an upper deck to the exit by stairs; on reaching the exit a message gives your time and the model's estimate.
 10. **Sun:** in Day lighting the Local time slider moves the sun and shadows; night hours darken the outside.
 11. **Rendering:** Night shows lit rooms near the camera; High adds a soft glow on light panels and exit signs; orbiting a very large building stays smooth.
+
+## L. Habitat simulation (M12)
+
+1. **Dashboard:** Life support tab → everything Nominal; Run at 1 h/s: the clock advances, trend lines draw, battery rises by day and falls at night.
+2. **Systems:** switch the O₂ generator off → O₂ falls and a time-to-unsafe appears; switch the scrubber off → CO₂ rises; ventilation off → Caution; thermal off → temperature drifts upwards (well-insulated cabin).
+3. **Events:** Hull breach → pressure and O₂ fall, Caution then Unsafe; "Release emergency O₂" raises O₂ and the reserve falls; Power failure at night → battery drains, then systems show "Load-shed" in order; turning power back restores them.
+4. **Alarm:** with an Unsafe status the 3D view uses emergency lighting and the tab shows "!".
+5. **Equipment (walkthrough):** walk to a Life-support unit (storage room): the hint shows "V: switch life support off"; V toggles it, the dashboard follows and the unit's light turns amber/grey; Technical rack (work room) toggles ventilation (light blue/grey); Emergency kit releases emergency O₂ (light blinks red).
+6. **Helmet:** readout values match the dashboard; H hides the visor; T shows the astronaut from behind with swinging limbs; T again returns to first person.
+7. **Environment:** Lunar surface → craters, black sky, Earth high in the sky, sun disc on its arc with the time slider; Mars → dunes, dusty sky darkening at night; Orbit → no ground, Earth below. Glass and hull reflect the sky.
+8. **Shared environment:** changing place or time in 3D updates the dashboard header; running the simulation moves the 3D sun.
+9. **No effect on safety:** audit, routes and score are identical before and after running the simulation.

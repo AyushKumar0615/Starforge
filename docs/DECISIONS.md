@@ -191,3 +191,14 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Simulation modes are scripted states**, not physics; the fire-drill result is labelled as a walk time, not a certified test.
 
 **Reason:** the M11 priorities and the M10 audit (doors absent from evacuation, audit freezes, per-frame shadow cost, linear collision).
+
+## D-027 — Life-support simulation and environment (M12)
+
+**Decision:**
+- **A transparent lumped model, not decorative gauges.** Every displayed value comes from a deterministic mass/energy balance whose coefficients are labelled prototype assumptions; tests check each behaviour against hand calculations (consumption, production, electrolysis water, recycler, leak, load shedding, thermal control, forecasts).
+- **One shared environment** (place, time) in the App drives both the 3D view and the simulation; while running, the simulation clock drives the time of day.
+- **Reuse over new assets**: existing furniture became interactive equipment and status lights; existing lighting presets and scripted modes provide alarm and power-failure behaviour.
+- **Simulation never touches safety results or saved layouts**; it is a session.
+- **Reflection map from the actual sky** instead of a generic room, regenerated only on change.
+
+**Reason:** the M12 priorities and the project rule against fake metrics and invented standards.

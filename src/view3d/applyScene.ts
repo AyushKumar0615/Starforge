@@ -64,12 +64,13 @@ export function makeMaterials(): Record<Mat, THREE.Material> {
   return {
     slab: std({ roughness: 0.95, metalness: 0 }),
     floor: std({ roughness: 0.65, metalness: 0.05 }),
-    hull: std({ roughness: 0.45, metalness: 0.55 }),
+    // M12: coated hull panels and soft-sheen fabrics (physically based, still one material per class).
+    hull: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.45, metalness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
     wall: std({ roughness: 0.85, metalness: 0 }),
     trim: std({ roughness: 0.4, metalness: 0.5 }),
     glass: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false, clearcoat: 1, envMapIntensity: 1.5 }),
     metal: std({ roughness: 0.32, metalness: 0.85 }),
-    fabric: std({ roughness: 0.95, metalness: 0 }),
+    fabric: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.95, metalness: 0, sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color("#ffffff") }),
     plastic: std({ roughness: 0.5, metalness: 0 }),
     plant: std({ roughness: 0.8, metalness: 0, emissive: new THREE.Color("#0b3d1c") }),
     light: new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }),

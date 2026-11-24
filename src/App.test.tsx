@@ -45,3 +45,31 @@ describe("App shell (server-rendered)", () => {
     expect((RouteAnalysis as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.memo"));
   });
 });
+
+describe("Life support tab (M12, server-rendered)", () => {
+  it("a third tab holds the life-support dashboard, mounted and hidden until chosen", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).toMatch(/role="tab"[^>]*>Life support</);
+    expect(html).toMatch(/<section[^>]*ls-panel[^>]*hidden=""[^>]*aria-label="Life support"/);
+  });
+  it("the dashboard shows the model's readings, thresholds, systems and the not-certified note", async () => {
+    const { LifeSupportPanel } = await import("./components/LifeSupportPanel");
+    const { demoScenario } = await import("./domain/sample");
+    const ls = await import("./sim/lifeSupport");
+    const h = ls.habitatOf(demoScenario("2026-01-01T00:00:00.000Z"));
+    // A breached cabin after 12 h: the panel must show the unsafe pressure the model computes.
+    const st = ls.advance({ ...ls.initialState(h, 12), events: { breach: true, powerFailure: false, releasing: false } }, h, "orbit", 12 * 3600);
+    const rs = ls.readings(st, h, "orbit");
+    const fake = { habitat: h, state: st, readings: rs, status: ls.overall(rs), hour: ls.hourOf(st), rates: ls.ratesPerHour(st, h, "orbit"), forecasts: ls.hoursToUnsafe(st, h, "orbit"), running: false, setRunning: () => {}, speed: 60, setSpeed: () => {}, history: [], resetNote: null, toggleSystem: () => {}, setSetpoint: () => {}, setEvent: () => {}, releaseO2: () => {}, setHour: () => {}, reset: () => {} } as unknown as import("./sim/useLifeSupport").LifeSupport;
+    const html = renderToString(createElement(LifeSupportPanel, { ls: fake, env: "orbit" }));
+    const p = rs.find((r) => r.key === "pressure")!;
+    expect(p.status).toBe("unsafe");
+    expect(html).toContain(`${p.value} kPa`);
+    expect(html).toMatch(/Unsafe/);
+    expect(html).toMatch(/CO₂ scrubber/);
+    expect(html).toMatch(/Release emergency O₂/);
+    expect(html).toMatch(/not a certified life-support model/);
+  });
+});

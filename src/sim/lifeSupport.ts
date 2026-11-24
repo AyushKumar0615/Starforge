@@ -1,0 +1,219 @@
+import { floorsOf } from "../domain/building";
+import type { HabitatScenario } from "../domain/types";
+
+// LIFE-SUPPORT SIMULATION (M12, pure, deterministic).
+// A lumped model of ONE well-mixed pressurised volume (all storeys connected), stepped in fixed time steps:
+//   gases (O2, CO2, N2) as moles → partial pressures by the ideal gas law p = nRT/V;
+//   water tank, electrical power (solar generation × daylight, battery, load shedding);
+//   cabin heat balance (crew + all electrical load as heat, hull conduction to the outside, thermal control);
+//   events: hull breach (gas loss ∝ amount of gas), power failure (no generation), emergency O2 release.
+// EVERY coefficient below is a PROTOTYPE ASSUMPTION chosen for plausible orders of magnitude. It is not a
+// NASA/ESA design value, not a certified life-support model, and must not be used for real crew safety.
+// Not modelled: separate rooms/storeys, humidity, trace contaminants, radiation, crew activity levels.
+
+export const LS = {
+  o2PerCrewKgDay: 0.84, co2PerCrewKgDay: 1.0, waterPerCrewKgDay: 3.5, heatPerCrewW: 100,
+  o2TargetKPa: 21.3, initialPressureKPa: 101.3, initialCo2KPa: 0.04, initialTempC: 22,
+  o2GenCapacityPerCrewKgDay: 1.2, o2GenPowerKW: 1.5, waterPerKgO2: 1.125, // electrolysis: 2 H2O → 2 H2 + O2 (36 g water per 32 g O2)
+  scrubberCapacityPerCrewKgDay: 1.5, scrubberPowerKW: 0.8, scrubberHalfKPa: 0.4, // removal ∝ ppCO2 up to capacity
+  fansPowerKW: 0.4, scrubberWithoutFans: 0.5, // without ventilation the scrubber sees half the cabin air
+  recyclerRecovery: 0.85, recyclerPowerKW: 0.6,
+  basePowerKW: 1.0, lightingKWPerM2: 0.01,
+  solarPeakFactor: 3, // array sized at 3 × the nominal load (enough to also charge the battery for the night)
+  batteryKWhPerCrew: 20, initialBattery: 0.8,
+  waterDaysInitial: 14, reserveO2PerCrewKg: 3, emergencyReleaseKgPerMin: 0.5,
+  thermalMassKJPerKM3: 30, hullUA_WPerM2K: 0.05, thermalGainWPerK: 5000, thermalMaxW: 6000, coolingCOP: 3, // hull: multilayer insulation
+  breachFractionPerHour: 0.05,
+  marsSolarFactor: 0.43,
+  stepS: 10,
+};
+const R = 8.314, M = { o2: 0.032, co2: 0.044, n2: 0.028 }; // J/(mol·K), kg/mol
+
+export type Environment = "lunar" | "mars" | "orbit";
+export type SystemKey = "o2Generator" | "scrubber" | "fans" | "thermal" | "recycler";
+export const SYSTEMS: SystemKey[] = ["o2Generator", "scrubber", "fans", "thermal", "recycler"];
+export const SYSTEM_LABEL: Record<SystemKey, string> = { o2Generator: "O₂ generator (electrolysis)", scrubber: "CO₂ scrubber", fans: "Ventilation fans", thermal: "Thermal control", recycler: "Water recycler" };
+// Load shedding order when the battery is empty: first item is switched off first.
+export const SHED_ORDER: SystemKey[] = ["recycler", "thermal", "fans", "o2Generator", "scrubber"];
+
+export type Habitat = { crew: number; volumeM3: number; floorAreaM2: number; hullAreaM2: number };
+export type LsState = {
+  t: number; // simulated seconds since start
+  startHour: number; // local time of day at t = 0
+  n: { o2: number; co2: number; n2: number }; // mol
+  tempC: number; waterKg: number; batteryKWh: number; reserveO2Kg: number;
+  systems: Record<SystemKey, boolean>; // switched on by the crew
+  shed: SystemKey[]; // switched off by load shedding
+  setpointC: number;
+  events: { breach: boolean; powerFailure: boolean; releasing: boolean };
+  lastThermalW: number; // thermal control heat flow in the last step (W, + heating / − cooling)
+};
+
+export function habitatOf(s: HabitatScenario): Habitat {
+  const fs = floorsOf(s);
+  const volumeM3 = fs.reduce((t, f) => t + f.width * f.length * f.clearHeight, 0);
+  const floorAreaM2 = fs.reduce((t, f) => t + f.width * f.length, 0);
+  const top = fs[fs.length - 1], bottom = fs[0];
+  const hullAreaM2 = fs.reduce((t, f) => t + 2 * (f.width + f.length) * f.clearHeight, 0) + top.width * top.length + bottom.width * bottom.length;
+  return { crew: s.crewSize, volumeM3, floorAreaM2, hullAreaM2 };
+}
+
+const molesAt = (kPa: number, tempC: number, v: number) => (kPa * 1000 * v) / (R * (tempC + 273.15));
+export function initialState(h: Habitat, startHour = 6): LsState {
+  const T = LS.initialTempC;
+  return {
+    t: 0, startHour,
+    n: { o2: molesAt(LS.o2TargetKPa, T, h.volumeM3), co2: molesAt(LS.initialCo2KPa, T, h.volumeM3), n2: molesAt(LS.initialPressureKPa - LS.o2TargetKPa - LS.initialCo2KPa, T, h.volumeM3) },
+    tempC: T, waterKg: h.crew * LS.waterPerCrewKgDay * LS.waterDaysInitial, batteryKWh: batteryCapacity(h) * LS.initialBattery, reserveO2Kg: h.crew * LS.reserveO2PerCrewKg,
+    systems: { o2Generator: true, scrubber: true, fans: true, thermal: true, recycler: true }, shed: [], setpointC: 22,
+    events: { breach: false, powerFailure: false, releasing: false }, lastThermalW: 0,
+  };
+}
+export const batteryCapacity = (h: Habitat) => Math.max(1, h.crew) * LS.batteryKWhPerCrew;
+export const nominalLoadKW = (h: Habitat) => LS.basePowerKW + h.floorAreaM2 * LS.lightingKWPerM2 + LS.o2GenPowerKW + LS.scrubberPowerKW + LS.fansPowerKW + LS.recyclerPowerKW;
+export const solarPeakKW = (h: Habitat) => nominalLoadKW(h) * LS.solarPeakFactor;
+
+export const pressures = (s: LsState, h: Habitat) => {
+  const k = (n: number) => (n * R * (s.tempC + 273.15)) / h.volumeM3 / 1000;
+  return { o2: k(s.n.o2), co2: k(s.n.co2), n2: k(s.n.n2), total: k(s.n.o2 + s.n.co2 + s.n.n2) };
+};
+export const hourOf = (s: LsState) => (((s.startHour + s.t / 3600) % 24) + 24) % 24;
+// Daylight factor (0–1) on a simple arc: sunrise 06:00, noon overhead, sunset 18:00 (same arc as the 3D sun).
+export const daylightAt = (hour: number) => Math.max(0, Math.min(1, Math.sin((Math.PI * (hour - 6)) / 12) * 3));
+// Outside temperature the hull exchanges heat with (°C, illustrative): lunar surface swings hard between day
+// and night; Mars is cold with a smaller swing; in orbit the sink is cold and constant.
+export function outsideTempC(env: Environment, hour: number): number {
+  const d = daylightAt(hour);
+  return env === "lunar" ? -150 + 250 * d : env === "mars" ? -80 + 60 * d : -40;
+}
+const active = (s: LsState, k: SystemKey) => s.systems[k] && !s.shed.includes(k);
+
+// Electrical load (kW) of what is running now (thermal control from its last heat flow).
+const thermalKW = (s: LsState) => (active(s, "thermal") ? (s.lastThermalW < 0 ? -s.lastThermalW / LS.coolingCOP : s.lastThermalW) / 1000 : 0);
+export function loadKW(s: LsState, h: Habitat): number {
+  const thermal = thermalKW(s);
+  return LS.basePowerKW + h.floorAreaM2 * LS.lightingKWPerM2 + (active(s, "o2Generator") ? LS.o2GenPowerKW : 0) + (active(s, "scrubber") ? LS.scrubberPowerKW : 0) + (active(s, "fans") ? LS.fansPowerKW : 0) + (active(s, "recycler") ? LS.recyclerPowerKW : 0) + thermal;
+}
+export function generationKW(s: LsState, h: Habitat, env: Environment): number {
+  if (s.events.powerFailure) return 0;
+  return solarPeakKW(h) * daylightAt(hourOf(s)) * (env === "mars" ? LS.marsSolarFactor : 1);
+}
+
+// One fixed step of dt seconds. Pure: returns a new state.
+export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): LsState {
+  const s: LsState = { ...s0, n: { ...s0.n }, systems: { ...s0.systems }, shed: [...s0.shed], events: { ...s0.events } };
+  const day = dt / 86400, crew = h.crew;
+  // Crew metabolism.
+  s.n.o2 = Math.max(0, s.n.o2 - (crew * LS.o2PerCrewKgDay * day) / M.o2);
+  s.n.co2 += (crew * LS.co2PerCrewKgDay * day) / M.co2;
+  const waterUse = crew * LS.waterPerCrewKgDay * day;
+  s.waterKg = Math.max(0, s.waterKg - waterUse);
+
+  // Power: generation and load into the battery; shed (and later restore) systems when it runs out.
+  const gen = generationKW(s, h, env), load = loadKW(s, h);
+  const cap = batteryCapacity(h);
+  s.batteryKWh = Math.min(cap, Math.max(0, s.batteryKWh + ((gen - load) * dt) / 3600));
+  if (s.batteryKWh <= 0 && gen < load) {
+    const next = SHED_ORDER.find((k) => s.systems[k] && !s.shed.includes(k));
+    if (next) s.shed.push(next);
+  } else if (s.shed.length && s.batteryKWh > cap * 0.1) s.shed.pop(); // restore the most recently shed system (hysteresis)
+
+  // O2 generator: proportional to the deficit below the target, up to capacity; uses water.
+  const p = pressures(s, h);
+  if (active(s, "o2Generator") && s.waterKg > 0) {
+    const deficitMol = Math.max(0, molesAt(LS.o2TargetKPa - p.o2, s.tempC, h.volumeM3));
+    const maxKg = crew * LS.o2GenCapacityPerCrewKgDay * day;
+    const kg = Math.min(maxKg, deficitMol * M.o2, s.waterKg / LS.waterPerKgO2);
+    s.n.o2 += kg / M.o2;
+    s.waterKg -= kg * LS.waterPerKgO2;
+  }
+  // CO2 scrubber: removal ∝ ppCO2 (saturating at its half-capacity point), halved without ventilation.
+  if (active(s, "scrubber")) {
+    const cap2 = crew * LS.scrubberCapacityPerCrewKgDay * day * (active(s, "fans") ? 1 : LS.scrubberWithoutFans);
+    const kg = Math.min(cap2 * Math.min(1, p.co2 / LS.scrubberHalfKPa), s.n.co2 * M.co2);
+    s.n.co2 -= kg / M.co2;
+  }
+  // Water recycler returns a fraction of the water the crew used.
+  if (active(s, "recycler")) s.waterKg += waterUse * LS.recyclerRecovery;
+  // Emergency O2 release from the reserve, until the O2 target is reached or the reserve is empty.
+  if (s.events.releasing) {
+    const kg = Math.min(s.reserveO2Kg, (LS.emergencyReleaseKgPerMin * dt) / 60, Math.max(0, molesAt(LS.o2TargetKPa - pressures(s, h).o2, s.tempC, h.volumeM3)) * M.o2);
+    s.reserveO2Kg -= kg;
+    s.n.o2 += kg / M.o2;
+    if (kg <= 1e-9) s.events.releasing = false;
+  }
+  // Hull breach: every gas leaks in proportion to its amount.
+  if (s.events.breach) {
+    const f = Math.exp((-LS.breachFractionPerHour * dt) / 3600);
+    s.n = { o2: s.n.o2 * f, co2: s.n.co2 * f, n2: s.n.n2 * f };
+  }
+  // Heat: crew + electrical load (except thermal control, whose own power is either the heat it delivers
+  // or work rejected outside by the heat pump) + hull conduction + thermal control towards the set point.
+  const C = LS.thermalMassKJPerKM3 * 1000 * h.volumeM3; // J/K
+  const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * (outsideTempC(env, hourOf(s)) - s.tempC);
+  const ctrl = active(s, "thermal") ? Math.max(-LS.thermalMaxW, Math.min(LS.thermalMaxW, -LS.thermalGainWPerK * (s.tempC - s.setpointC))) : 0;
+  const equipmentW = (load - thermalKW(s)) * 1000;
+  s.tempC += ((crew * LS.heatPerCrewW + equipmentW + hull + ctrl) * dt) / C;
+  s.lastThermalW = ctrl;
+  s.t += dt;
+  return s;
+}
+
+// Advance by `seconds` in fixed steps (the last step may be shorter).
+export function advance(s: LsState, h: Habitat, env: Environment, seconds: number): LsState {
+  let out = s, left = seconds;
+  while (left > 1e-9) { const dt = Math.min(LS.stepS, left); out = step(out, h, env, dt); left -= dt; }
+  return out;
+}
+
+// STATUS (thresholds are prototype assumptions, not crew-safety limits).
+export type Status = "nominal" | "caution" | "unsafe";
+export type Reading = { key: string; label: string; value: number; unit: string; status: Status; note: string };
+export const LIMITS_LS = {
+  o2: { caution: 19, unsafe: 16 }, co2: { caution: 0.5, unsafe: 1.0 }, pressure: { caution: 90, unsafe: 70 },
+  temp: { caution: [18, 27], unsafe: [10, 35] }, waterDays: { caution: 3, unsafe: 1 }, battery: { caution: 0.2, unsafe: 0.05 },
+};
+const low = (v: number, l: { caution: number; unsafe: number }): Status => (v < l.unsafe ? "unsafe" : v < l.caution ? "caution" : "nominal");
+const high = (v: number, l: { caution: number; unsafe: number }): Status => (v > l.unsafe ? "unsafe" : v > l.caution ? "caution" : "nominal");
+const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
+
+export function readings(s: LsState, h: Habitat, env: Environment): Reading[] {
+  const p = pressures(s, h), L = LIMITS_LS;
+  const waterDays = s.waterKg / Math.max(1e-9, h.crew * LS.waterPerCrewKgDay * (s.systems.recycler && !s.shed.includes("recycler") ? 1 - LS.recyclerRecovery : 1));
+  const t = L.temp;
+  const tempStatus: Status = s.tempC < t.unsafe[0] || s.tempC > t.unsafe[1] ? "unsafe" : s.tempC < t.caution[0] || s.tempC > t.caution[1] ? "caution" : "nominal";
+  const gen = generationKW(s, h, env), load = loadKW(s, h);
+  return [
+    { key: "o2", label: "Oxygen partial pressure", value: round(p.o2), unit: "kPa", status: low(p.o2, L.o2), note: `caution < ${L.o2.caution}, unsafe < ${L.o2.unsafe} kPa` },
+    { key: "co2", label: "CO₂ partial pressure", value: round(p.co2, 3), unit: "kPa", status: high(p.co2, L.co2), note: `caution > ${L.co2.caution}, unsafe > ${L.co2.unsafe} kPa` },
+    { key: "pressure", label: "Cabin pressure", value: round(p.total, 1), unit: "kPa", status: low(p.total, L.pressure), note: `caution < ${L.pressure.caution}, unsafe < ${L.pressure.unsafe} kPa` },
+    { key: "temp", label: "Cabin temperature", value: round(s.tempC, 1), unit: "°C", status: tempStatus, note: `nominal ${t.caution[0]}–${t.caution[1]} °C` },
+    { key: "water", label: "Water", value: round(s.waterKg, 0), unit: "kg", status: low(waterDays, L.waterDays), note: `≈ ${round(waterDays, 1)} days at the current net use` },
+    { key: "power", label: "Battery", value: round((s.batteryKWh / batteryCapacity(h)) * 100, 0), unit: "%", status: low(s.batteryKWh / batteryCapacity(h), L.battery), note: `generation ${round(gen, 1)} kW, load ${round(load, 1)} kW` },
+    { key: "ventilation", label: "Ventilation", value: active(s, "fans") ? 1 : 0, unit: "", status: active(s, "fans") ? "nominal" : "caution", note: active(s, "fans") ? "fans running" : "fans off: CO₂ removal halved" },
+  ];
+}
+export const overall = (rs: Reading[]): Status => (rs.some((r) => r.status === "unsafe") ? "unsafe" : rs.some((r) => r.status === "caution") ? "caution" : "nominal");
+
+// Net rates per hour at the current state (measured by stepping a copy for one minute). Gas rates are the
+// mass balance at the current temperature (a short temperature swing would otherwise dominate them); the
+// temperature has its own rate. Thermal control is proportional-only, so it settles slightly off its set point.
+export function ratesPerHour(s: LsState, h: Habitat, env: Environment) {
+  const a = pressures(s, h), n = advance(s, h, env, 60), b = pressures({ ...n, tempC: s.tempC }, h);
+  const k = 60; // per minute → per hour
+  return { o2KPa: (b.o2 - a.o2) * k, co2KPa: (b.co2 - a.co2) * k, pressureKPa: (b.total - a.total) * k, tempC: (n.tempC - s.tempC) * k, waterKg: (n.waterKg - s.waterKg) * k, batteryKWh: (n.batteryKWh - s.batteryKWh) * k };
+}
+
+// Hours until a reading crosses its unsafe limit at the current rate (null = not heading there).
+export function hoursToUnsafe(s: LsState, h: Habitat, env: Environment): Partial<Record<"o2" | "co2" | "pressure" | "battery" | "water", number>> {
+  const p = pressures(s, h), r = ratesPerHour(s, h, env), L = LIMITS_LS, out: Partial<Record<"o2" | "co2" | "pressure" | "battery" | "water", number>> = {};
+  const until = (v: number, limit: number, rate: number, falling: boolean) => (falling ? (rate < -1e-9 && v > limit ? (v - limit) / -rate : undefined) : rate > 1e-9 && v < limit ? (limit - v) / rate : undefined);
+  const set = (k: keyof typeof out, v: number | undefined) => { if (v !== undefined) out[k] = round(v, 1); };
+  // O2 is regulated while the generator runs (and has water): no forecast for a held quantity.
+  if (!(active(s, "o2Generator") && s.waterKg > 0)) set("o2", until(p.o2, L.o2.unsafe, r.o2KPa, true));
+  set("co2", until(p.co2, L.co2.unsafe, r.co2KPa, false));
+  set("pressure", until(p.total, L.pressure.unsafe, r.pressureKPa, true));
+  set("battery", until(s.batteryKWh, batteryCapacity(h) * L.battery.unsafe, r.batteryKWh, true));
+  set("water", until(s.waterKg, h.crew * LS.waterPerCrewKgDay * L.waterDays.unsafe, r.waterKg, true));
+  return out;
+}

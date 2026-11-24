@@ -8,6 +8,9 @@ import { ScenarioPanel } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
 import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
 import { AuditClient } from "./audit/auditClient";
+import { LifeSupportPanel } from "./components/LifeSupportPanel";
+import { useLifeSupport } from "./sim/useLifeSupport";
+import type { Surroundings } from "./view3d/environment";
 import { analyseBuildingEgress } from "./domain/buildingEgress";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
@@ -45,7 +48,9 @@ export function App() {
   const [libOpen, setLibOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<FloorUndo[]>([]);
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
-  const [tab, setTab] = useState<"audit" | "optimize">("audit");
+  const [tab, setTab] = useState<"audit" | "optimize" | "life">("audit");
+  // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
+  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "orbit", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
   // 2D is the editor and the default; the 3D view is read-only and mounted the first time it is opened.
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
@@ -176,13 +181,22 @@ export function App() {
   const stableSelect = useCallback((id: string | null) => selectRef.current(id), []);
   const showFinding = (f: Finding) => { goToZone(f.affectedZoneIds[0] ?? null); setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
   const floors = floorsOf(scenario);
+  const ls = useLifeSupport(scenario, env.surroundings, env.hour);
+  // While the simulation runs, its clock drives the time of day; paused, the slider moves the clock.
+  const envNow = { surroundings: env.surroundings, hour: ls.running ? ls.hour : env.hour };
+  const changeEnv = (p: Partial<typeof env>) => { setEnv((e) => ({ ...e, ...p })); if (p.hour !== undefined) ls.setHour(p.hour); };
+  const onEquipment = (a: "life-support" | "fans" | "release-o2") => {
+    if (a === "release-o2") ls.releaseO2();
+    else if (a === "fans") ls.toggleSystem("fans");
+    else { const on = !(ls.state.systems.o2Generator && ls.state.systems.scrubber); if (ls.state.systems.o2Generator !== on) ls.toggleSystem("o2Generator"); if (ls.state.systems.scrubber !== on) ls.toggleSystem("scrubber"); }
+  };
 
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
-      {(["audit", "optimize"] as const).map((t) => (
+      {(["audit", "optimize", "life"] as const).map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
-          onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = t === "audit" ? "optimize" : "audit"; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1}>{t === "audit" ? "Audit & routes" : "Optimize"}</button>
+          onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
+          tabIndex={tab === t ? 0 : -1}>{t === "audit" ? "Audit & routes" : t === "optimize" ? "Optimize" : `Life support${ls.status !== "nominal" ? " !" : ""}`}</button>
       ))}
     </div>
   );
@@ -241,7 +255,7 @@ export function App() {
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
                 <Habitat3DView visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
-                  selectedId={selectedId} preview={preview} onSelect={stableSelect} />
+                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={{ status: ls.status, readings: ls.readings, state: ls.state }} onEquipment={onEquipment} />
               </Suspense>
             )}
           </div>
@@ -262,6 +276,7 @@ export function App() {
           <OptimizePanel visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         )}
+        <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
         <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>

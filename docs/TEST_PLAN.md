@@ -420,3 +420,22 @@ Main 382 kB (123 kB gzipped); 3D chunk 637 kB (165 kB gzipped); audit worker 30 
 
 ### Manual QA still required (not done by a person)
 Checklist sections H (M8), I (M9), J (M10), K (M11): walkthrough feel at real frame rate, mouse look, E/Q along landings and switchbacks, crouch, gait, room lights, drill to completion, power failure, bloom on High, sun slider, Safari/Firefox, a real phone, a 10-storey building loaded in the app.
+
+## M12: advanced habitat simulation (2026-11-24)
+
+### Automated (Vitest): 356 pass (+26)
+- `sim/lifeSupport.test.ts` (17): habitat from storeys; initial sea-level air; a day with all systems holds O₂ and keeps CO₂ low; O₂ generator off loses exactly the crew's 4 × 0.84 kg; scrubber off gains the crew's CO₂; no ventilation weakens the scrubber; electrolysis water 1.125 kg/kg and recycler 85 %; breach leaks 5 %/h and reaches unsafe pressure; emergency O₂ release and stop; battery charges by day and drains at night; load shedding order and restore; thermal control through a lunar night, overheating without it; Mars generates less; rates and hours-to-unsafe; readings and thresholds; determinism; 30-day benchmark.
+- `view3d/m12.test.ts` (7): flat pad, terrain relief, deterministic craters off the pad, sky per place; equipment found from furniture, V actions, status-light colours; avatar stride.
+- `App.test.tsx` (+2): Life support tab mounted and hidden; dashboard renders the model's unsafe breach values, systems, emergency release and the not-certified note.
+
+### Build
+Main 397 kB (128 kB gzipped, +15 kB: model, runner, dashboard); 3D chunk 643 kB (167 kB gzipped).
+
+### Browser regression checks done by Claude (Chromium; pane hidden, ~2 fps animation)
+- 3-deck demo → Life support tab: nominal at start; hull breach at 1 h/s for ~4 s → O₂ 17.76 kPa and pressure 84.4 kPa (Caution), tab shows "!"; continued → pressure 64.2 kPa (Unsafe) and the 3D view switched to alarm lighting.
+- 3D lunar surface at 08:00: terrain with craters, Earth and sun disc visible, environment map generated; dashboard shows the same place and time.
+- Walkthrough: helmet readout "O₂ 17.76 kPa · CO₂ 0.086 kPa · P 84.4 kPa · T 23.2 °C · Batt 100% · CAUTION"; visor frame; T shows the astronaut avatar and hides the visor; leaving removes the avatar.
+- Render: 0.6 ms exterior, 1.0 ms cutaway; no console errors.
+
+### Manual QA still required
+Checklist sections H–L: V interactions with equipment at real frame rate (walk to a storage room's life-support unit), status lights changing, avatar animation feel, the sun and Earth in different places and times, Mars sky at night, mobile layout of the dashboard, Safari/Firefox.

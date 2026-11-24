@@ -353,3 +353,23 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
   .conn-form .row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .view3d-hud .hud-text { line-height: 1.45; }
+
+/* M12 life support */
+.ls-panel h3 { margin: 12px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.ls-head { display: flex; justify-content: space-between; align-items: center; }
+.ls-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.ls-table td { vertical-align: top; }
+.ls-table .ls-unsafe td:first-child { border-left: 3px solid var(--unsafe); }
+.ls-table .ls-caution td:first-child { border-left: 3px solid var(--caution); }
+.spark { width: 80px; height: 22px; }
+.spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ls-rates, .ls-systems { margin: 0; padding-left: 16px; font-size: 12px; display: grid; gap: 3px; }
+.ls-systems { list-style: none; padding-left: 0; }
+.ls-rates .ls-unsafe { color: var(--unsafe); font-weight: 600; }
+.assumptions { margin-top: 10px; font-size: 12px; }
+/* Helmet: readout strip and visor frame (first person) */
+.helmet-readout { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; font: 600 12px var(--mono); background: rgb(5 10 20 / .72); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; max-width: calc(100% - 16px); z-index: 1; }
+.helmet-readout .ls-nominal { color: #9be7c4; }
+.helmet-readout .ls-caution { color: var(--caution); }
+.helmet-readout .ls-unsafe { color: var(--unsafe); }
+.helmet-visor { position: absolute; inset: 0; pointer-events: none; border-radius: 4px; background: radial-gradient(ellipse 62% 58% at 50% 48%, transparent 70%, rgb(10 14 22 / .55) 88%, rgb(10 14 22 / .9) 100%); box-shadow: inset 0 0 0 2px rgb(212 160 23 / .25); }
