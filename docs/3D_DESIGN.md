@@ -225,3 +225,37 @@ App: a "2D plan | 3D view" toggle; the 3D view mounts on first use and stays mou
 - Corridors are tinted only where the floor is 1 m wide ("walk"); narrow cells used by routes are amber.
 - Doorless (older) rooms are drawn with four full walls; their routes still assume any side.
 - No per-room hover label: the label is shown for the selected room only.
+
+## 11. Advanced 3D (M8 upgrade, 2026-11-24)
+
+The read-only view became an architectural model, still generated only from the 2D layout. **No schema change and no new dependency:** walkthrough, ambient occlusion and the environment map come from `three/examples/jsm`, which ships with the pinned `three` 0.187.0.
+
+**Two builds, rebuilt for different reasons:**
+
+| Build | Inputs | Rebuilt when |
+|---|---|---|
+| Architecture (`structure.ts` → `applyStructure`) | layout, wall settings | a 2D edit completes, wall height/thickness/windows change |
+| Overlays (`sceneModel.ts` → `applySceneModel`) | layout, evacuation analysis, audit findings, selection, optimizer preview | selection, audit, preview, edits |
+| (neither) | mode, layers, section plane, cutaway sides, quality | never: visibility, opacity and clipping change in place |
+
+**Architecture** (`structure.ts`, pure):
+- Floor slab with thickness (top at 0); hull 0.25 m thick outside the floor, full clear height; roof; four corner columns.
+- The exit is a real opening in the hull with a lintel above door height, a green threshold and an illuminated exit sign.
+- Hull windows every 4 m (1.2 m wide, sill 0.9 m, head ≤ 2.0 m and ≤ clear height − 0.3 m), never within 0.6 m of the exit; a low habitat gets none.
+- Room walls at full wall height (default: the clear height), inset inside each room rectangle so touching rooms never overlap. The door side is cut exactly at the engine's `doorSegment`, with a lintel above door height (2.0 m), a frame (two jambs and a head in the room colour) and a threshold.
+- Ceiling with a light panel per room. Room floor finish in the zone colour.
+- Every part has a layer and a material class; footprints of solid parts are the walkthrough colliders.
+
+**Furniture** (`furniture.ts`, pure and deterministic): an ordered catalogue per zone type (beds and lockers; treadmill, ergometer, rack; shower, basin, waste unit; galley counter, dining table with seats, hydroponic rack; workstation, lab bench, technical rack; medical bed, cabinet, monitor; storage cabinets and a life-support unit) plus an emergency kit beside the door. Items go against the walls (the wall opposite the door first), never into a 1 m door keep-clear area, never overlapping, with a 0.8 m aisle between items on different walls. An item that does not fit is skipped. Furniture never affects any check.
+
+**Rendering:** standard/physical materials per class (matte walls, brushed metal, clear glass, unlit light panels and exit signs), a room environment map, hemisphere + directional sun, ACES tone mapping, fog and a ground grid for depth. Quality: Low (no shadows, 1× pixels; default on touch devices), Medium (soft shadows; default), High (adds GTAO ambient occlusion; post-processing code is loaded only when High is chosen).
+
+**Modes** (`modes.ts`, pure): Exterior, Interior, Cutaway (default; roof, ceilings and the hull sides facing the camera removed, updated as the camera moves), Section (a vertical clipping plane across X or Y, position slider), Transparent, Structural. Layer toggles (13: floors, hull, roof, walls, doors, windows, ceilings, lighting, columns, furniture, routes, safety findings, corridors) override the mode until the mode changes. No mode hides routes or safety findings by default.
+
+**Exploration** (`walker.ts`, pure): first-person walkthrough from just inside the exit (first spot clear of obstructions). W/S or ↑/↓ move, A/D step sideways, ←/→ turn, mouse look with pointer lock (click the view), Shift doubles speed, speed slider, Esc leaves and restores the orbit camera. Movement slides along walls, sub-steps so it cannot tunnel through thin walls, and passes through door openings because openings have no collider. **Walk exit route** follows the selected room's evacuation route (the engine's own points) to the exit. Disabled on touch-only devices with a reason. Camera presets and orbit/pan/zoom are unchanged.
+
+**Selection:** clicking furniture selects the item (yellow outline, "Bed · Crew quarters") and its room everywhere; clicking a wall, floor or ceiling selects the room.
+
+**Measured** (see TEST_PLAN): 200 zones → 3,567 parts in 25 instanced meshes; architecture + objects 15 ms in Node; overlays for a selection change ~1 ms; in the browser 35 draw calls, ~75k triangles, render 0.4 ms (Medium) / 1.1 ms (High). No GPU memory growth across rebuilds.
+
+**Limits:** schematic only (no structural, thermal or pressure meaning); furniture sizes are illustrative; rooms are boxes (no curved hull); one storey; route following moves at constant speed and does not model crowding.

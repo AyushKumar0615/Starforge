@@ -16,11 +16,9 @@ export function rectToBox(h: Habitat, r: Rect, y0: number, height: number): Box 
   return { centre: c, size: { x: r.width, y: height, z: r.length } };
 }
 
-// VIEW SETTINGS — illustrative only; the 3D view is schematic. Measurements always come from the 2D model.
+// Overlay lifts above the floor (avoid z-fighting with the room floor finish at 0.012 m). Wall, door and
+// hull dimensions live in structure.ts (WallSettings, HULL) and are illustrative only.
 export const VIEW3D = {
-  wallThickness: 0.08, // m, drawn inside each room's rectangle so touching rooms never overlap
-  roomWallRatio: 0.6, // room walls cut at 60 % of clear height so rooms can be seen into
-  doorHeight: 2.0, // m, assumed door opening height (prototype assumption)
-  routeLift: 0.03, // m, routes sit just above the floor (avoids flicker)
-  cellLift: 0.01, // m, floor tints
+  routeLift: 0.05, // m, routes sit above every floor tint
+  cellLift: 0.01, // m, floor tints (each tint kind stacks a multiple of this)
 };

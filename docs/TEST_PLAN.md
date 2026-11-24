@@ -327,3 +327,26 @@
 **Not tested:**
 - By a human: orbit feel, touch on a real phone, GPU frame rate on a low-end device, Safari and Firefox.
 - The "WebGL unavailable" fallback in a real browser without WebGL.
+
+## M8 upgrade: advanced 3D (2026-11-24)
+
+**Automated: 238 pass** (+31 vs 207; view3d tests reorganised).
+- Architecture (`structure.test.ts`): `cut`; room walls full height and inside the room; door opening exactly at `doorSegment` with a lintel from door height to wall height, frame and threshold, and no collider in the opening; ceilings and light panels; doorless rooms; wall settings clamped; hull outside the floor with the exit gap, lintel, threshold and exit sign; windows between sill and head, none near the exit, none when disabled or in a low habitat; slab, roof, columns; spawn clear of colliders even with the demo's obstructed exit; deterministic.
+- Furniture: every demo room furnished; items inside walls, non-overlapping, clear of the door; aisles between walls; type-appropriate items; tiny room stays empty; parts carry room/item/label and never exceed a low ceiling; item bounds.
+- Walker and modes (`walker.test.ts`): forward/strafe/diagonal speed; stops at walls and slides; no tunnelling at 40 m/s; can back out of a collider; bounds; mouse look pitch clamp; in the demo, walks through the Galley door but not through its wall; route following pose and end; mode defaults, overrides, cutaway sides, section plane.
+- Adapter: one instance per part, batched (<45 meshes); positions and colours; picking walls → room, furniture → item + room, hull → nothing; PBR material properties; modes change visibility/opacity without rebuilding; overlay layer toggles; dispose releases everything.
+- 200 zones: architecture 3.5–9 ms, overlays 0.6 ms, architecture + objects 15 ms, overlays for a selection change ~1 ms (Node, parallel run).
+
+**Build:** main bundle unchanged (344 kB); 3D chunk 601 kB (152 kB gzipped); GTAO + composer in separate chunks (~39 kB) loaded only on High.
+
+**Browser** (Chromium; the pane was hidden, so requestAnimationFrame ran at ~2 fps and timings are render calls, not frame rate):
+- Cutaway, Exterior (closed hull with windows), Section (X cut, grid not cut), all six modes switch; 13 layer toggles present.
+- Plan preset matches 2D. Real click on a bed selects "Bed · Crew quarters" and the room in the inspector.
+- Walkthrough: first-person view from the exit with door frames and routes; keys move; Esc leaves and restores the orbit camera. Route following for Crew quarters shows the HUD and moves along the route.
+- After an audit the summary reports 2 rule errors.
+- Five architecture rebuilds: GPU geometries 32 → 32, textures 5 → 5 (no leak). Demo render 0.4 ms.
+- 200 zones (`big200.json`): 35 draw calls, ~75k triangles, render 0.4 ms Medium / 1.1 ms High; opening the layout 196 ms.
+- 375 px: no horizontal overflow; toolbars wrap without overlapping; the settings panel stays on screen; walkthrough disabled with "Walkthrough needs a mouse and keyboard"; quality defaults to Low.
+- Console: no errors from the 3D view (errors seen came from synthetic test events dispatched on `window`).
+
+**Not tested:** mouse look under real pointer lock (scripted clicks don't grant it), walkthrough feel at real frame rate, a real phone GPU, Safari/Firefox, WebGL-unavailable fallback.

@@ -1,28 +1,42 @@
 import * as THREE from "three";
 import type { Box } from "./coords";
+import type { LayerKey, Overlay } from "./modes";
 import { COLORS, type SceneModel } from "./sceneModel";
+import type { Layer, Mat, Part, Structure } from "./structure";
 
-// THREE.JS ADAPTER (ORBITAL M8): scene model → Three.js objects. One InstancedMesh per kind of box
-// (per-instance colours), lines merged per kind, so the whole habitat is about a dozen draw calls.
-// Rebuilds create fresh objects and `dispose()` releases every geometry and material.
+// THREE.JS ADAPTER (ORBITAL M8, advanced 3D). Two independent builds:
+// - applyStructure: architecture parts → one InstancedMesh per (layer, material[, hull side]) with
+//   physically based materials. Rebuilt only when the layout or wall settings change.
+// - applyOverlays: analysis overlays → a few instanced meshes and merged lines. Rebuilt on selection,
+//   audit or preview changes (cheap).
+// View modes never rebuild anything: they toggle visibility, opacity and clipping on existing objects.
+// dispose() releases every geometry and material each build created.
 
-export type Built = { group: THREE.Group; pick: (object: THREE.Object3D, instanceId?: number) => string | null; dispose: () => void };
+export type Pick = { zoneId: string; itemId?: string; label?: string };
+export type Built = { group: THREE.Group; pick: (object: THREE.Object3D, instanceId?: number) => Pick | null; dispose: () => void };
+export type BuiltStructure = Built & {
+  materials: Record<Mat, THREE.Material>;
+  // Show/hide layers, cut away hull sides, set see-through opacity, without rebuilding.
+  apply: (layers: Record<LayerKey, boolean>, cutSides: string[], shellOpacity: number | null, wallOpacity: number | null) => void;
+};
 
 const unitBox = () => new THREE.BoxGeometry(1, 1, 1);
 
-function instanced(boxes: { box: Box; color: string; zoneId?: string }[], material: THREE.Material, name: string): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(unitBox(), material, Math.max(1, boxes.length));
+type Inst = { box: Box; color: string; zoneId?: string; itemId?: string; label?: string };
+function instanced(items: Inst[], material: THREE.Material, name: string): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(unitBox(), material, Math.max(1, items.length));
   mesh.name = name;
-  mesh.count = boxes.length;
+  mesh.count = items.length;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-  boxes.forEach((b, i) => {
+  items.forEach((b, i) => {
     m.compose(new THREE.Vector3(b.box.centre.x, b.box.centre.y, b.box.centre.z), q, new THREE.Vector3(Math.max(b.box.size.x, 1e-3), Math.max(b.box.size.y, 1e-3), Math.max(b.box.size.z, 1e-3)));
     mesh.setMatrixAt(i, m);
     mesh.setColorAt(i, c.set(b.color));
   });
-  mesh.userData.zoneIds = boxes.map((b) => b.zoneId ?? null);
+  mesh.userData.ids = items.map((b) => (b.zoneId ? { zoneId: b.zoneId, itemId: b.itemId, label: b.label } : null));
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
   return mesh;
 }
 
@@ -36,52 +50,121 @@ function lineSegments(polylines: { x: number; y: number; z: number }[][], color:
   return l;
 }
 
+const disposeAll = (group: THREE.Object3D) => group.traverse((o) => {
+  const any = o as THREE.Mesh;
+  any.geometry?.dispose();
+  const m = any.material as THREE.Material | THREE.Material[] | undefined;
+  (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => x.dispose());
+});
+
+// Physically based look per material class (restrained: matte walls, brushed metal, clear glass).
+// Lights and exit signs are unlit so they read as glowing; they still take per-instance colours.
+export function makeMaterials(): Record<Mat, THREE.Material> {
+  const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ color: "#ffffff", ...p });
+  return {
+    slab: std({ roughness: 0.95, metalness: 0 }),
+    floor: std({ roughness: 0.65, metalness: 0.05 }),
+    hull: std({ roughness: 0.45, metalness: 0.55 }),
+    wall: std({ roughness: 0.85, metalness: 0 }),
+    trim: std({ roughness: 0.4, metalness: 0.5 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false, clearcoat: 1, envMapIntensity: 1.5 }),
+    metal: std({ roughness: 0.32, metalness: 0.85 }),
+    fabric: std({ roughness: 0.95, metalness: 0 }),
+    plastic: std({ roughness: 0.5, metalness: 0 }),
+    plant: std({ roughness: 0.8, metalness: 0, emissive: new THREE.Color("#0b3d1c") }),
+    light: new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }),
+    exit: new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }),
+    emergency: std({ roughness: 0.5, metalness: 0.1, emissive: new THREE.Color("#3a0606") }),
+  };
+}
+
+const NO_SHADOW = new Set<Mat>(["glass", "light", "exit"]);
+const SIDED = new Set<Layer>(["shell", "windows"]);
+// Clickable architecture: anything that belongs to a room (walls, doors, floor finish, ceilings, furniture).
+const PICKABLE = new Set<Layer>(["floor", "walls", "doors", "ceilings", "furniture", "lighting"]);
+
+export function applyStructure(st: Structure): BuiltStructure {
+  const group = new THREE.Group();
+  group.name = "structure";
+  const materials = makeMaterials();
+  const buckets = new Map<string, { layer: Layer; mat: Mat; side?: string; parts: Part[] }>();
+  for (const p of st.parts) {
+    const side = SIDED.has(p.layer) || p.mat === "exit" ? p.side : undefined;
+    const key = `${p.layer}|${p.mat}|${side ?? ""}`;
+    const b = buckets.get(key) ?? buckets.set(key, { layer: p.layer, mat: p.mat, side, parts: [] }).get(key)!;
+    b.parts.push(p);
+  }
+  // Materials whose opacity a mode may change: one copy per layer group so walls and hull fade separately.
+  const fading = { shell: materials.hull, wall: materials.wall };
+  const roofMat = materials.hull.clone(), ceilingMat = materials.wall.clone();
+  for (const b of buckets.values()) {
+    const material = b.layer === "roof" ? roofMat : b.layer === "ceilings" && b.mat === "wall" ? ceilingMat : materials[b.mat];
+    const mesh = instanced(b.parts, material, `${b.layer}:${b.mat}${b.side ? `:${b.side}` : ""}`);
+    mesh.userData.layer = b.layer;
+    mesh.userData.side = b.side;
+    mesh.castShadow = !NO_SHADOW.has(b.mat) && b.layer !== "floor";
+    mesh.receiveShadow = !NO_SHADOW.has(b.mat);
+    group.add(mesh);
+  }
+  const setOpacity = (m: THREE.Material, o: number | null) => {
+    const want = o ?? 1, transparent = o !== null;
+    if (m.opacity === want && m.transparent === transparent) return;
+    m.opacity = want; m.transparent = transparent; m.depthWrite = !transparent; m.needsUpdate = true;
+  };
+  return {
+    group,
+    materials: { ...materials },
+    pick: (object, instanceId) => (PICKABLE.has(object.userData.layer) && instanceId !== undefined ? (object.userData.ids?.[instanceId] ?? null) : null),
+    apply: (layers, cutSides, shellOpacity, wallOpacity) => {
+      for (const o of group.children) o.visible = layers[o.userData.layer as Layer] !== false && !(o.userData.side && cutSides.includes(o.userData.side));
+      setOpacity(fading.shell, shellOpacity); setOpacity(roofMat, shellOpacity);
+      setOpacity(fading.wall, wallOpacity); setOpacity(ceilingMat, wallOpacity);
+    },
+    // Materials are shared between meshes: dispose geometries per mesh, materials once each.
+    dispose: () => { group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); [...Object.values(materials), roofMat, ceilingMat].forEach((m) => m.dispose()); },
+  };
+}
+
 export function applySceneModel(model: SceneModel): Built {
   const group = new THREE.Group();
+  group.name = "overlays";
   const mat = (opacity: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, transparent: opacity < 1, opacity, depthWrite: opacity >= 1, ...extra });
-
-  const floor = new THREE.Mesh(unitBox(), mat(1, { color: COLORS.floor }));
-  floor.name = "floor";
-  floor.position.set(model.floor.centre.x, model.floor.centre.y, model.floor.centre.z);
-  floor.scale.set(model.floor.size.x, model.floor.size.y, model.floor.size.z);
-  group.add(floor);
-
+  const add = (o: THREE.Object3D, overlay?: Overlay) => { o.userData.overlay = overlay; group.add(o); };
   const by = <T extends { kind: string }>(xs: T[], ...kinds: string[]) => xs.filter((x) => kinds.includes(x.kind));
-  group.add(instanced(by(model.solids, "hull"), mat(0.22), "hull"));
-  group.add(instanced(by(model.solids, "room-wall"), mat(0.92), "room-walls"));
-  group.add(instanced(by(model.solids, "door", "exit"), mat(1, { emissive: new THREE.Color("#203040") }), "openings"));
-  group.add(instanced(by(model.patches, "walk"), mat(0.55), "walkable"));
-  group.add(instanced(by(model.patches, "room-floor"), mat(0.35), "room-floors"));
-  group.add(instanced(by(model.patches, "exit-clear", "bottleneck"), mat(0.6), "floor-marks"));
-  group.add(instanced(by(model.volumes, "overlap", "obstruction").map((v) => ({ ...v, zoneId: v.zoneIds[0] })), mat(0.45), "violations"));
-  group.add(instanced(by(model.volumes, "ghost").map((v) => ({ ...v, zoneId: v.zoneIds[0] })), mat(0.22), "ghosts"));
-  group.add(instanced(model.markers.map((m) => ({ box: { centre: m.position, size: { x: 0.35, y: 0.35, z: 0.35 } }, color: COLORS.error, zoneId: m.zoneId })), mat(1, { emissive: new THREE.Color("#5a1010") }), "markers"));
 
-  // Selected room: white edges around its walls' volume.
+  add(instanced(by(model.patches, "walk"), mat(0.5), "walkable"), "analysis");
+  add(instanced(by(model.patches, "bottleneck"), mat(0.75), "bottlenecks"), "analysis");
+  add(instanced(by(model.patches, "exit-clear"), mat(0.5, { emissive: new THREE.Color("#0b3d2a") }), "exit-clear"), "safety");
+  add(instanced(by(model.patches, "room-error"), mat(0.45), "room-errors"), "safety");
+  add(instanced(model.solids, mat(1, { emissive: new THREE.Color("#5a1010") }), "doors-blocked"), "safety");
+  add(instanced(by(model.volumes, "overlap", "obstruction").map((v) => ({ ...v, zoneId: v.zoneIds[0] })), mat(0.45), "violations"), "safety");
+  add(instanced(model.markers.map((m) => ({ box: { centre: m.position, size: { x: 0.35, y: 0.35, z: 0.35 } }, color: COLORS.error, zoneId: m.zoneId })), mat(1, { emissive: new THREE.Color("#5a1010") }), "markers"), "safety");
+  add(instanced(by(model.volumes, "ghost").map((v) => ({ ...v, zoneId: v.zoneIds[0] })), mat(0.22), "ghosts"));
+
+  // Selected room: white edges around its volume.
   for (const v of by(model.volumes, "selected")) {
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(unitBox()), new THREE.LineBasicMaterial({ color: COLORS.selected }));
     e.name = "selected";
     e.position.set(v.box.centre.x, v.box.centre.y, v.box.centre.z);
     e.scale.set(v.box.size.x + 0.04, v.box.size.y + 0.04, v.box.size.z + 0.04);
-    group.add(e);
+    add(e);
   }
 
   const pl = (...kinds: string[]) => by(model.lines, ...kinds).map((l) => l.points);
-  group.add(lineSegments(pl("route", "preview-route"), COLORS.route, "routes"));
-  group.add(lineSegments(pl("route-narrow"), COLORS.narrow, "routes-narrow"));
-  group.add(lineSegments(pl("route-active"), COLORS.selected, "route-active"));
-  group.add(lineSegments(pl("preview-arrow"), COLORS.ghost, "preview-arrows"));
+  add(lineSegments(pl("route", "preview-route"), COLORS.route, "routes"), "routes");
+  add(lineSegments(pl("route-narrow"), COLORS.narrow, "routes-narrow"), "routes");
+  add(lineSegments(pl("route-active"), COLORS.selected, "route-active"), "routes");
+  add(lineSegments(pl("preview-arrow"), COLORS.ghost, "preview-arrows"));
 
-  // Only room walls, room floors and markers are clickable (they carry zone ids).
-  const pickable = new Set(["room-walls", "room-floors", "markers", "ghosts"]);
+  const pickable = new Set(["markers", "ghosts", "room-errors"]);
   return {
     group,
-    pick: (object, instanceId) => (pickable.has(object.name) && instanceId !== undefined ? (object.userData.zoneIds?.[instanceId] ?? null) : null),
-    dispose: () => group.traverse((o) => {
-      const any = o as THREE.Mesh;
-      any.geometry?.dispose();
-      const m = any.material as THREE.Material | THREE.Material[] | undefined;
-      (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => x.dispose());
-    }),
+    pick: (object, instanceId) => (pickable.has(object.name) && instanceId !== undefined ? (object.userData.ids?.[instanceId] ?? null) : null),
+    dispose: () => disposeAll(group),
   };
+}
+
+// Overlay groups follow the overlay layer toggles (routes / safety / analysis); ghosts and selection always show.
+export function applyOverlayVisibility(b: Built, layers: Record<LayerKey, boolean>) {
+  for (const o of b.group.children) o.visible = !o.userData.overlay || layers[o.userData.overlay as Overlay] !== false;
 }

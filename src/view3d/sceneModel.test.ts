@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audit } from "../domain/audit";
-import { analyseEgress, doorSegment, exitClearance } from "../domain/egress";
+import { analyseEgress, exitClearance } from "../domain/egress";
 import { demoScenario } from "../domain/sample";
 import type { HabitatScenario, HabitatZone, ZoneType } from "../domain/types";
 import { rectToBox, toScene, VIEW3D } from "./coords";
@@ -10,47 +10,19 @@ const T = "2026-01-01T00:00:00.000Z";
 const build = (s: HabitatScenario, extra: Partial<Parameters<typeof buildSceneModel>[0]> = {}) => buildSceneModel({ scenario: s, egress: analyseEgress(s), ...extra });
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 9);
 
-describe("scene model: rooms, doors, hull", () => {
+describe("overlays: exit and empty habitat", () => {
   const s = demoScenario(T);
-  const m = build(s);
-  it("each room gets a floor patch and inset walls; the door side is split around the opening", () => {
-    for (const z of s.zones) {
-      const walls = m.solids.filter((x) => x.kind === "room-wall" && x.zoneId === z.id);
-      expect(walls.length).toBeGreaterThanOrEqual(4); // 3 full sides + 1–2 pieces beside the door
-      expect(walls.length).toBeLessThanOrEqual(5);
-      for (const w of walls) close(w.box.size.y, s.habitat.clearHeight * VIEW3D.roomWallRatio);
-      expect(m.patches.filter((p) => p.kind === "room-floor" && p.zoneId === z.id)).toHaveLength(1);
-    }
-  });
-  it("the door strip is exactly the engine's door opening", () => {
-    const z = s.zones.find((x) => x.id === "z-food")!; // south door, centre (5.5, 2.5), 1 m wide
-    const [p, q] = doorSegment(z.rect, z.door!);
-    const door = m.solids.find((x) => x.kind === "door" && x.zoneId === z.id)!;
-    const a = toScene(s.habitat, p), b = toScene(s.habitat, q);
-    close(door.box.centre.x, (a.x + b.x) / 2);
-    close(door.box.size.x, b.x - a.x);
-    expect(door.color).toBe(COLORS.door);
-  });
-  it("the hull leaves exactly the exit opening open (west wall, y 3.5–4.5) and marks it green", () => {
-    const west = m.solids.filter((x) => x.kind === "hull" && x.box.centre.x < -6);
-    expect(west).toHaveLength(2);
-    const ends = west.map((w) => [w.box.centre.z - w.box.size.z / 2, w.box.centre.z + w.box.size.z / 2]).sort((u, v) => u[0] - v[0]);
-    close(ends[0][1], 3.5 - 4); // gap starts at 2D y 3.5 → scene z −0.5
-    close(ends[1][0], 4.5 - 4);
-    expect(m.solids.some((x) => x.kind === "exit")).toBe(true);
-    const clear = m.patches.find((p) => p.kind === "exit-clear")!;
+  it("the exit keep-clear area is the engine's exitClearance", () => {
+    const clear = build(s).patches.find((p) => p.kind === "exit-clear")!;
     expect(clear.box.size.x).toBe(exitClearance(s.exits[0], 12, 8).width);
   });
-  it("rooms without a door (older layouts) get four full walls and no door strip", () => {
-    const legacy = { ...s, zones: s.zones.map(({ door: _d, ...z }) => z as HabitatZone) };
-    const lm = build(legacy);
-    for (const z of legacy.zones) expect(lm.solids.filter((x) => x.kind === "room-wall" && x.zoneId === z.id)).toHaveLength(4);
-    expect(lm.solids.some((x) => x.kind === "door")).toBe(false);
-  });
-  it("an empty habitat is just floor, hull and exit", () => {
+  it("an empty habitat has no routes, markers or violations", () => {
     const e = build({ ...s, zones: [] });
-    expect(e.solids.every((x) => x.kind === "hull" || x.kind === "exit")).toBe(true);
-    expect(e.lines).toEqual([]);
+    expect([e.lines, e.markers, e.volumes, e.solids]).toEqual([[], [], [], []]);
+  });
+  it("wall height (3D setting) drives the selection and violation volume heights", () => {
+    const m = build(s, { selectedId: "z-sleep", wallHeight: 2.1 });
+    close(m.volumes.find((v) => v.kind === "selected")!.box.size.y, 2.1);
   });
 });
 
@@ -69,11 +41,13 @@ describe("scene model: safety overlays", () => {
     expect(o.zoneIds).toEqual(["z-medical"]);
     close(o.box.size.x, 0.5); close(o.box.size.z, 0.5); // x 1–1.5, y 4–4.5
   });
-  it("rooms with an error are red; a blocked door is red with a marker", () => {
-    expect(m.solids.filter((x) => x.zoneId === "z-medical" && x.kind === "room-wall").every((x) => x.flagged && x.color === COLORS.error)).toBe(true);
+  it("rooms with an error get a red floor tint; a blocked door gets a red threshold and a marker", () => {
+    expect(m.patches.filter((p) => p.kind === "room-error").map((p) => p.zoneId)).toContain("z-medical");
+    expect(build(s).patches.some((p) => p.kind === "room-error")).toBe(false); // no audit, no tint
     const blocked = { ...s, zones: s.zones.map((z) => (z.id === "z-food" ? { ...z, door: { side: "north" as const, offset: 1.5 } } : z)) };
     const bm = build(blocked);
-    expect(bm.solids.find((x) => x.kind === "door" && x.zoneId === "z-food")!.color).toBe(COLORS.blocked);
+    expect(bm.solids.find((x) => x.kind === "door-blocked" && x.zoneId === "z-food")!.color).toBe(COLORS.blocked);
+    expect(m.solids).toEqual([]); // no blocked doors in the demo
     expect(bm.markers).toEqual([expect.objectContaining({ kind: "door-blocked", zoneId: "z-food" })]);
   });
   it("bottleneck cells match the engine's bottlenecks", () => {
@@ -120,8 +94,8 @@ describe("scene model: 200 zones", () => {
     const t = performance.now();
     const m = buildSceneModel({ scenario: big, egress: eg });
     const ms = performance.now() - t;
-    expect(m.solids.filter((x) => x.kind === "room-wall").length).toBeGreaterThanOrEqual(800);
+    expect(m.lines.length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(50);
-    console.log(`scene model, 200 zones: ${ms.toFixed(1)} ms, ${m.solids.length} solids, ${m.patches.length} patches, ${m.lines.length} lines`);
+    console.log(`overlays, 200 zones: ${ms.toFixed(1)} ms, ${m.patches.length} patches, ${m.lines.length} lines`);
   });
 });

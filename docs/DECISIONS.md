@@ -143,3 +143,15 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **The 3D view uses the layout frozen during 2D drags** and the same audit findings as 2D (only when the audit is not stale).
 
 **Reason:** the approved design (docs/3D_DESIGN.md); minimal dependencies; two views that cannot disagree.
+
+## D-023 — Advanced 3D (M8 upgrade)
+
+**Decision:**
+- **No schema change.** Wall height, thickness and windows are per-session view settings; furniture is derived from zone type and size. Saved layouts and exports are untouched.
+- **No new dependency.** Walkthrough uses the Pointer Lock API directly; ambient occlusion and the environment map come from `three/examples/jsm` (already shipped with `three`).
+- **Architecture and overlays are separate builds**, so selection, audit and preview changes never rebuild walls and furniture; modes and layers never rebuild anything.
+- **Furniture is deterministic and conservative**: wall-mounted, keeps a door keep-clear area and aisles, skips what does not fit. It is decorative and never feeds any rule.
+- **Cutaway is the default mode**, because it shows rooms, furniture and overlays together; Exterior shows the closed hull.
+- **Walkthrough is keyboard-complete** (arrows turn) so it works without pointer lock; it is disabled on touch-only devices.
+
+**Reason:** the user's constraints (no schema change unless necessary, explain any dependency, don't break 2D/safety/optimizer); keep 3D cheap to update while editing.

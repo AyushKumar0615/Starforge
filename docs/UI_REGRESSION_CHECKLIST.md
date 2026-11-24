@@ -93,3 +93,10 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 7. **Preview:** an optimizer **Preview** shows ghost volumes and an arrow in 3D; Escape clears it.
 8. **200 zones:** with `docs/fixtures/big200.json`, orbiting is smooth.
 9. **Mobile:** at 375 px the 3D view fits, the preset buttons are tappable, and touch orbit/zoom works.
+10. **Modes:** each of Exterior, Interior, Cutaway, Section, Transparent, Structural looks as its tooltip says. In Cutaway, orbiting removes the hull walls on the camera side. In Section, the slider moves the cut.
+11. **Layers & settings:** each layer checkbox hides/shows its part; choosing another mode resets them. Wall height and thickness sliders change the walls; furniture never pokes through the ceiling.
+12. **Furniture:** every room has type-appropriate furniture that does not block its door. Clicking an item shows "Item · Room" and selects the room in 2D.
+13. **Walkthrough:** **Walk through** starts inside the exit. Click the view to look with the mouse; WASD moves, arrows turn, Shift is faster. Walls stop you; doorways let you through. Esc returns to the previous camera.
+14. **Exit route:** select a room, then **Walk exit route** follows its route to the exit and stops with "Reached the exit."
+15. **Quality:** High adds soft contact shadows (ambient occlusion) with no console errors; Low removes shadows.
+16. **Sync:** move a room in 2D, switch to 3D: walls, door and furniture follow. Optimizer Preview ghosts still appear.
