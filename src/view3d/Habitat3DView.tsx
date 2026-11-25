@@ -12,7 +12,7 @@ import { cutawaySides, MODE_HELP, MODE_LABELS, modeSpec, OVERLAYS, sectionPlane,
 import { toScene, VIEW3D } from "./coords";
 import { AIR_METRIC_LABEL, AIR_METRICS, airColor, type AirMetric } from "./atmosphereView";
 import type { NodeValues } from "../sim/atmosphere";
-import { doorColliders, doorTarget, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
+import { doorColliders, doorTargetWith, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
 import { groundShades, LIGHTING, LIGHTING_LABEL, milkyWay, starColours, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
 import { CROUCH, exitDistanceAt, GAIT, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type Gravity, type NavWorld, type Transfer } from "./navigation";
 import { atExit, drillResult, nearestLights, roomAt, SIM_LABEL, simState, sunAt, type SimMode } from "./simulation";
@@ -23,7 +23,7 @@ import { colourTexture, earthData, moonData, setDetail as setSurface, withDetail
 import { prng } from "../optimize/prng";
 import { EQUIPMENT, equipmentOf, nearestEquipment, statusColor, zoneOfItem, type EquipmentAction } from "./equipment";
 import { Immersive } from "./immersiveScene";
-import { BOOM, boomLength } from "./crewNav";
+import { BOOM, boomCamera, boomLength, stepBoom } from "./crewNav";
 import { equipmentUnits, extendWorld, unitCommand, unitStatus, type UnitKind } from "./immersive";
 import type { ImmersiveInput } from "./immersiveInput";
 import type { MissionAction } from "../mission/mission";
@@ -841,7 +841,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         const a = astro.current, here = a && a.floorId === st.floor.id ? a : null;
         const ov = isolatedRef.current.has(d.zoneId) ? "closed" : doorOverride.current.get(k);
         // M17: in automatic mode a door also opens for a crew figure walking through it.
-        const target = Math.max(doorTarget(d, here, doorModeRef.current, ov), ...(here ? (imm.current?.crewOn(st.floor.id) ?? []).map((c) => doorTarget(d, c, doorModeRef.current, ov)) : []));
+        const target = doorTargetWith(d, here, here ? imm.current?.crewOn(st.floor.id) ?? [] : [], doorModeRef.current, ov);
         const next = stepDoor(cur, target, dt);
         if (next !== cur) { openness.current.set(k, next); changed = true; moving = true; }
       }
@@ -987,8 +987,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         const fl = world.floors.get(a.floorId), back = { x: -fwd.x, z: -fwd.z };
         const shutHere = doorColliders(leavesOf(a.floorId), (dl) => openness.current.get(leafKey(a.floorId, dl)) ?? 1); // closed doors block the camera too
         const want = fl ? boomLength(fl.index, a, back, BOOM.length, shutHere) : BOOM.length;
-        boom = want < boom ? want : boom + (want - boom) * Math.min(1, dt * 3);
-        const goal = new THREE.Vector3(a.x + back.x * boom, feet + Math.min(BOOM.height, eyeOf(a.floorId) + 0.5), a.z + back.z * boom);
+        boom = stepBoom(boom, want, dt);
+        const c = boomCamera(a, back, feet, eyeOf(a.floorId), boom), goal = new THREE.Vector3(c.x, c.y, c.z);
         if (!thirdWas) t.camera.position.copy(goal); else t.camera.position.lerp(goal, Math.min(1, dt * 12));
         thirdWas = true;
         t.camera.lookAt(a.x, feet + 1.4, a.z);

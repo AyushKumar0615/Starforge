@@ -22,6 +22,14 @@ export function doorTarget(d: DoorLeaf, walker: { x: number; z: number } | null,
   return Math.hypot(walker.x - c.x, walker.z - c.z) <= DOOR.reach ? 1 : 0;
 }
 
+// M17: in automatic mode a door also opens for crew figures near it, but only while the astronaut walks on this
+// storey (with nobody walking, every door is already open in the overview). Locks, overrides and fixed modes win.
+export function doorTargetWith(d: DoorLeaf, walker: { x: number; z: number } | null, crew: { x: number; z: number }[], mode: DoorMode, override?: "open" | "closed"): 0 | 1 {
+  const own = doorTarget(d, walker, mode, override);
+  if (own || !walker) return own;
+  return crew.some((c) => doorTarget(d, c, mode, override) === 1) ? 1 : 0;
+}
+
 // Moves openness towards the target at DOOR.speed per second.
 export function stepDoor(open: number, target: number, dt: number): number {
   const d = DOOR.speed * dt;

@@ -19,6 +19,9 @@ export const BODY = { hip: 0.92, thigh: 0.44, shin: 0.44, shoulder: 1.44, upperA
 // Joint angles (radians) for a posture. Positive hip/shoulder swings the limb forward (towards −Z, the facing
 // direction); knees bend backward (negative); elbows bend forward (positive). Pure, so it is unit-tested.
 export type Joints = { dy: number; pitch: number; lean: number; bob: number; hip: [number, number]; knee: [number, number]; shoulder: [number, number]; elbow: [number, number] };
+// Crouch: thighs 1.1 rad forward, shins 0.7 rad back, which puts the feet on the floor at the crouch height
+// (dy −0.33); thigh + shin vertical reach in thigh lengths, kept constant while walking crouched.
+const CROUCH_HIP = 1.1, CROUCH_REACH = Math.cos(1.1) + Math.cos(-0.7);
 export function joints(posture: Posture, a: number, time: number): Joints {
   const j: Joints = { dy: 0, pitch: 0, lean: 0, bob: 0, hip: [a, -a], knee: [-1.1 * Math.max(0, -a), -1.1 * Math.max(0, a)], shoulder: [-a * 0.8, a * 0.8], elbow: [0.15 + 0.4 * Math.max(0, a), 0.15 + 0.4 * Math.max(0, -a)] };
   switch (posture) {
@@ -26,7 +29,11 @@ export function joints(posture: Posture, a: number, time: number): Joints {
     case "run": { const s = 0.75 * Math.sin(time * 9); return { ...j, hip: [s, -s], knee: [-0.3 - 1.3 * Math.max(0, -s), -0.3 - 1.3 * Math.max(0, s)], shoulder: [-s * 0.9, s * 0.9], elbow: [1.4, 1.4], bob: 0.04 * Math.abs(Math.sin(time * 9)), lean: -0.12 }; }
     case "sit": return { ...j, dy: -0.45, hip: [Math.PI / 2, Math.PI / 2], knee: [-Math.PI / 2, -Math.PI / 2], shoulder: [0.35, 0.35], elbow: [0.8, 0.8] };
     case "kneel": { const w = 0.25 * Math.sin(time * 5); return { ...j, dy: -0.41, hip: [0, Math.PI / 2], knee: [-Math.PI / 2, -Math.PI / 2], shoulder: [1.2 + w, 1.0 - w], elbow: [0.5, 0.6], lean: -0.25 }; } // one knee down, working on a unit
-    case "crouch": return { ...j, dy: -0.33, hip: [1.1, 1.1], knee: [-1.8, -1.8], shoulder: [0.6, 0.6], elbow: [1.0, 1.0], lean: -0.35 };
+    case "crouch": { // M17.3: crouch-walk; each knee is solved so its foot stays on the floor while the hips swing
+      const hip: [number, number] = [CROUCH_HIP + 0.45 * a, CROUCH_HIP - 0.45 * a];
+      const knee = hip.map((h) => -Math.acos(Math.min(1, Math.max(-1, CROUCH_REACH - Math.cos(h)))) - h) as [number, number];
+      return { ...j, dy: -0.33, hip, knee, shoulder: [0.6 - 0.4 * a, 0.6 + 0.4 * a], elbow: [1.0, 1.0], lean: -0.35 };
+    }
     case "lie": return { ...j, dy: 0.55, pitch: -Math.PI / 2, hip: [0, 0], knee: [0, 0], shoulder: [0.08, 0.08], elbow: [0.1, 0.1] }; // on a bunk, along the facing direction
     default: return j;
   }

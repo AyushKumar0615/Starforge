@@ -148,3 +148,16 @@ Memory: before, each A* search allocated 3.15 MB (200 rooms) or 11.86 MB (800 ro
 - Coarse routes can be slightly less direct than 0.1 m routes, and weighted A* routes may be up to 1.3× the shortest before smoothing. This is visual only; the evacuation analysis is unaffected.
 - With crew animation switched off, queued routes are computed when animation is switched back on. Figures did not walk with animation off before this change either.
 - The browser check only confirmed a mission runs in the 3D view without errors. The crew in that saved mission are evacuated, so visible re-routing at scale was not watched.
+
+## 9. M17.3 review fixes 5–7 (2026-11-26)
+- **3D view logic under test (finding 5).** The door rule for crew and the camera-boom smoothing were inline in the view. They are now pure functions used by the view (same behaviour): `doorTargetWith` in `doors.ts` (doors open for crew figures only while the astronaut walks on that storey; locks, overrides and fixed modes win), and `stepBoom` / `boomCamera` in `crewNav.ts`. New tests:
+  - the door rule in every mode;
+  - an astronaut backing away from a shut door frame by frame: the camera stays on the astronaut's side, the boom never grows faster than allowed, and the camera stays under a 2.4 m ceiling;
+  - crew routing through the whole layer: a figure walking between ground-floor room pairs is sampled every frame and never inside furniture, units or walls, except within 0.9 m of the seat or bunk it starts or ends at.
+- **Edge case found by the new camera test:** with the astronaut right against a shut door, the boom minimum (0.35 m) put the camera 5 cm past the door. The minimum is now 0.2 m, no more than the closest a walker gets to a door (0.25 m radius plus half a door leaf). At that distance the camera sits inside the astronaut's backpack: the view stays on the right side of the door but is cluttered.
+- **Crouch-walking (finding 6).** The crouch pose ignored the walking swing, so the figure glided with frozen legs. The hips now swing (±0.45 × swing). Each knee is solved so its foot stays on the floor: shin angle = −acos(reach − cos(hip)), with the crouch's thigh-plus-shin vertical reach kept constant. Arms swing too. Test: both feet within 8 cm of the floor across the swing, the foot travels more than 15 cm, knees always bend backwards, and the standing crouch pose is unchanged.
+- **Antenna aim (finding 7).** On the Moon and in orbit the dish now uses the same direction where Earth is drawn in the sky (`SKY[place].earth.dir`). Mars and the Earth site keep an illustrative relay direction. Test: the aim is the very same array as the sky's, and the dish in the layer points along it.
+
+Measured after these changes, isolated runs: routing on 200 rooms 23.2–23.7 ms and on 800 rooms 88–91 ms per 40 moves, worst frame 4.4–4.5 ms (unchanged from §8); panels still 2 draw calls per storey (§7).
+
+Not verified: crouch-walking was checked in the browser only for errors (from the close third-person camera the legs are out of view); leg motion is verified by the joint test, not by eye.

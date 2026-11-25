@@ -7,10 +7,12 @@ import { missionImmersive } from "./immersiveInput";
 import { makeMaterials } from "./applyScene";
 import { BODY, joints, makeAstronaut } from "./astronaut";
 import { toScene } from "./coords";
-import { BOOM, boomLength, buildGrid, CREW_NAV, findPath, isFree, lineFree, Router, routeStats } from "./crewNav";
+import { BOOM, boomCamera, boomLength, buildGrid, CREW_NAV, findPath, isFree, lineFree, Router, routeStats, stepBoom } from "./crewNav";
+import { doorColliders, doorTargetWith } from "./doors";
+import { SKY } from "./terrain";
 import { milkyWay, starColours } from "./environment";
 import { layoutFurniture, placeFurniture } from "./furniture";
-import { along, antennaSpot, airlocks, crewPath, equipmentUnits, extendWorld, PANEL, roomPanels, type PlanPoint } from "./immersive";
+import { along, antennaAim, antennaSpot, airlocks, crewPath, equipmentUnits, extendWorld, PANEL, roomPanels, type PlanPoint } from "./immersive";
 import { DETAIL, detailData, earthData, moonData, patchShader, sampleDetail, solarCellData, type DetailKind } from "./materials";
 import { antenna, interiorUnit, unitMaterials } from "./models";
 import { ColliderIndex, navWorld } from "./navigation";
@@ -394,4 +396,82 @@ describe("crew routing performance (M17.2)", () => {
       expect(total).toBeLessThan(name === "800 rooms" ? 600 : 300); // generous under parallel load
     }
   }, 60000);
+});
+
+
+describe("3D view logic and review fixes 5–7 (M17.3)", () => {
+  const s = demoBuilding(T), sts = buildStoreys(s, defaultWallSettings(s)), world = extendWorld(navWorld(s, sts), s, equipmentUnits(s));
+  const leaf = sts.find((x) => x.floor.id === "ground")!.structure.doors[0], at = { x: leaf.box.centre.x, z: leaf.box.centre.z }, far = { x: at.x + 20, z: at.z };
+  it("doors: open for a crew figure near them only while the astronaut walks on that storey; locks, overrides and fixed modes win", () => {
+    expect(doorTargetWith(leaf, far, [], "auto")).toBe(0); // astronaut far away, no crew: shut
+    expect(doorTargetWith(leaf, far, [at], "auto")).toBe(1); // a crew member at the door opens it
+    expect(doorTargetWith(leaf, null, [], "auto")).toBe(1); // nobody walking: overview keeps doors open
+    expect(doorTargetWith(leaf, far, [at], "auto", "closed")).toBe(0);
+    expect(doorTargetWith(leaf, far, [at], "closed")).toBe(0);
+    expect(doorTargetWith({ ...leaf, locked: true }, at, [at], "open")).toBe(0);
+  });
+  it("camera: the boom shortens at once behind a shut door, eases back out, and the camera never ends up past the door", () => {
+    // Astronaut walks away from a shut door with the door behind; the camera stays on the astronaut's side.
+    const fl = world.floors.get("ground")!, shut = doorColliders([leaf], () => 0), c0 = shut[0];
+    const alongX = c0.maxX - c0.minX > c0.maxZ - c0.minZ; // door spans x: it separates along z
+    const n = alongX ? { x: 0, z: 1 } : { x: 1, z: 0 }; // try both sides of the door
+    for (const sgn of [1, -1]) {
+      let boom: number = BOOM.length;
+      for (let k = 0; k < 30; k++) {
+        const d = 0.28 + k * 0.02, a = { x: at.x + n.x * sgn * d, z: at.z + n.z * sgn * d }, back = { x: -n.x * sgn, z: -n.z * sgn };
+        const want = boomLength(fl.index, a, back, BOOM.length, shut);
+        const prev = boom; boom = stepBoom(boom, want, 1 / 30);
+        expect(boom).toBeLessThanOrEqual(Math.max(want, prev) + 1e-9);
+        const cam = boomCamera(a, back, 0, 1.6, boom);
+        expect((cam.x - at.x) * n.x * sgn + (cam.z - at.z) * n.z * sgn, `side ${sgn} step ${k}`).toBeGreaterThan(0); // same side as the astronaut
+        expect(cam.y).toBeLessThanOrEqual(2.1 + 1e-9); // below a 2.4 m ceiling
+      }
+    }
+    expect(stepBoom(0.5, 2.4, 1 / 30)).toBeGreaterThan(0.5); expect(stepBoom(0.5, 2.4, 1 / 30)).toBeLessThan(2.4); expect(stepBoom(2, 0.6, 1 / 30)).toBe(0.6);
+  });
+  it("crew routing in the layer: a figure moving between rooms never passes through furniture, units or walls on the way", async () => {
+    const { Immersive } = await import("./immersiveScene");
+    const floors = new Map(floorsOf(s).map((f) => [f.id, { group: new THREE.Group() }])), I = new Immersive(() => floors);
+    I.setNav(world);
+    const fl = world.floors.get("ground")!, cs = [...fl.colliders, ...(world.obstacles.get("ground") ?? [])];
+    const base = { scenario: s, ls: null, generationKW: 0, batteryFrac: 0, sunDir: { x: 0, y: 1 }, repairs: [], rooms: null, flows: [], fire: null, breach: null, smokeFallback: null, wallHeight: 2.4, overall: "nominal" as const };
+    const zs = floorScenario(s, "ground").zones, c = (z: typeof zs[0]) => ({ x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 });
+    let checked = 0;
+    for (let k = 0; k < zs.length; k++) {
+      const A = zs[k], B = zs[(k + 3) % zs.length], crew = (p: { x: number; y: number }) => [{ id: "c", name: "c", role: "engineer" as const, activity: "work" as const, health: 100, fatigue: 0, outside: false, room: null, floorId: "ground", ...p }];
+      I.setData({ ...base, crew: crew(c(A)) }, `k${k}`); I.animate(0); I.setData({ ...base, crew: crew(c(B)) }, `k${k}`);
+      const a = toScene(s.habitat, c(A)), b = toScene(s.habitat, c(B));
+      for (let f = 0; f < 400; f++) {
+        I.animate(1 / 60);
+        const p = I.crewWorld("c")!;
+        if (Math.hypot(p.x - a.x, p.z - a.z) < 0.9 || Math.hypot(p.x - b.x, p.z - b.z) < 0.9) continue; // the short hop off a seat or bunk
+        expect(cs.some((q) => p.x > q.minX + 0.02 && p.x < q.maxX - 0.02 && p.z > q.minZ + 0.02 && p.z < q.maxZ - 0.02), `${A.name} → ${B.name}`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(200);
+    I.dispose();
+  });
+  it("fix 6: crouch-walking swings the hips and keeps both feet on the floor (no sliding)", () => {
+    const foot = (j: ReturnType<typeof joints>, i: number) => ({ y: BODY.hip + j.dy - BODY.thigh * Math.cos(j.hip[i]) - BODY.shin * Math.cos(j.hip[i] + j.knee[i]), z: -(BODY.thigh * Math.sin(j.hip[i]) + BODY.shin * Math.sin(j.hip[i] + j.knee[i])) });
+    const zs: number[] = [];
+    for (const a of [-0.5, -0.25, 0, 0.25, 0.5]) {
+      const j = joints("crouch", a, 0);
+      for (const i of [0, 1]) { const f = foot(j, i); expect(Math.abs(f.y), `a=${a} leg ${i}`).toBeLessThan(0.08); expect(j.knee[i]).toBeLessThan(0); }
+      zs.push(foot(j, 0).z);
+    }
+    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(0.15); // the foot travels with the swing (before: fixed legs)
+    expect(joints("crouch", 0, 0)).toMatchObject({ hip: [1.1, 1.1] }); // standing still crouched: unchanged pose
+  });
+  it("fix 7: the antenna aims at the Earth drawn in the sky (one source), in the layer too", async () => {
+    expect(antennaAim("lunar")).toBe(SKY.lunar.earth!.dir);
+    expect(antennaAim("orbit")).toBe(SKY.orbit.earth!.dir);
+    expect(antennaAim("mars")).toHaveLength(3); expect(antennaAim("earth")).toHaveLength(3);
+    const { Immersive } = await import("./immersiveScene");
+    const floors = new Map(floorsOf(s).map((f) => [f.id, { group: new THREE.Group() }])), I = new Immersive(() => floors);
+    I.setData({ scenario: s, ls: null, generationKW: 0, batteryFrac: 0, sunDir: { x: 0, y: 1 }, repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null, wallHeight: 2.4, overall: "nominal", surroundings: "lunar" }, "k");
+    const ant = floors.get("ground")!.group.children.find((o) => o.name === "antenna")!, dish = ant.children.find((c) => c.type === "Group")!;
+    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(dish.quaternion).dot(new THREE.Vector3(...SKY.lunar.earth!.dir).normalize())).toBeCloseTo(1, 6);
+    I.dispose();
+  });
 });

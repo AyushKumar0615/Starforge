@@ -7,6 +7,8 @@ import { buildNetwork } from "../sim/atmosphere";
 import { isRunning, type LsState, type SystemKey } from "../sim/lifeSupport";
 import { toScene } from "./coords";
 import { stairPlan } from "./stairs";
+import { SKY } from "./terrain";
+import type { Surroundings } from "./environment";
 import { placeFurniture } from "./furniture";
 import { ColliderIndex, type NavWorld } from "./navigation";
 import { HULL, type Collider } from "./structure";
@@ -286,5 +288,7 @@ export function roomPanels(s: HabitatScenario, wallT = WALL_T): RoomPanel[] {
 
 // COMMUNICATIONS ANTENNA (M17): beyond the north-east hull corner (clear of airlocks and the power system),
 // aimed at Earth where Earth is in the sky (from the Moon; below in orbit); elsewhere at an illustrative relay.
-export const ANTENNA_AIM: Record<"lunar" | "mars" | "orbit" | "earth", [number, number, number]> = { lunar: [-0.45, 0.62, -0.64], orbit: [0, -1, 0], mars: [0.3, 0.5, -0.8], earth: [0.2, 0.8, -0.55] };
+// M17.3: where Earth is drawn in the sky (terrain.ts SKY) is the single source, so the dish follows it.
+const RELAY: Record<"mars" | "earth", [number, number, number]> = { mars: [0.3, 0.5, -0.8], earth: [0.2, 0.8, -0.55] };
+export const antennaAim = (k: Surroundings): [number, number, number] => SKY[k].earth?.dir ?? RELAY[k as "mars" | "earth"] ?? [0, 1, 0];
 export const antennaSpot = (s: HabitatScenario) => ({ x: s.habitat.width + HULL.thickness + 3, y: -HULL.thickness - 3 });

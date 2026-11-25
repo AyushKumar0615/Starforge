@@ -10,7 +10,7 @@ import { makeAstronaut } from "./astronaut";
 import { fromScene, toScene } from "./coords";
 import { ROUTE_BUDGET_MS, Router } from "./crewNav";
 import {
-  AIRLOCK, airlocks, airlockSpot, along, ANTENNA_AIM, antennaSpot, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, roomPanels, smokeOpacity,
+  AIRLOCK, airlocks, airlockSpot, along, antennaAim, antennaSpot, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, roomPanels, smokeOpacity,
   solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, PANEL, type PlanPoint, type RoomPanel, type Unit,
 } from "./immersive";
 import { withDetail } from "./materials";
@@ -227,7 +227,7 @@ export class Immersive {
     if (this.antennaObj) { disposeTree(this.antennaObj); this.antennaObj = null; }
     const g0 = this.floor(GROUND_ID);
     if (!g0) return;
-    const a = antenna(new THREE.Vector3(...ANTENNA_AIM[d.surroundings ?? "orbit"]));
+    const a = antenna(new THREE.Vector3(...antennaAim(d.surroundings ?? "orbit")));
     a.position.copy(this.scene(antennaSpot(d.scenario)));
     g0.add(a); this.antennaObj = a;
   }

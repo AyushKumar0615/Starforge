@@ -575,3 +575,13 @@ See docs/M17_REALISTIC3D.md §8 (before/after tables).
 
 ### Manual QA still required
 Checklist Q.7 with a large layout and a running mission at high speed: no visible stall at shift changes.
+
+
+## M17.3: review fixes 5–7 (2026-11-26)
+
+### Automated (Vitest): 480 pass (+5)
+- `view3d/m17.test.ts` "3D view logic and review fixes 5–7": door rule for crew (auto, overrides, closed mode, locks, nobody walking); camera boom against a shut door frame by frame (side, smoothing, ceiling); crew figure walking through the layer never inside a collider; crouch-walk feet on the floor while the feet travel; antenna aim shares the sky's Earth direction and the dish points along it.
+- Routing and panel benchmarks re-run in isolation: unchanged (see docs/M17_REALISTIC3D.md §9).
+
+### Manual QA still required
+Checklist Q.6: crouch-walk in third person (C, then T): legs step, no gliding; against a closed door the camera stays on your side.

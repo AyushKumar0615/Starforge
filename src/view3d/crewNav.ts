@@ -154,7 +154,7 @@ export class Router {
 
 // THIRD-PERSON CAMERA BOOM (M17): how far the camera can sit behind the astronaut (from `o` along unit `dir`)
 // before a wall, door frame or furniture box gets in the way, minus a small clearance; never below `min`.
-export const BOOM = { length: 2.6, height: 2.2, clearance: 0.2, min: 0.35 };
+export const BOOM = { length: 2.6, height: 2.2, clearance: 0.2, min: 0.2 }; // min (M17.3): ≤ the closest a walker gets to a door (0.25 m radius + half a leaf), so the camera stays on its side
 // `extra`: colliders that change during the walk (shut door leaves), which the static index does not hold.
 export function boomLength(index: { query: (minX: number, maxX: number, minZ: number, maxZ: number) => Collider[] }, o: P, dir: P, max = BOOM.length, extra: Collider[] = []): number {
   const ex = o.x + dir.x * max, ez = o.z + dir.z * max;
@@ -170,3 +170,8 @@ export function boomLength(index: { query: (minX: number, maxX: number, minZ: nu
   }
   return Math.max(BOOM.min, t - BOOM.clearance);
 }
+
+// Boom length over time: shortens at once when something gets in the way (never inside a wall for a frame),
+// eases back out at 3/s; and the camera goal behind the astronaut at that length (feet: floor height under them).
+export const stepBoom = (boom: number, want: number, dt: number) => (want < boom ? want : boom + (want - boom) * Math.min(1, dt * 3));
+export const boomCamera = (a: P, back: P, feet: number, eye: number, boom: number) => ({ x: a.x + back.x * boom, y: feet + Math.min(BOOM.height, eye + 0.5), z: a.z + back.z * boom });
