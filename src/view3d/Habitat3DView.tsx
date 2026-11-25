@@ -985,7 +985,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         // M17: the boom shortens at once when a wall is behind the astronaut and eases back out; the camera
         // follows with damping (no clipping into walls in small rooms).
         const fl = world.floors.get(a.floorId), back = { x: -fwd.x, z: -fwd.z };
-        const want = fl ? boomLength(fl.index, a, back, BOOM.length) : BOOM.length;
+        const shutHere = doorColliders(leavesOf(a.floorId), (dl) => openness.current.get(leafKey(a.floorId, dl)) ?? 1); // closed doors block the camera too
+        const want = fl ? boomLength(fl.index, a, back, BOOM.length, shutHere) : BOOM.length;
         boom = want < boom ? want : boom + (want - boom) * Math.min(1, dt * 3);
         const goal = new THREE.Vector3(a.x + back.x * boom, feet + Math.min(BOOM.height, eyeOf(a.floorId) + 0.5), a.z + back.z * boom);
         if (!thirdWas) t.camera.position.copy(goal); else t.camera.position.lerp(goal, Math.min(1, dt * 12));

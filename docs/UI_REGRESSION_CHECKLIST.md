@@ -226,8 +226,8 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 3. **Equipment:** each unit is recognisable (O₂ vessels, scrubber cartridges behind glass, recycler drum and sight glass, thermal fins, ventilation grille and fan); status light, fan, sparks and repair bar behave as in section P.
 4. **Exterior:** solar arrays (cell grid, truss, gimbal) tilt with the sun; battery rack, radiator, antenna (aimed at Earth from the Moon); airlock with ribs, hatch ring and hand wheel, handrails and light strips.
 5. **Room panels:** a panel beside each door; green / amber / red with the room's status in a room-level mission, purple when isolated.
-6. **Astronaut:** knees and elbows bend while walking, sitting puts feet on the floor, kneeling puts one knee down, lying on bunks; third person: in small rooms the camera never goes through a wall and moves smoothly.
-7. **Crew movement:** figures walk around furniture and units (not through them), turn smoothly, climb stairs step by step; doors open for them while you walk in automatic door mode.
+6. **Astronaut:** knees and elbows bend while walking, sitting puts feet on the floor, kneeling puts one knee down, lying on bunks; third person: in small rooms the camera never goes through a wall and moves smoothly; with a door closed behind you (F) the camera stays on your side of it (M17.1).
+7. **Crew movement:** figures walk around furniture and units (not through them), turn smoothly, climb stairs step by step; doors open for them while you walk in automatic door mode; at high playback speed a figure re-routed on a stair never drops to the floor (M17.1).
 8. **Room lights:** Layers & settings → Room lights: each room on the edited storey switches; All on / All off; emergency red still overrides.
 9. **Planets:** Moon: regolith ground with grain, craters and boulders, Earth in the sky; Mars: sand ripples, red boulders, drifting dust, Phobos; Earth site: grass, a few rocks, the Moon; orbit: textured Earth below with a blue rim, coloured stars and a Milky Way band.
 10. **Performance:** on the MacBook Air, Medium stays smooth with the three-deck fire mission; if not, Low is usable.

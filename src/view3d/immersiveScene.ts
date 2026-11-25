@@ -11,10 +11,10 @@ import { fromScene, toScene } from "./coords";
 import { buildGrid, findPath, type Grid } from "./crewNav";
 import {
   AIRLOCK, airlocks, airlockSpot, along, ANTENNA_AIM, antennaSpot, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, roomPanels, smokeOpacity,
-  solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, PANEL, type PlanPoint, type Unit,
+  solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, PANEL, type PlanPoint, type RoomPanel, type Unit,
 } from "./immersive";
 import { withDetail } from "./materials";
-import { airlockDetail, antenna, batteryBank, controlPanel, interiorUnit, radiator, solarArray, unitMaterials } from "./models";
+import { airlockDetail, antenna, batteryBank, interiorUnit, panelGeometry, radiator, solarArray, unitMaterials } from "./models";
 import type { NavWorld } from "./navigation";
 import type { Surroundings } from "./environment";
 
@@ -58,8 +58,12 @@ export class Immersive {
   private airlockKey = "";
   private data: ImmersiveData | null = null;
   private time = 0;
-  private panels: { zoneId: string; screen: THREE.MeshStandardMaterial; group: THREE.Group }[] = [];
+  // Room panels: per storey one instanced body mesh and one instanced screen mesh (shared geometry/materials).
+  private panels: { zoneId: string; floorId: string; index: number; status: string }[] = [];
+  private panelMeshes = new Map<string, { body: THREE.InstancedMesh; screen: THREE.InstancedMesh }>();
+  private panelShared: { body: THREE.BufferGeometry; screen: THREE.BufferGeometry; bodyMat: THREE.Material; screenMat: THREE.Material } | null = null;
   private panelKey = "";
+  private panelList: RoomPanel[] | null = null;
   private antennaObj: THREE.Group | null = null;
   private antennaKey = "";
   private nav: NavWorld | null = null;
@@ -175,27 +179,42 @@ export class Immersive {
   // ROOM CONTROL PANELS: screen colour = the room's live status (M15 room-level missions: nominal / caution /
   // unsafe, purple when isolated); without room-level data, the habitat's overall life-support status.
   private buildPanels(storeysKey: string) {
-    const s = this.data!.scenario, list = roomPanels(s), key = storeysKey + JSON.stringify(list);
-    if (key !== this.panelKey) {
-      this.panelKey = key;
-      this.panels.forEach((p) => disposeTree(p.group)); this.panels = [];
-      for (const p of list) {
-        const parent = this.floor(p.floorId);
+    const s = this.data!.scenario, list = roomPanels(s);
+    if (list !== this.panelList || storeysKey !== this.panelKey) {
+      this.panelKey = storeysKey; this.panelList = list;
+      this.clearPanels();
+      if (!this.panelShared) { const g = panelGeometry(); this.panelShared = { ...g, bodyMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.4 }), screenMat: new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }) }; }
+      const P = this.panelShared, byFloor = new Map<string, RoomPanel[]>();
+      for (const p of list) byFloor.set(p.floorId, [...(byFloor.get(p.floorId) ?? []), p]);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+      for (const [fid, ps] of byFloor) {
+        const parent = this.floor(fid);
         if (!parent) continue;
-        const screen = new THREE.MeshStandardMaterial({ color: "#0b1526", emissive: PANEL_COLOR.nominal, emissiveIntensity: 1.2, toneMapped: false });
-        const g = controlPanel(screen); g.name = `panel:${p.zoneId}`;
-        g.position.copy(this.scene(p, PANEL.y));
-        g.rotation.y = { north: 0, south: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 }[p.side]; // face into the room
-        parent.add(g); this.panels.push({ zoneId: p.zoneId, screen, group: g });
+        const body = new THREE.InstancedMesh(P.body, P.bodyMat, ps.length), screen = new THREE.InstancedMesh(P.screen, P.screenMat, ps.length);
+        body.name = "panel:body"; screen.name = "panel:screen";
+        ps.forEach((p, i) => {
+          m.compose(this.scene(p, PANEL.y), q.setFromAxisAngle(up, { north: 0, south: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 }[p.side]), one); // face into the room
+          body.setMatrixAt(i, m); screen.setMatrixAt(i, m); screen.setColorAt(i, new THREE.Color(PANEL_COLOR.nominal));
+          this.panels.push({ zoneId: p.zoneId, floorId: fid, index: i, status: "nominal" });
+        });
+        body.computeBoundingSphere(); screen.computeBoundingSphere();
+        parent.add(body, screen); this.panelMeshes.set(fid, { body, screen });
       }
     }
-    const d = this.data!;
+    const d = this.data!, c = new THREE.Color(), dirty = new Set<THREE.InstancedMesh>();
     for (const p of this.panels) {
       const r = d.rooms?.find((x) => x.zoneId === p.zoneId);
       const st = r ? (r.isolated ? "isolated" : nodeStatus(r.values as NV).status) : d.overall ?? "nominal";
-      p.screen.emissive.set(PANEL_COLOR[st]);
-      p.group.userData.status = st;
+      if (st === p.status) continue;
+      p.status = st;
+      const mesh = this.panelMeshes.get(p.floorId)!.screen;
+      mesh.setColorAt(p.index, c.set(PANEL_COLOR[st])); dirty.add(mesh);
     }
+    for (const mesh of dirty) mesh.instanceColor!.needsUpdate = true;
+  }
+  private clearPanels() {
+    for (const { body, screen } of this.panelMeshes.values()) { body.parent?.remove(body); screen.parent?.remove(screen); body.dispose(); screen.dispose(); }
+    this.panelMeshes.clear(); this.panels = [];
   }
 
   // COMMUNICATIONS ANTENNA outside the hull, aimed per place.
@@ -249,7 +268,7 @@ export class Immersive {
         this.crew.set(c.id, o);
         this.place(o, target);
       } else if (Math.hypot(target.x - o.target.x, target.y - o.target.y) > 0.05 || target.floorId !== o.target.floorId) {
-        const p = this.refine(crewPath(d.scenario, { ...o.at, h: undefined }, target)), len = pathLength(p); // M17: around obstacles
+        const p = this.refine(crewPath(d.scenario, o.at, target)), len = pathLength(p); // M17: around obstacles; from mid-stair the first leg descends smoothly (h kept)
         o.path = p; o.d = 0; o.len = len; o.speed = len / Math.min(Math.max(len / 1.3, 0.6), 4); // real seconds: at most 4 s per move
       }
       o.target = target; o.info = c;
@@ -410,13 +429,14 @@ export class Immersive {
   // Units on a storey in scene X/Z (for V in the walkthrough).
   // Crew figures on a storey in scene X/Z (doors open for them while the user walks, M17).
   crewOn(floorId: string) { return [...this.crew.values()].filter((o) => o.floorId === floorId).map((o) => ({ x: o.fig.group.position.x, z: o.fig.group.position.z })); }
-  panelStatus(zoneId: string) { return (this.panels.find((p) => p.zoneId === zoneId)?.group.userData.status as string | undefined) ?? null; }
+  panelStatus(zoneId: string) { return this.panels.find((p) => p.zoneId === zoneId)?.status ?? null; }
   unitsOn(floorId: string) { return [...this.units.values()].filter((u) => u.unit.floorId === floorId).map((u) => ({ id: u.unit.id, kind: u.unit.kind, label: u.unit.label, x: u.group.position.x, z: u.group.position.z })); }
 
   dispose() {
     for (const u of this.units.values()) disposeTree(u.group);
     for (const o of this.crew.values()) { disposeTree(o.ring); o.fig.group.parent?.remove(o.fig.group); o.fig.dispose(); }
-    this.fx.forEach(disposeTree); this.airlockObjs.forEach(disposeTree); this.panels.forEach((p) => disposeTree(p.group));
+    this.fx.forEach(disposeTree); this.airlockObjs.forEach(disposeTree); this.clearPanels();
+    if (this.panelShared) { const P = this.panelShared; [P.body, P.screen, P.bodyMat, P.screenMat].forEach((x) => x.dispose()); this.panelShared = null; }
     if (this.antennaObj) disposeTree(this.antennaObj);
     for (const u of this.units.values()) (u.panel?.userData.dispose as (() => void) | undefined)?.();
     if (this.flames) disposeTree(this.flames.group);

@@ -105,10 +105,11 @@ export function findPath(g: Grid, a: P, b: P): P[] | null {
 // THIRD-PERSON CAMERA BOOM (M17): how far the camera can sit behind the astronaut (from `o` along unit `dir`)
 // before a wall, door frame or furniture box gets in the way, minus a small clearance; never below `min`.
 export const BOOM = { length: 2.6, height: 2.2, clearance: 0.2, min: 0.35 };
-export function boomLength(index: { query: (minX: number, maxX: number, minZ: number, maxZ: number) => Collider[] }, o: P, dir: P, max = BOOM.length): number {
+// `extra`: colliders that change during the walk (shut door leaves), which the static index does not hold.
+export function boomLength(index: { query: (minX: number, maxX: number, minZ: number, maxZ: number) => Collider[] }, o: P, dir: P, max = BOOM.length, extra: Collider[] = []): number {
   const ex = o.x + dir.x * max, ez = o.z + dir.z * max;
   let t = max;
-  for (const c of index.query(Math.min(o.x, ex), Math.max(o.x, ex), Math.min(o.z, ez), Math.max(o.z, ez))) {
+  for (const c of [...index.query(Math.min(o.x, ex), Math.max(o.x, ex), Math.min(o.z, ez), Math.max(o.z, ez)), ...extra]) {
     let t0 = 0, t1 = max, hit = true;
     for (const [p, d, lo, hi] of [[o.x, dir.x, c.minX, c.maxX], [o.z, dir.z, c.minZ, c.maxZ]] as const) {
       if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) hit = false; continue; }

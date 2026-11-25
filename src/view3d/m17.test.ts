@@ -230,3 +230,86 @@ describe("immersive layer with M17 models: objects, draw calls and benchmark", (
     I.dispose();
   });
 });
+
+describe("review fixes (M17.1)", () => {
+  const layout = demoBuilding(T);
+  const crewBase = { name: "A", role: "engineer" as const, activity: "work" as const, health: 100, fatigue: 0, outside: false, room: null };
+  const setup = async () => {
+    const { Immersive } = await import("./immersiveScene");
+    const floors = new Map(floorsOf(layout).map((f) => { const g = new THREE.Group(); g.position.y = f.elevation; g.updateMatrixWorld(); return [f.id, { group: g }]; }));
+    const I = new Immersive(() => floors);
+    I.setNav(extendWorld(navWorld(layout, buildStoreys(layout, defaultWallSettings(layout))), layout, equipmentUnits(layout)));
+    const base = { scenario: layout, ls: null, generationKW: 0, batteryFrac: 0, sunDir: { x: 0, y: 1 }, repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null, wallHeight: 2.4, overall: "nominal" as const };
+    return { I, floors, base };
+  };
+  it("fix 1: room panels are two instanced meshes per storey, shared geometry and materials, coloured per room", async () => {
+    const { I, floors, base } = await setup();
+    I.setData(base, "k");
+    const list = roomPanels(layout), perFloor = new Set(list.map((p) => p.floorId));
+    let bodies = 0, instances = 0; const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>();
+    for (const f of floors.values()) for (const o of f.group.children) if (o.name.startsWith("panel:")) { const m = o as THREE.InstancedMesh; geos.add(m.geometry); mats.add(m.material as THREE.Material); if (o.name === "panel:body") { bodies++; instances += m.count; } }
+    expect(bodies).toBe(perFloor.size);
+    expect(instances).toBe(list.length);
+    expect(geos.size).toBe(2); expect(mats.size).toBe(2); // shared across every storey
+    // Every instance faces into its own room (its +z axis points towards the room centre).
+    const m4 = new THREE.Matrix4();
+    for (const [fid, f] of floors) {
+      const body = f.group.children.find((o) => o.name === "panel:body") as THREE.InstancedMesh | undefined, mine = list.filter((p) => p.floorId === fid);
+      mine.forEach((p, i) => {
+        body!.getMatrixAt(i, m4); const e = m4.elements, r = allZones(layout).find((z) => z.id === p.zoneId)!.rect, c = toScene(layout.habitat, { x: r.x + r.width / 2, y: r.y + r.length / 2 });
+        expect((c.x - e[12]) * e[8] + (c.z - e[14]) * e[10], p.zoneId).toBeGreaterThan(0);
+      });
+    }
+    const z = list[0].zoneId, room = { zoneId: z, floorId: list[0].floorId, values: { o2: 21, co2: 0.4, total: 101.3, temp: 22, tox: 0 } as never, isolated: true };
+    I.setData({ ...base, rooms: [room] }, "k");
+    expect(I.panelStatus(z)).toBe("isolated");
+    const scr = [...floors.get(list[0].floorId)!.group.children].find((o) => o.name === "panel:screen") as THREE.InstancedMesh, c = new THREE.Color();
+    scr.getColorAt(list.filter((p) => p.floorId === list[0].floorId).findIndex((p) => p.zoneId === z), c);
+    expect(c.getHexString()).toBe("a855f7");
+    I.dispose();
+  });
+  it("fix 2: a shut door behind the astronaut shortens the camera boom like a wall", () => {
+    const idx = new ColliderIndex([]), door: Collider = { minX: -1.03, maxX: -0.97, minZ: -0.5, maxZ: 0.5 };
+    expect(boomLength(idx, { x: 0, z: 0 }, { x: -1, z: 0 })).toBe(BOOM.length - BOOM.clearance);
+    expect(boomLength(idx, { x: 0, z: 0 }, { x: -1, z: 0 }, BOOM.length, [door])).toBeCloseTo(0.97 - BOOM.clearance, 6);
+  });
+  it("fix 3: re-routing a crew member half-way up a stair keeps their height continuous (no drop)", async () => {
+    const { I, base } = await setup();
+    const centre = (id: string) => { const r = allZones(layout).find((x) => x.id === id)!.rect; return { x: r.x + r.width / 2, y: r.y + r.length / 2 }; };
+    const g0 = floorScenario(layout, "ground").zones[0];
+    I.setData({ ...base, crew: [{ ...crewBase, id: "c1", floorId: "ground", ...centre(g0.id) }] }, "k");
+    I.setData({ ...base, crew: [{ ...crewBase, id: "c1", floorId: "deck-2", ...centre("d2-medical") }] }, "k");
+    let y = I.crewWorld("c1")!.y, n = 0;
+    while (y < 0.8 && n++ < 2000) { I.animate(1 / 60); y = I.crewWorld("c1")!.y; }
+    expect(y).toBeGreaterThan(0.8); // on the stair, well above the ground floor
+    I.setData({ ...base, crew: [{ ...crewBase, id: "c1", floorId: "ground", ...centre(floorScenario(layout, "ground").zones[1].id) }] }, "k");
+    let prev = y, maxStep = 0;
+    for (let i = 0; i < 600; i++) { I.animate(1 / 60); const v = I.crewWorld("c1")!.y; maxStep = Math.max(maxStep, Math.abs(v - prev)); prev = v; }
+    expect(maxStep).toBeLessThan(0.15); // before the fix: an instant drop of the whole climbed height
+    expect(prev).toBeCloseTo(0, 1); // ends back on the ground floor
+    I.dispose();
+  });
+});
+
+describe("benchmark: room panels and layer, three-deck demo and a 200-room habitat (M17.1)", () => {
+  const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
+  const zones = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 1 + (i % 20) * 2.9, y: 1 + Math.floor(i / 20) * 5.6, width: 2.6, length: 4 }, door: { side: "south" as const, offset: 0.8 } }));
+  const big = { ...demoBuilding(T), building: undefined, habitat: { shape: "rectangle" as const, width: 60, length: 58, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 29 }, width: 1 }], crewSize: 40, zones };
+  it("panels cost 2 draw calls per storey whatever the room count", async () => {
+    const { Immersive } = await import("./immersiveScene");
+    for (const [name, s] of [["three-deck demo", demoBuilding(T)], ["200-room habitat", big]] as const) {
+      const floors = new Map(floorsOf(s).map((f) => [f.id, { group: new THREE.Group() }]));
+      const I = new Immersive(() => floors);
+      const base = { scenario: s, ls: null, generationKW: 0, batteryFrac: 0, sunDir: { x: 0, y: 1 }, repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null, wallHeight: 2.4, overall: "nominal" as const };
+      const t0 = performance.now(); I.setData(base, "k"); const build = performance.now() - t0;
+      const t1 = performance.now(); for (let i = 0; i < 20; i++) I.setData({ ...base, overall: i % 2 ? "caution" : "nominal" }, "k"); const tick = (performance.now() - t1) / 20;
+      let panelDraws = 0, draws = 0;
+      for (const f of floors.values()) f.group.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) { draws++; if (o.name.startsWith("panel:")) panelDraws++; } });
+      const n = roomPanels(s).length;
+      console.log(`M17.1 bench ${name}: ${n} panels → ${panelDraws} panel draw calls (before the fix: ${3 * n}); layer ${draws} draw calls; build ${build.toFixed(1)} ms; per-tick update (status change) ${tick.toFixed(2)} ms`);
+      expect(panelDraws).toBe(2 * new Set(roomPanels(s).map((p) => p.floorId)).size);
+      I.dispose();
+    }
+    expect(roomPanels(big).length).toBeGreaterThan(50); // narrow 2.6 m rooms: furniture often fills the wall beside the door at panel height
+  });
+});

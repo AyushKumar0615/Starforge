@@ -550,3 +550,15 @@ Checklist section P (needs a visible window: animation smoothness, figure postur
 
 ### Manual QA still required
 Checklist section Q, plus sections H–P.
+
+
+## M17.1: review fixes (2026-11-26)
+
+### Automated (Vitest): 470 pass (+4)
+- `view3d/m17.test.ts`: instanced room panels (two meshes per storey, shared geometry/materials, one instance per panel, per-room status colour, every instance facing into its room); camera boom stopped by a shut door; continuous height when a crew member is re-routed mid-stair (fails on the previous code with a 0.80 m drop); panel benchmark on the three-deck demo and a 200-room habitat.
+
+### Performance
+See docs/M17_REALISTIC3D.md §7 (Node and browser tables, old and new measured the same hour). The §5 raw-WebGL draw-call figures could not be reproduced with `renderer.info` and are marked unreliable there.
+
+### Manual QA still required
+Checklist Q.5 (panels: orientation and colours in a visible window), Q.6 (third person: close a door behind you; the camera stays on your side), Q.7 (crew on stairs at high playback speed).

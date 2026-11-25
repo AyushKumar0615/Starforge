@@ -260,8 +260,12 @@ export function ventPoint(s: HabitatScenario, floorId: string, x: number, y: num
 // (whichever side is clear of furniture at panel height), its screen showing that room's live status.
 export const PANEL = { width: 0.28, y: 1.45, half: 0.11, gap: 0.25 };
 export type RoomPanel = { zoneId: string; floorId: string; x: number; y: number; side: Side }; // plan point on the inner wall face; side: the wall
+const panelCache = new WeakMap<HabitatScenario, RoomPanel[]>(); // the layer asks on every simulation tick
 export function roomPanels(s: HabitatScenario, wallT = WALL_T): RoomPanel[] {
+  const hit = wallT === WALL_T ? panelCache.get(s) : undefined;
+  if (hit) return hit;
   const out: RoomPanel[] = [];
+  if (wallT === WALL_T) panelCache.set(s, out);
   for (const f of floorsOf(s)) for (const z of floorScenario(s, f.id).zones) {
     if (!z.door) continue;
     const [a, b] = doorSegment(z.rect, z.door), r = z.rect, side = z.door.side, horiz = side === "north" || side === "south";

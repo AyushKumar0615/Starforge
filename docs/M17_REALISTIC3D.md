@@ -73,6 +73,41 @@ Automated: 466 tests pass (452 earlier + 14 in `view3d/m17.test.ts`), production
 - Frame cost grew ≈ 40 % (5.1 → 7.1 ms on this machine at retina resolution). On a MacBook Air, Low quality (no shadows, 1× pixels) remains the fallback; this was not measured on a MacBook Air.
 - Crew routing uses a 10 cm grid with the figure as a 0.2 m circle; the first/last short hop into a bunk or seat is straight; very narrow doors (< 0.6 m clear) fall back to the straight M16 leg. In exploded view a figure on a stair climbs the real rise, not the exploded gap.
 - Room light controls are display-only (they do not change the power model), per session, like the G key.
-- Room panels show the room's status in room-level (M15) missions; in M13/M14 missions and the sandbox they show the habitat's overall status. Panels are skipped on a wall side that furniture fills at panel height.
+- Room panels (M17.1: instanced) show the room's status in room-level (M15) missions; in M13/M14 missions and the sandbox they show the habitat's overall status. Panels are skipped on a wall side that furniture fills at panel height.
 - Moon, Phobos and Earth are exaggerated in size (≈ 2.5×) for legibility; antenna aim on Mars and at the Earth site is illustrative.
 - Visual quality and smoothness at real frame rates were judged only in a small, partly hidden browser pane: manual checklist section Q.
+
+## 7. M17.1 review fixes (2026-11-26)
+Three findings from the code review of commit 80aee8e, fixed with regression tests (`view3d/m17.test.ts`, "review fixes" and "benchmark" blocks):
+
+1. **Room panels were 3 meshes with new materials each** (draw calls grew with the room count). Now one shared geometry for housing, bezel and keys (vertex colours) and one for the screen, drawn as **two instanced meshes per storey** with two shared materials; each screen instance is coloured from its room's status, and only changed instances are updated. Panel spots are cached per layout (they were recomputed on every simulation tick). Test: two meshes per storey, one instance per panel, 2 geometries and 2 materials in total, status colour per instance, every instance faces into its room.
+2. **Third-person camera ignored closed doors**: `boomLength` now also takes the shut door leaves (the same colliders the walker uses). Test: a shut door 1 m behind shortens the boom like a wall. (The wiring in the view is not covered by an automated test.)
+3. **A crew member re-routed half-way up a stair dropped to the floor**: the new path now starts at the current stair height and descends smoothly. Test: climb above 0.8 m, re-route, the height changes ≤ 0.15 m per 1/60 s frame and ends on the ground floor; on the old code the same test fails with an instant 0.80 m drop.
+
+### Measurements
+Node (layer only, no mission data, `m17.test.ts` benchmark; build times vary 5–18 ms with parallel test load):
+
+| Layout | Panels | Panel draw calls before → after | Layer draw calls | Per-tick panel update, spots recomputed → cached |
+|---|---|---|---|---|
+| Three-deck demo | 15 | 45 → 6 | 102 | 0.22 → 0.02 ms |
+| 200-room habitat (2.6 × 4 m rooms) | 86 | 258 → 2 | 98 | 2.27 → 0.05 ms |
+
+86 of 200 rooms get a panel: in these narrow rooms furniture often fills the door wall at panel height, and a panel is then skipped (by design).
+
+Browser (Chromium pane, Medium, 2016 × 952 px, default isometric framing, Three.js `renderer.info` and `gl.finish`, 2 × 40 frames, old commit and fixes measured the same hour):
+
+| Layout | Visible drawable objects | Draw calls after culling | Triangles | Frame median |
+|---|---|---|---|---|
+| Three-deck fire mission, 80aee8e | 388 (45 panel meshes) | 60–62 | 66.3 k | 3.3–3.5 ms |
+| Three-deck fire mission, fixes | 349 (6 panel meshes) | 64 | 66.9 k | 3.4 ms |
+| Saved "Big station (200 zones)", 80aee8e | 208 (0 panels) | 32 | 123.5 k | 2.2–2.3 ms |
+| Saved "Big station (200 zones)", fixes | 208 (0 panels) | 32 | 123.5 k | 2.4–2.5 ms |
+
+Reading: at the default framing, Three.js's per-object frustum culling (skipping objects outside the camera view) had already hidden most of the old panel meshes, so the demo's frame time did not change measurably. The saving shows in the scene's object count, when panels are in view, and on larger layouts (Node: 258 → 2). The saved Big station has 1.5 m rooms, too small for any panel, so it does not exercise panels in the browser.
+
+**Correction to §5 (P2):** the "251 → 353 draw calls, 5.1 → 7.1 ms" figures in §5 came from counting raw WebGL draw calls in a throttled browser pane. With Three.js's own `renderer.info` I could not reproduce them: the same scenes give 60–64 draw calls at the default framing. The relative result (M17 costs more than M16) still stands; the absolute numbers in §5 should not be relied on.
+
+### Remaining limitations
+- Instanced panels are culled per storey, not per panel. When only part of a storey is in view, every panel on it is still drawn (2 draw calls, a few hundred triangles each).
+- A crew member re-routed mid-stair first walks back down to the foot of the stair, even when the new target is upstairs (continuous, but not the shortest).
+- Not re-measured on a MacBook Air; the browser pane was throttled to about 2 animation frames per second, so smoothness was not judged.

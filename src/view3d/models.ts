@@ -254,17 +254,22 @@ export function airlockDetail(g: THREE.Group, S: number, D: number, H: number, i
   return { mats: [steel, dark, glow, yellow] };
 }
 
-// Room control panel (wall-mounted beside the door): housing, a screen whose colour the layer sets from the
-// room's live status, and three keys. Local frame: +z out of the wall.
-export function controlPanel(screen: THREE.MeshStandardMaterial): THREE.Group {
-  const g = new THREE.Group(); g.name = "room-panel";
-  const k = new Kit();
-  const housing = new THREE.MeshStandardMaterial({ color: "#cfd6e0", roughness: 0.4, metalness: 0.5 }), dark = new THREE.MeshStandardMaterial({ color: "#1f2937", roughness: 0.5 });
-  k.box(0.28, 0.22, 0.035, housing, [0, 0, 0.0175]);
-  k.box(0.22, 0.13, 0.006, dark, [0, 0.025, 0.037]);
-  for (let i = 0; i < 3; i++) k.box(0.04, 0.025, 0.012, dark, [-0.07 + i * 0.07, -0.075, 0.04]);
-  k.build(g, undefined, false);
-  const s = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.11), screen);
-  s.position.set(0, 0.025, 0.0405); g.add(s);
-  return g;
+// Room control panel (wall-mounted beside the door): housing, bezel and three keys in ONE geometry (vertex
+// colours), plus the screen as a separate plane. Shared by every panel and drawn instanced per storey (the
+// layer colours each screen instance from its room's live status), so panels cost 2 draw calls per storey
+// whatever the number of rooms. Local frame: +z out of the wall, origin at the panel centre on the wall face.
+export function panelGeometry(): { body: THREE.BufferGeometry; screen: THREE.BufferGeometry } {
+  const part = (g: THREE.BufferGeometry, col: string, x: number, y: number, z: number) => {
+    const q = g.toNonIndexed(); g.dispose(); q.translate(x, y, z);
+    const c = new THREE.Color(col), n = q.attributes.position.count, arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+    q.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+    return q;
+  };
+  const parts = [part(new THREE.BoxGeometry(0.28, 0.22, 0.035), "#cfd6e0", 0, 0, 0.0175), part(new THREE.BoxGeometry(0.22, 0.13, 0.006), "#1f2937", 0, 0.025, 0.037),
+    ...[0, 1, 2].map((i) => part(new THREE.BoxGeometry(0.04, 0.025, 0.012), "#1f2937", -0.07 + i * 0.07, -0.075, 0.04))];
+  const body = mergeGeometries(parts, false)!;
+  parts.forEach((g) => g.dispose());
+  const screen = new THREE.PlaneGeometry(0.2, 0.11); screen.translate(0, 0.025, 0.0405);
+  return { body, screen };
 }
