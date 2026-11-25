@@ -173,3 +173,18 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 10. **3D:** with a mission open, the 3D view uses its destination and time, shows the status strip and markers, alarm lighting on unsafe readings, and the helmet shows the mission line.
 11. **Snapshot note:** with a different layout in the editor, the panel says so; "Open the mission's habitat" loads the snapshot.
 12. **Mobile:** the Mission tab fits at 375 px; tabs wrap; buttons remain usable.
+
+## N. Mission operations (M14)
+
+1. **Create:** the form has "Crew operations model (M14)" ticked: schedule, resupply, spares, random failures, standing order. Unticked creates an M13-model mission.
+2. **Crew:** an M14 mission lists each crew member (role, group B), activity, room, health, fatigue; activities follow the schedule (06:00 hygiene … 15:00 exercise … 22:00 sleep; group B 2 h later). Locate selects the room in the editor and 3D.
+3. **3D:** capsules for crew members stand in their rooms (green/amber/red by simulated health); evacuated crew stand at the exit. Event labels in the strip do not list crew.
+4. **Repairs:** a repair names the crew member and crew-hours, uses a spare kit (improvised 3× without), pauses while evacuated; with the standing order, free crew start repairs themselves.
+5. **Supplies:** food days, spare kits, resupply deliveries in the log; shortage warning before the end.
+6. **Failures:** with random failures on, failures appear over long runs ("Equipment failure (reliability)"); a long unsuppressed fire in a storage or work room damages equipment there.
+7. **Forecast:** pausing shows the 48 h forecast (first unsafe reading, lowest health, values at the end); running hides it.
+8. **Advisor:** "Evaluate options" lists ranked steps with reasons vs doing nothing; Apply runs the first and keeps the rest; changing anything marks the result as stale. Nominal: "No available action improves…".
+9. **Report:** both downloads save a file locally; the Markdown is labelled as a simulated prototype.
+10. **Compare:** with two or more saved missions, choose A and B; the better value of each row is bold.
+11. **Old missions:** missions saved by M13 open and run as before (no crew table).
+12. **Mobile:** the Mission tab with an M14 mission fits at 375 px.

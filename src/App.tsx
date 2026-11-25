@@ -302,7 +302,7 @@ export function App() {
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         )}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
-        <MissionPanel hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} />
+        <MissionPanel hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
         <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>

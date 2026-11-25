@@ -3,7 +3,8 @@ import { analyseBuildingEgress } from "../domain/buildingEgress";
 import type { HabitatScenario } from "../domain/types";
 import { newId } from "../scenarioOps";
 import { hoursToUnsafe, overall, ratesPerHour, readings } from "../sim/lifeSupport";
-import { advanceMission, applyAction, createMission, habitatFor, missionMarkers, phaseAt, type Destination, type Mission, type MissionAction, type ScenarioKind } from "./mission";
+import { adviseSteps, forecast, type Advice } from "./advisor";
+import { advanceMission, applyAction, createMission, habitatFor, missionMarkers, phaseAt, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
 
 // MISSION RUNNER (M13): the saved-missions library and the active mission. Ticks the pure mission engine
@@ -51,6 +52,32 @@ export function useMission() {
   const wasRunning = useRef(false);
   useEffect(() => { if (wasRunning.current && !running) saveActive(); wasRunning.current = running; }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // M14 decision support. The forecast runs only while paused (it re-simulates 48 h); the advisor runs on
+  // request, yielding to the browser between simulations, and is marked stale once the mission moves on.
+  const outlook = useMemo(() => (active?.state.ls && !running && active.state.outcome === "running" ? forecast(active, active.state, 48) : null), [active, running]);
+  const [advice, setAdvice] = useState<{ id: string; base: Mission["state"]; result: Advice | null; busy: boolean; done: number } | null>(null);
+  const adviceRun = useRef(0);
+  const runAdvisor = () => {
+    const m = ref.current;
+    if (!m) return;
+    const token = ++adviceRun.current, g = adviseSteps(m, m.state, { evacuationS });
+    setRunning(false);
+    setAdvice({ id: m.id, base: m.state, result: null, busy: true, done: 0 });
+    let n = 0;
+    const tick = () => {
+      if (token !== adviceRun.current) return;
+      const t0 = performance.now();
+      for (;;) {
+        const r = g.next();
+        if (r.done) { setAdvice({ id: m.id, base: m.state, result: r.value, busy: false, done: n }); return; }
+        n++;
+        if (performance.now() - t0 > 30) break;
+      }
+      setAdvice({ id: m.id, base: m.state, result: null, busy: true, done: n });
+      setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+  };
   const evacuationS = useMemo(() => (active ? analyseBuildingEgress(active.layout).evacuation.groupEstimateS : null), [active?.id, active?.layout]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = useMemo(() => {
     if (!active) return null;
@@ -60,8 +87,11 @@ export function useMission() {
   }, [active]);
 
   return {
-    missions, notice, setNotice, active, view, running, setRunning, speed, setSpeed, dirty, evacuationS,
-    create: (p: { name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number }) => {
+    missions, notice, setNotice, active, view, running, setRunning, speed, setSpeed, dirty, evacuationS, outlook,
+    advice: advice && active && advice.id === active.id ? { ...advice, stale: advice.base !== active.state } : null, runAdvisor, clearAdvice: () => { adviceRun.current++; setAdvice(null); },
+    // Apply the first recommended step; the rest of the plan stays (it was computed assuming this step).
+    applyAdvice: () => { const st = advice?.result?.steps[0]; const m = ref.current; if (!st || !m) return; const next = applyAction(m, m.state, st.action, evacuationS); if (next !== m.state) { setActive({ ...m, state: next }); setDirty(true); } setAdvice({ ...advice!, base: next, result: { ...advice!.result!, steps: advice!.result!.steps.slice(1) } }); },
+    create: (p: { name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; ops?: Ops }) => {
       if (ref.current && dirty) saveActive();
       const m = createMission({ ...p, id: newId(), now: new Date().toISOString() });
       setRunning(false);
@@ -76,7 +106,7 @@ export function useMission() {
       const m = ref.current;
       if (!m) return;
       setRunning(false);
-      const fresh = createMission({ id: m.id, name: m.name, layout: m.layout, destination: m.destination, crew: m.crew, durationDays: m.durationDays, emergency: m.emergency, seed: m.seed, now: m.createdAt });
+      const fresh = createMission({ id: m.id, name: m.name, layout: m.layout, destination: m.destination, crew: m.crew, durationDays: m.durationDays, emergency: m.emergency, seed: m.seed, now: m.createdAt, ops: m.ops });
       setActive({ ...fresh, updatedAt: new Date().toISOString() });
       setDirty(true);
     },

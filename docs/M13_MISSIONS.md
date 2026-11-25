@@ -40,6 +40,7 @@ New-mission form (uses the current layout); saved missions (open, duplicate, del
 While a mission is open, the 3D view uses the mission's destination, local time, life support (alarm lighting, equipment lights, helmet readout) and shows a status strip (phase, clock, simulated crew health, active events) and markers: an orange fire beacon with a flickering light, red beacons over failed equipment rooms and on the hull at a breach. Walking: V on failed equipment starts its repair; V on the emergency kit in the burning room uses the extinguisher; the helmet shows the mission line.
 
 ## 6. Limitations
+(M14 addresses the crew-aggregate, repair and reporting limitations for new missions; see [M14_OPERATIONS.md](M14_OPERATIONS.md).)
 - One lumped atmosphere; fire and breach are not localised in the gas model (only the markers are).
 - Crew is one aggregate (no individual crew members, tasks or fatigue).
 - Repairs take fixed times and always succeed; no spare parts or crew time.

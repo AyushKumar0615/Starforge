@@ -36,7 +36,7 @@ export const SYSTEM_LABEL: Record<SystemKey, string> = { o2Generator: "O₂ gene
 // Load shedding order when the battery is empty: first item is switched off first.
 export const SHED_ORDER: SystemKey[] = ["recycler", "thermal", "fans", "o2Generator", "scrubber"];
 
-export type Habitat = { crew: number; volumeM3: number; floorAreaM2: number; hullAreaM2: number };
+export type Habitat = { crew: number; volumeM3: number; floorAreaM2: number; hullAreaM2: number; metabolic?: number }; // metabolic (M14): crew activity multiplier on O2 use, CO2 and heat (default 1)
 export type LsState = {
   t: number; // simulated seconds since start
   startHour: number; // local time of day at t = 0
@@ -105,10 +105,10 @@ export function generationKW(s: LsState, h: Habitat, env: Environment): number {
 // One fixed step of dt seconds. Pure: returns a new state.
 export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): LsState {
   const s: LsState = { ...s0, n: { ...s0.n }, systems: { ...s0.systems }, shed: [...s0.shed], events: { ...s0.events } };
-  const day = dt / 86400, crew = h.crew;
+  const day = dt / 86400, crew = h.crew, met = h.metabolic ?? 1;
   // Crew metabolism.
-  s.n.o2 = Math.max(0, s.n.o2 - (crew * LS.o2PerCrewKgDay * day) / M.o2);
-  s.n.co2 += (crew * LS.co2PerCrewKgDay * day) / M.co2;
+  s.n.o2 = Math.max(0, s.n.o2 - (crew * met * LS.o2PerCrewKgDay * day) / M.o2);
+  s.n.co2 += (crew * met * LS.co2PerCrewKgDay * day) / M.co2;
   const waterUse = crew * LS.waterPerCrewKgDay * day;
   s.waterKg = Math.max(0, s.waterKg - waterUse);
 
@@ -157,7 +157,7 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
   const tcap = thermalCapacityW(h);
   const ctrl = active(s, "thermal") ? Math.max(-tcap, Math.min(tcap, -LS.thermalGainWPerK * (s.tempC - s.setpointC))) : 0;
   const equipmentW = (load - thermalKW(s)) * 1000;
-  s.tempC += ((crew * LS.heatPerCrewW + equipmentW + hull + ctrl) * dt) / C;
+  s.tempC += ((crew * met * LS.heatPerCrewW + equipmentW + hull + ctrl) * dt) / C;
   s.lastThermalW = ctrl;
   s.t += dt;
   return s;

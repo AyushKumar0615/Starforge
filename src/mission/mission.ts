@@ -1,7 +1,8 @@
 import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario, ZoneType } from "../domain/types";
 import { prng } from "../optimize/prng";
-import { habitatOf, initialState, LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
+import { habitatOf, initialState, LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
+import { activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, type Activity, type CrewMember, type Shifts } from "./crew";
 
 // MISSION SIMULATION (M13, pure, deterministic). A mission wraps the M12 life-support model in a timeline
 // (launch → transit → landing/docking → habitat operations), a seeded emergency scenario with recovery
@@ -33,14 +34,20 @@ export const MISSION = {
   reserveN2PerCrewKg: 15, repressKgPerMin: 1,
   o2ScenarioWaterLeft: 0.2,
   recoverWithinH: 24,
+  // M14 operations (prototype assumptions): food, spares, random failures, fire damage, resupply.
+  ops: { foodPerCrewKgDay: 1.8, foodMarginDays: 10, mtbfDays: 120, improviseFactor: 3, fireDamageS: 1800, smokeElsewhere: 1 / 3, noFood: 0.5, resupplySpares: 2, resupplyN2PerCrewKg: 5, shelterH: 12, shelterHarm: 5 }, // shelter: suit supplies at the exit last ~12 h
 };
 const M_N2 = 0.028, M_O2 = 0.032, M_CO2 = 0.044;
 
 export type Objective = { id: "survive" | "health" | "nominal" | "reserves" | "recover"; label: string; status: "pending" | "met" | "failed"; detail: string };
 export type LogEntry = { t: number; kind: "phase" | "alert" | "event" | "action" | "objective" | "health"; severity: "info" | "caution" | "unsafe" | "ok"; text: string };
 export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; water: number; battery: number; health: number };
-export type Repair = { target: SystemKey | "breach" | "power"; doneAt: number };
-export type Fire = { zoneId: string; floorId: string; active: boolean; outAt: number | null };
+export type Repair = { target: SystemKey | "breach" | "power"; doneAt: number; crewId?: string; workH?: number; doneH?: number }; // M14: crew-hours of work (doneAt = estimate)
+export type Fire = { zoneId: string; floorId: string; active: boolean; outAt: number | null; burnS?: number; damaged?: boolean };
+// M14 operations settings; a mission without `ops` (every M13 mission) runs the M13 model unchanged.
+export type Ops = { shifts: Shifts; resupplyDays: number; failures: boolean; spares: number; autoRepair?: boolean }; // autoRepair: standing order, free crew start repairs themselves
+export type PlannedFailure = { atHour: number; system: SystemKey };
+export type Stats = { cautionS: number; foodUsedKg: number; energyInKWh: number; energyOutKWh: number; crewH: Partial<Record<Activity, number>>; repairsDone: number; sparesUsed: number; failures: number; delivered: { foodKg: number; waterKg: number }; peaks: { o2Min: number; co2Max: number; pressureMin: number; tempMin: number; tempMax: number } };
 
 export type MissionState = {
   t: number; carry: number; // mission seconds (whole steps) and real-time remainder not yet stepped
@@ -52,12 +59,15 @@ export type MissionState = {
   lastStatus: Status; lastPhase: PhaseKind;
   log: LogEntry[]; history: Sample[]; nextSample: number; sampleEvery: number; // seconds between samples (doubles when thinned)
   objectives: Objective[]; outcome: "running" | "complete" | "failed";
+  // M14 (only with ops): individual crew, food, spare kits, resupplies delivered, next planned failure, statistics.
+  crew?: CrewMember[]; foodKg?: number; spares?: number; resupplies?: number; nextPlan?: number; stats?: Stats; shelterS?: number;
 };
 export type Mission = {
   id: string; name: string; createdAt: string; updatedAt: string;
   destination: Destination; crew: number; durationDays: number; seed: number;
   emergency: { kind: ScenarioKind; atHour: number }; // hours into habitat operations
   layoutName: string; layout: HabitatScenario; // snapshot, so the mission is self-contained and reproducible
+  ops?: Ops; plan?: PlannedFailure[]; // M14
   state: MissionState;
 };
 
@@ -75,28 +85,47 @@ export const progress = (m: Mission) => Math.min(1, m.state.t / missionEnd(m));
 
 export const habitatFor = (m: Pick<Mission, "layout" | "crew">): Habitat => ({ ...habitatOf(m.layout), crew: m.crew });
 
-function objectivesFor(kind: ScenarioKind, days: number): Objective[] {
+function objectivesFor(kind: ScenarioKind, days: number, ops: boolean): Objective[] {
   const o: Objective[] = [
     { id: "survive", label: "Crew survives the mission", status: "pending", detail: `to the end of ${days} days of habitat operations` },
     { id: "health", label: `Crew health never below ${MISSION.healthFloorObjective} %`, status: "pending", detail: "simulated exposure score" },
     { id: "nominal", label: "No unsafe life-support reading for 90 % of operations", status: "pending", detail: "" },
-    { id: "reserves", label: "End with water for 3 days and battery above 20 %", status: "pending", detail: "" },
+    { id: "reserves", label: ops ? "End with water and food for 3 days and battery above 20 %" : "End with water for 3 days and battery above 20 %", status: "pending", detail: "" },
   ];
   if (kind !== "none") o.push({ id: "recover", label: `Recover from the ${SCENARIO_LABEL[kind].toLowerCase()} within ${MISSION.recoverWithinH} h`, status: "pending", detail: recoverWhat(kind) });
   return o;
 }
 const recoverWhat = (k: ScenarioKind) => ({ none: "", breach: "seal the breach and repressurise above 90 kPa", power: "restore power", o2: "repair the O₂ generator and bring O₂ back above 19 kPa", malfunction: "repair the failed equipment", fire: "put the fire out, with the crew safe" }[k]);
 
-export type NewMission = { id: string; name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; now: string };
+export type NewMission = { id: string; name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; now: string; ops?: Ops };
+// Seeded random equipment failures (exponential inter-failure times from a per-system MTBF), fixed at creation.
+export function failurePlan(seed: number, days: number): PlannedFailure[] {
+  const rnd = prng(seed + 7), out: PlannedFailure[] = [];
+  for (const system of SYSTEMS) {
+    let h = 0;
+    for (;;) { h += -Math.log(1 - rnd()) * MISSION.ops.mtbfDays * 24; if (h >= days * 24) break; if (h >= 2) out.push({ atHour: Math.round(h * 10) / 10, system }); }
+  }
+  return out.sort((a, b) => a.atHour - b.atHour);
+}
+export const foodPerDay = (crew: number) => crew * MISSION.ops.foodPerCrewKgDay;
 export function createMission(p: NewMission): Mission {
   const state: MissionState = {
     t: 0, carry: 0, ls: null, health: 100, evacuated: false, reserveN2Kg: p.crew * MISSION.reserveN2PerCrewKg, repressurizing: false,
     emergency: { triggered: false, at: null, recoveredAt: null }, fire: null, repairs: [],
     opsSeconds: 0, unsafeSeconds: 0, lowestHealth: 100, lastStatus: "nominal", lastPhase: "launch",
     log: [{ t: 0, kind: "phase", severity: "info", text: `Launch: ${p.crew} crew to ${DESTINATION_LABEL[p.destination].toLowerCase()} for ${p.durationDays} days` }],
-    history: [], nextSample: 0, sampleEvery: MISSION.historyEveryS, objectives: objectivesFor(p.emergency.kind, p.durationDays), outcome: "running",
+    history: [], nextSample: 0, sampleEvery: MISSION.historyEveryS, objectives: objectivesFor(p.emergency.kind, p.durationDays, !!p.ops), outcome: "running",
   };
-  return { id: p.id, name: p.name, createdAt: p.now, updatedAt: p.now, destination: p.destination, crew: p.crew, durationDays: p.durationDays, seed: p.seed, emergency: p.emergency, layoutName: p.layout.name, layout: p.layout, state };
+  const m: Mission = { id: p.id, name: p.name, createdAt: p.now, updatedAt: p.now, destination: p.destination, crew: p.crew, durationDays: p.durationDays, seed: p.seed, emergency: p.emergency, layoutName: p.layout.name, layout: p.layout, state };
+  if (!p.ops) return m;
+  const o = p.ops;
+  m.ops = o;
+  m.plan = o.failures ? failurePlan(p.seed, p.durationDays) : [];
+  Object.assign(state, {
+    crew: roster(p.crew, o.shifts), foodKg: foodPerDay(p.crew) * ((o.resupplyDays > 0 ? Math.min(o.resupplyDays, p.durationDays) : p.durationDays) + MISSION.ops.foodMarginDays), spares: o.spares, resupplies: 0, nextPlan: 0,
+    stats: { cautionS: 0, foodUsedKg: 0, energyInKWh: 0, energyOutKWh: 0, crewH: {}, repairsDone: 0, sparesUsed: 0, failures: 0, delivered: { foodKg: 0, waterKg: 0 }, peaks: { o2Min: 1e9, co2Max: 0, pressureMin: 1e9, tempMin: 1e9, tempMax: -1e9 } },
+  });
+  return m;
 }
 
 // Where the scripted emergency happens (deterministic from the seed and the layout).
@@ -161,6 +190,18 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   if (!s.ls) { s.ls = initialState(h, MISSION.opsStartHour); log(s, "event", "info", "Habitat activated: life support running"); }
   let ls: LsState = { ...s.ls, n: { ...s.ls.n }, events: { ...s.ls.events }, failed: [...(s.ls.failed ?? [])] };
   const opsT = s.t - opsStart(m);
+  // M14: crew activities set the metabolic load; planned random failures.
+  const ops = m.ops, hour = hourOf(ls);
+  const acts: Activity[] = ops && s.crew ? s.crew.map((c) => activityOf(c, hour, s.evacuated)) : [];
+  const hStep: Habitat = ops && s.crew ? { ...h, metabolic: metabolicFactor(acts, h.crew) } : h;
+  if (ops && m.plan) {
+    let i = s.nextPlan ?? 0;
+    for (; i < m.plan.length && opsT >= m.plan[i].atHour * 3600; i++) {
+      const sys = m.plan[i].system;
+      if (!ls.failed!.includes(sys)) { ls.failed = [...ls.failed!, sys]; s.stats = { ...s.stats!, failures: s.stats!.failures + 1 }; log(s, "alert", "caution", `Equipment failure (reliability): ${SYSTEM_LABEL[sys]}`); }
+    }
+    s.nextPlan = i;
+  }
 
   // Scripted emergency.
   if (!s.emergency.triggered && m.emergency.kind !== "none" && opsT >= m.emergency.atHour * 3600) {
@@ -185,6 +226,16 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
       ls.n.o2 = Math.max(0, ls.n.o2 - kgO2 / M_O2);
       ls.n.co2 += (kgO2 * MISSION.fire.co2KgPerKgO2) / M_CO2;
       ls.tempC += (MISSION.fire.heatW * dt) / (LS.thermalMassKJPerKM3 * 1000 * h.volumeM3);
+      // M14 cascade: a fire burning long enough damages equipment held in the burning room.
+      if (ops && !s.fire.damaged) {
+        const burnS = (s.fire.burnS ?? 0) + dt, zone = allZones(m.layout).find((z) => z.id === s.fire!.zoneId);
+        const inRoom = SYSTEMS.filter((k) => SYSTEM_ROOM[k] === zone?.type && !ls.failed!.includes(k));
+        s.fire = { ...s.fire, burnS };
+        if (burnS >= MISSION.ops.fireDamageS) {
+          s.fire = { ...s.fire, damaged: true };
+          if (inRoom.length) { const k = inRoom[Math.floor(prng(m.seed + 2)() * inRoom.length)]; ls.failed = [...ls.failed!, k]; s.stats = { ...s.stats!, failures: s.stats!.failures + 1 }; log(s, "alert", "unsafe", `Fire damaged the ${SYSTEM_LABEL[k]} in ${zone!.name}`); }
+        }
+      }
     }
   }
   // Repressurisation from the N2 reserve towards 101.3 kPa total.
@@ -194,11 +245,21 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
     if (p.total >= LS.initialPressureKPa || kg <= 0 || ls.events.breach) { s.repressurizing = false; log(s, "event", p.total >= LS.initialPressureKPa ? "ok" : "caution", p.total >= LS.initialPressureKPa ? "Repressurisation complete" : ls.events.breach ? "Repressurisation stopped: breach still open" : "Repressurisation stopped: N₂ reserve empty"); }
     else { s.reserveN2Kg -= kg; ls.n.n2 += kg / M_N2; }
   }
-  ls = step(ls, h, m.destination, dt);
+  if (ops) { const g = generationKW(ls, h, m.destination), l = loadKW(ls, h); s.stats = { ...s.stats!, energyInKWh: s.stats!.energyInKWh + (g * dt) / 3600, energyOutKWh: s.stats!.energyOutKWh + (l * dt) / 3600 }; }
+  ls = step(ls, hStep, m.destination, dt);
+  // M14: crew-time repairs progress with the assigned crew member's efficiency (paused while evacuated).
+  if (ops && s.repairs.some((r) => r.workH !== undefined)) {
+    s.repairs = s.repairs.map((r) => {
+      const c = r.crewId ? s.crew!.find((x) => x.id === r.crewId) : undefined;
+      return r.workH === undefined || !c || c.health <= 0 || s.evacuated ? r : { ...r, doneH: (r.doneH ?? 0) + (dt / 3600) * efficiency(c) };
+    });
+  }
+  const isDone = (r: Repair) => (r.workH !== undefined ? (r.doneH ?? 0) >= r.workH - 1e-9 : s.t >= r.doneAt);
   // Repairs finishing.
-  const done = s.repairs.filter((r) => s.t >= r.doneAt);
+  const done = s.repairs.filter(isDone);
   if (done.length) {
-    s.repairs = s.repairs.filter((r) => s.t < r.doneAt);
+    s.repairs = s.repairs.filter((r) => !isDone(r));
+    if (ops) { const freed = new Set(done.map((r) => r.crewId)); s.crew = s.crew!.map((c) => (freed.has(c.id) ? { ...c, task: null } : c)); s.stats = { ...s.stats!, repairsDone: s.stats!.repairsDone + done.length }; }
     for (const r of done) {
       if (r.target === "breach") ls = { ...ls, events: { ...ls.events, breach: false } };
       else if (r.target === "power") ls = { ...ls, events: { ...ls.events, powerFailure: false } };
@@ -206,23 +267,47 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
       log(s, "event", "ok", `Repair complete: ${r.target === "breach" ? "hull breach sealed" : r.target === "power" ? "power restored" : SYSTEM_LABEL[r.target]}`);
     }
   }
+  // M14: food, scheduled resupply (food, water top-up, spare kits, N2).
+  if (ops) {
+    const used = Math.min(s.foodKg!, (foodPerDay(h.crew) * dt) / 86400);
+    s.foodKg = s.foodKg! - used;
+    s.stats = { ...s.stats!, foodUsedKg: s.stats!.foodUsedKg + used };
+    const n = s.resupplies ?? 0;
+    if (ops.resupplyDays > 0 && opsT >= (n + 1) * ops.resupplyDays * 86400) {
+      const food = foodPerDay(h.crew) * ops.resupplyDays, water = Math.max(0, h.crew * LS.waterPerCrewKgDay * LS.waterDaysInitial - ls.waterKg);
+      s.foodKg += food; ls = { ...ls, waterKg: ls.waterKg + water };
+      s.spares = (s.spares ?? 0) + MISSION.ops.resupplySpares; s.reserveN2Kg += h.crew * MISSION.ops.resupplyN2PerCrewKg; s.resupplies = n + 1;
+      s.stats = { ...s.stats!, delivered: { foodKg: s.stats!.delivered.foodKg + food, waterKg: s.stats!.delivered.waterKg + water } };
+      log(s, "event", "ok", `Resupply ${n + 1} delivered: ${Math.round(food)} kg food, ${Math.round(water)} kg water, ${MISSION.ops.resupplySpares} spare kits, ${h.crew * MISSION.ops.resupplyN2PerCrewKg} kg N₂`);
+    }
+  }
   s.ls = ls;
-
-  // Status, crew health, objectives.
+  // M14 standing order: free crew members start any needed repair themselves (same rules as a crew action).
+  if (ops?.autoRepair && !s.evacuated) {
+    const need = [...(ls.events.breach ? ["breach" as const] : []), ...(ls.events.powerFailure ? ["power" as const] : []), ...(ls.failed ?? [])].filter((t) => !s.repairs.some((r) => r.target === t));
+    for (const target of need) {
+      if (!s.crew!.some((c) => !c.task && c.health > 0)) break;
+      Object.assign(s, applyAction(m, s, { type: "repair", target }));
+    }
+    ls = s.ls!;
+  }
   const rs = readings(ls, h, m.destination), st = overall(rs);
   if (st !== s.lastStatus) { log(s, "alert", st === "nominal" ? "ok" : st, `Life support ${st}${st === "nominal" ? "" : `: ${rs.filter((r) => r.status === st).map((r) => r.label.toLowerCase()).join(", ")}`}`); s.lastStatus = st; }
   s.opsSeconds += dt;
   if (st === "unsafe") s.unsafeSeconds += dt;
-  const before = s.health;
-  s.health = Math.max(0, Math.min(100, s.health + (healthRatePerH(rs, ls, !!s.fire?.active, s.evacuated) * dt) / 3600));
-  s.lowestHealth = Math.min(s.lowestHealth, s.health);
-  for (const lim of [MISSION.impaired, MISSION.critical]) if (before >= lim && s.health < lim) log(s, "health", lim === MISSION.critical ? "unsafe" : "caution", `Crew health below ${lim} % (simulated)`);
-  if (s.health < MISSION.healthFloorObjective) setObjective(s, "health", "failed");
+  const minOf = (cs: CrewMember[]) => Math.min(...cs.map((c) => c.health));
+  const before = ops ? minOf(s.crew!) : s.health;
+  if (ops) updateCrew(m, s, rs, ls, acts, dt, st);
+  else s.health = Math.max(0, Math.min(100, s.health + (healthRatePerH(rs, ls, !!s.fire?.active, s.evacuated) * dt) / 3600));
+  const worst = ops ? minOf(s.crew!) : s.health; // M14: objectives and alerts use the worst crew member
+  s.lowestHealth = Math.min(s.lowestHealth, worst);
+  for (const lim of [MISSION.impaired, MISSION.critical]) if (before >= lim && worst < lim) log(s, "health", lim === MISSION.critical ? "unsafe" : "caution", `Crew health below ${lim} % (simulated)${ops ? `: ${s.crew!.filter((c) => c.health < lim).map((c) => c.name).join(", ")}` : ""}`);
+  if (worst < MISSION.healthFloorObjective) setObjective(s, "health", "failed");
   if (s.emergency.triggered && !s.emergency.recoveredAt) {
     if (recovered(m, s, h)) { s.emergency = { ...s.emergency, recoveredAt: s.t }; setObjective(s, "recover", "met", `recovered after ${((s.t - s.emergency.at!) / 3600).toFixed(1)} h`); }
     else if (s.t - s.emergency.at! > MISSION.recoverWithinH * 3600) setObjective(s, "recover", "failed");
   }
-  if (s.health <= 0) {
+  if (worst <= 0) {
     s.outcome = "failed";
     for (const o of s.objectives) if (o.status === "pending") setObjective(s, o.id, "failed");
     log(s, "health", "unsafe", "Crew lost (simulated): mission failed");
@@ -239,16 +324,40 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   return s;
 }
 
+// Where a crew member is (M14): the room for the activity; a repair happens in the room holding the equipment.
+export const crewRoom = (m: Pick<Mission, "layout">, c: CrewMember, i: number, a: Activity) => roomFor(m.layout, a, i, a === "repair" && c.task ? (c.task in SYSTEM_ROOM ? SYSTEM_ROOM[c.task as SystemKey] : "storage") : null);
+// M14: per-member fatigue and simulated health. Environmental exposure is shared (one lumped atmosphere);
+// smoke harms fully on the burning storey and at a third elsewhere; no food harms slowly.
+function updateCrew(m: Mission, s: MissionState, rs: Reading[], ls: LsState, acts: Activity[], dt: number, st: Status) {
+  const base = healthRatePerH(rs, ls, false, s.evacuated), hrs = dt / 3600, O = MISSION.ops;
+  const crewH = { ...s.stats!.crewH };
+  s.shelterS = s.evacuated ? (s.shelterS ?? 0) + dt : 0;
+  s.crew = s.crew!.map((c, i) => {
+    const a = acts[i];
+    crewH[a] = (crewH[a] ?? 0) + hrs;
+    let extra = 0;
+    if (!s.evacuated && s.fire?.active) extra += MISSION.harm.smoke * (crewRoom(m, c, i, a)?.floorId === s.fire.floorId ? 1 : O.smokeElsewhere);
+    if ((s.foodKg ?? 1) <= 0) extra += O.noFood;
+    if (s.evacuated && (s.shelterS ?? 0) > O.shelterH * 3600) extra += O.shelterHarm;
+    const rate = extra > 0 ? Math.min(base, 0) - extra : base;
+    return { ...c, health: Math.max(0, Math.min(100, c.health + rate * hrs)), fatigue: Math.max(0, Math.min(100, c.fatigue + fatigueRate(a) * hrs)) };
+  });
+  s.health = s.crew.reduce((t, c) => t + c.health, 0) / s.crew.length;
+  const v = (k: string) => rs.find((r) => r.key === k)!.value, pk = s.stats!.peaks;
+  s.stats = { ...s.stats!, crewH, cautionS: s.stats!.cautionS + (st === "caution" ? dt : 0), peaks: { o2Min: Math.min(pk.o2Min, v("o2")), co2Max: Math.max(pk.co2Max, v("co2")), pressureMin: Math.min(pk.pressureMin, v("pressure")), tempMin: Math.min(pk.tempMin, v("temp")), tempMax: Math.max(pk.tempMax, v("temp")) } };
+}
+
 function finish(s: MissionState, h: Habitat): MissionState {
   s.outcome = "complete";
   const ls = s.ls;
-  setObjective(s, "survive", s.health > 0 ? "met" : "failed");
+  setObjective(s, "survive", (s.crew ? Math.min(...s.crew.map((c) => c.health)) : s.health) > 0 ? "met" : "failed");
   if (s.objectives.find((o) => o.id === "health")!.status === "pending") setObjective(s, "health", "met");
   const share = s.opsSeconds ? 1 - s.unsafeSeconds / s.opsSeconds : 1;
   setObjective(s, "nominal", share >= 0.9 ? "met" : "failed", `${Math.round(share * 1000) / 10} % of operations without an unsafe reading`);
   if (ls) {
     const waterDays = ls.waterKg / (h.crew * LS.waterPerCrewKgDay * (1 - LS.recyclerRecovery));
-    setObjective(s, "reserves", waterDays >= 3 && ls.batteryKWh / batteryCapacity(h) >= 0.2 ? "met" : "failed", `water ${Math.round(waterDays * 10) / 10} days, battery ${Math.round((ls.batteryKWh / batteryCapacity(h)) * 100)} %`);
+    const foodDays = s.foodKg !== undefined ? s.foodKg / foodPerDay(h.crew) : Infinity;
+    setObjective(s, "reserves", waterDays >= 3 && foodDays >= 3 && ls.batteryKWh / batteryCapacity(h) >= 0.2 ? "met" : "failed", `water ${Math.round(waterDays * 10) / 10} days${s.foodKg !== undefined ? `, food ${Math.round(foodDays * 10) / 10} days` : ""}, battery ${Math.round((ls.batteryKWh / batteryCapacity(h)) * 100)} %`);
   }
   if (s.objectives.find((o) => o.id === "recover")?.status === "pending") setObjective(s, "recover", "failed");
   log(s, "phase", "ok", `Mission complete: ${s.objectives.filter((o) => o.status === "met").length}/${s.objectives.length} objectives met`);
@@ -276,9 +385,9 @@ export function advanceMission(m: Mission, s: MissionState, seconds: number): Mi
 // CREW ACTIONS (applied between steps; logged).
 export type MissionAction =
   | { type: "toggle"; system: SystemKey } | { type: "setpoint"; c: number } | { type: "release-o2" } | { type: "repressurize" }
-  | { type: "repair"; target: SystemKey | "breach" | "power" } | { type: "suppress-fire" } | { type: "evacuate" } | { type: "return" };
+  | { type: "repair"; target: SystemKey | "breach" | "power"; crewId?: string } | { type: "suppress-fire" } | { type: "evacuate" } | { type: "return" };
 
-export function applyAction(_m: Mission, s0: MissionState, a: MissionAction, evacuationS: number | null = null): MissionState {
+export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evacuationS: number | null = null): MissionState {
   const s: MissionState = { ...s0 };
   if (!s.ls || s.outcome !== "running") return s0;
   const ls = { ...s.ls, systems: { ...s.ls.systems }, events: { ...s.ls.events } };
@@ -290,8 +399,22 @@ export function applyAction(_m: Mission, s0: MissionState, a: MissionAction, eva
     case "repair": {
       const needed = a.target === "breach" ? ls.events.breach : a.target === "power" ? ls.events.powerFailure : (ls.failed ?? []).includes(a.target);
       if (!needed || s.repairs.some((r) => r.target === a.target)) return s0;
+      const what = a.target === "breach" ? "hull breach" : a.target === "power" ? "power system" : SYSTEM_LABEL[a.target];
+      if (m.ops && s.crew) {
+        // M14: a free crew member does the work (chosen one, else the fastest and least tired); uses a spare kit.
+        const free = s.crew.filter((c) => !c.task && c.health > 0 && (!a.crewId || c.id === a.crewId));
+        const c = [...free].sort((x, y) => efficiency(y) - efficiency(x) || x.fatigue - y.fatigue)[0];
+        if (s.evacuated || !c) { log(s, "action", "caution", `Cannot start repair of the ${what}: ${s.evacuated ? "crew evacuated" : "no crew member available"}`); return s; }
+        const spare = (s.spares ?? 0) > 0, workH = MISSION.repairH[a.target] * (spare ? 1 : MISSION.ops.improviseFactor);
+        s.spares = (s.spares ?? 0) - (spare ? 1 : 0);
+        s.stats = { ...s.stats!, sparesUsed: s.stats!.sparesUsed + (spare ? 1 : 0) };
+        s.crew = s.crew.map((x) => (x.id === c.id ? { ...x, task: a.target } : x));
+        s.repairs = [...s.repairs, { target: a.target, doneAt: s.t + (workH / efficiency(c)) * 3600, crewId: c.id, workH, doneH: 0 }];
+        log(s, "action", "info", `Repair started: ${what} by ${c.name} (${workH} crew-hours${spare ? ", 1 spare kit" : ", no spare kit: improvised"})`);
+        break;
+      }
       s.repairs = [...s.repairs, { target: a.target, doneAt: s.t + MISSION.repairH[a.target] * 3600 }];
-      log(s, "action", "info", `Repair started: ${a.target === "breach" ? "hull breach" : a.target === "power" ? "power system" : SYSTEM_LABEL[a.target]} (${MISSION.repairH[a.target]} h)`);
+      log(s, "action", "info", `Repair started: ${what} (${MISSION.repairH[a.target]} h)`);
       break;
     }
     case "suppress-fire": if (s.fire?.active && s.fire.outAt === null) { s.fire = { ...s.fire, outAt: s.t + MISSION.fire.suppressS }; log(s, "action", "info", "Fire suppression activated"); } else return s0; break;
@@ -311,13 +434,14 @@ export function reserves(m: Mission, s: MissionState) {
     waterDays: ls.waterKg / netWater,
     reserveO2Hours: ls.reserveO2Kg / ((h.crew * LS.o2PerCrewKgDay) / 24), // crew breathing only on the reserve
     reserveN2Kg: s.reserveN2Kg,
+    foodDays: s.foodKg !== undefined ? s.foodKg / foodPerDay(h.crew) : null, spares: s.spares ?? null, // M14
     batteryHoursAtLoad: null as number | null,
     opsDaysLeft: Math.max(0, (missionEnd(m) - s.t) / 86400),
   };
 }
 
 // 3D markers for mission events: fire (room), failed equipment (its room type), breach (a hull point).
-export type Marker = { kind: "fire" | "failure" | "breach"; floorId: string; x: number; y: number; label: string };
+export type Marker = { kind: "fire" | "failure" | "breach" | "crew"; floorId: string; x: number; y: number; label: string; health?: number };
 export function missionMarkers(m: Mission): Marker[] {
   const s = m.state, out: Marker[] = [];
   if (!s.ls) return out;
@@ -333,6 +457,16 @@ export function missionMarkers(m: Mission): Marker[] {
     const p = [{ x: f * v.width, y: 0 }, { x: v.width, y: f * v.length }, { x: f * v.width, y: v.length }, { x: 0, y: f * v.length }][side];
     out.push({ kind: "breach", floorId: "ground", ...p, label: "BREACH" });
   }
+  // M14: crew members in their current room (spread on a small grid inside it), or at the exit when evacuated.
+  const hour = hourOf(s.ls), perZone = new Map<string, number>();
+  (s.crew ?? []).forEach((c, i) => {
+    const a = activityOf(c, hour, s.evacuated), room = crewRoom(m, c, i, a);
+    const label = `${c.name}: ${a}`;
+    if (!room) { const e = m.layout.exits[0]?.position ?? { x: 0, y: 0 }; out.push({ kind: "crew", floorId: "ground", x: e.x, y: e.y, label, health: Math.round(c.health) }); return; }
+    const k = perZone.get(room.zoneId) ?? 0, z = allZones(m.layout).find((q) => q.id === room.zoneId)!;
+    perZone.set(room.zoneId, k + 1);
+    out.push({ kind: "crew", floorId: room.floorId, x: z.rect.x + z.rect.width * (0.3 + 0.2 * (k % 3)), y: z.rect.y + z.rect.length * (0.35 + 0.3 * (Math.floor(k / 3) % 2)), label, health: Math.round(c.health) });
+  });
   return out;
 }
 export const missionStatus = (m: Mission): Status => (m.state.ls ? overall(readings(m.state.ls, habitatFor(m), m.destination)) : "nominal");

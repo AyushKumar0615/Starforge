@@ -458,3 +458,28 @@ Main 430 kB (138 kB gzipped, +33 kB: mission engine, store, panel); 3D chunk 649
 
 ### Manual QA still required
 Checklist section M (all scenarios by a person, V repairs and extinguisher in the walkthrough at real frame rate, markers visible in 3D during an active fire/breach/malfunction, long 1 day/s runs, localStorage limits with large layouts), plus the open sections H–L.
+
+## M14: mission operations and decision support (2026-11-25)
+
+### Automated (Vitest): 399 pass (+22)
+- `mission/m14.test.ts` (21): schedule normaliser (full day = M12 average); roster and staggered groups; staggered shifts lower the peak metabolic load with the same mean; one day of operations uses the M12 daily O₂ (±1 %) with the fastest CO₂ rise in the exercise window; crew markers in rooms of the scheduled type; repairs need a crew member, use a spare, prefer an engineer, take crew-hours; improvised repair at 3×, slower non-engineer; evacuation pauses repairs and refuses new ones; food use and resupply (food, water, spares, N₂); fatigue from a night repair; seeded failure plan and failures at their time; fire damages equipment after 30 min unless suppressed; 12 h shelter limit; standing order (fatal without it, complete with it, every failure repaired); reproducibility (odd chunking, save → reload → continue); M13 records still validate and run; invalid M14 fields reported; forecast equals the engine run ahead (incl. crew lost); advisor's first step is the recovery action for breach/fire/power/O₂ and beats doing nothing; nothing recommended in nominal operations; report (exact M14 stats, sampled M13 peaks, labelled Markdown) and comparison; benchmark.
+- `App.test.tsx` (+1): an M14 mission renders crew (groups), supplies, forecast, a ranked recommendation with its reasons, report downloads.
+- All 377 earlier tests unchanged and passing.
+
+### Performance (measured, same machine, Vitest, 3 runs)
+- 30-day mission: M14 model 537–591 ms vs the same mission on the M13 model 282–297 ms (≈ 1.9×; ≈ 19 ms per simulated day, so 1 day/s playback uses ≈ 2 % of a core).
+- 48 h forecast: 11–19 ms. Advisor during a fire (7 forecasts of 24 h): 113–158 ms; in the browser ≈ 230 ms wall time while yielding between simulations.
+
+### Build
+Main 458 kB (148 kB gzipped, +28 kB); 3D chunk unchanged.
+
+### Browser checks done by Claude (Chromium, desktop pane)
+- The M13 "QA fire drill" mission still loads and opens (no `ops`).
+- M14 mission (lunar, breach at 30 h, staggered, standing order): run at 1 day/s; the crew table showed activities and rooms by schedule; the standing order sealed the breach and the recovery objective was met after 2.0 h; forecast shown when paused; advisor "No available action improves the 24 h forecast".
+- M14 fire drill (no standing order): forecast "Crew lost at T+3d 16:18"; advisor ranked "Activate fire suppression" first (crew survives vs crew lost, 0.0 h vs 3.4 h unsafe); Apply logged "Fire suppression activated".
+- 3D: the scene held one capsule per crew member (4) plus the fire marker; status strip correct (checked through a temporary debug hook, removed).
+- Locate selected the crew member's room in the editor; Markdown report download produced `M14_fire_drill-report.md`; comparison table of the M13 and M14 drills rendered.
+- Mobile 375 px with an M14 mission open: no overflow. Console: no errors.
+
+### Manual QA still required
+Checklist section N (crew capsules legible in 3D at real frame rate, schedule plausibility over a day, advisor on every scenario, long runs with failures and resupply, report contents opened in an editor, comparison choices), plus the open sections H–M.

@@ -29,6 +29,14 @@ export function missionProblems(v: unknown): string[] {
   if (lp.length) p.push(`layout snapshot: ${lp[0]}`);
   const s = v.state;
   if (!obj(s) || !num(s.t) || s.t < 0 || !num(s.carry) || !num(s.health) || !OUT.includes(s.outcome) || !Array.isArray(s.log) || !Array.isArray(s.history) || !Array.isArray(s.objectives) || !Array.isArray(s.repairs)) { p.push("invalid simulation state"); return p; }
+  // M14 operations (optional; M13 records have none).
+  if (v.ops !== undefined) {
+    const o = v.ops;
+    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean")) p.push("invalid operations settings");
+    if (!Array.isArray(v.plan) || !v.plan.every((f: any) => obj(f) && num(f.atHour) && SYSTEMS.includes(f.system))) p.push("invalid failure plan");
+    const crewOk = Array.isArray(s.crew) && s.crew.length === v.crew && s.crew.every((c: any) => obj(c) && str(c.id, 200) && str(c.name) && num(c.health) && num(c.fatigue) && (c.group === 0 || c.group === 1) && (c.task === null || typeof c.task === "string"));
+    if (!crewOk || !num(s.foodKg) || !num(s.spares) || !obj(s.stats) || !obj(s.stats.peaks) || !obj(s.stats.crewH)) p.push("invalid crew or supplies state");
+  }
   if (s.ls !== null) {
     const ls = s.ls;
     const ok = obj(ls) && num(ls.t) && obj(ls.n) && num(ls.n.o2) && num(ls.n.co2) && num(ls.n.n2) && num(ls.tempC) && num(ls.waterKg) && num(ls.batteryKWh) && num(ls.reserveO2Kg)

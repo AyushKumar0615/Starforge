@@ -3,13 +3,25 @@ import { floorsOf } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { DESTINATION_LABEL, MISSION, missionClock, missionEnd, PHASE_LABEL, progress, reserves, SCENARIO_LABEL, timeline, type Destination, type ScenarioKind, type Sample } from "../mission/mission";
 import { MISSION_SPEEDS, type MissionRunner } from "../mission/useMission";
+import { ACTIVITY_LABEL, activityOf, efficiency, ROLE_LABEL } from "../mission/crew";
+import { compareReports, missionReport, reportMarkdown } from "../mission/report";
+import { crewRoom, foodPerDay } from "../mission/mission";
+import { allZones } from "../domain/building";
+import { hourOf } from "../sim/lifeSupport";
 import { SYSTEM_LABEL, SYSTEMS } from "../sim/lifeSupport";
 
 // MISSION CONTROL (M13). Everything shown comes from the mission engine (src/mission/mission.ts): status,
 // timeline, simulated crew health, objectives, alerts, reserves, trends over the whole mission and the event
 // log; every button is a crew action applied to the simulation. Crew health is a simulated exposure score.
 
-type Props = { hidden?: boolean; mission: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void };
+type Props = { hidden?: boolean; mission: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void; onLocate?: (zoneId: string) => void };
+// Saves a text file locally (no upload anywhere).
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const fileName = (n: string, ext: string) => `${n.replace(/[^\w-]+/g, "_").slice(0, 60) || "mission"}-report.${ext}`;
 const BADGE = { nominal: "safe", caution: "caution", unsafe: "unsafe" } as const;
 const SPEED_LABEL: Record<number, string> = { 60: "1 min/s", 600: "10 min/s", 3600: "1 h/s", 21600: "6 h/s", 86400: "1 day/s" };
 const SCENARIOS: ScenarioKind[] = ["none", "breach", "power", "o2", "malfunction", "fire"];
@@ -29,8 +41,9 @@ function Chart({ data, k, label, unit, lo, hi }: { data: Sample[]; k: keyof Samp
   );
 }
 
-export function MissionPanel({ hidden, mission: M, layout, onOpenLayout }: Props) {
-  const [form, setForm] = useState({ name: "Mission 1", destination: "lunar" as Destination, crew: layout.crewSize, durationDays: 30, kind: "breach" as ScenarioKind, atHour: 30, seed: 1 });
+export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocate }: Props) {
+  const [form, setForm] = useState({ name: "Mission 1", destination: "lunar" as Destination, crew: layout.crewSize, durationDays: 30, kind: "breach" as ScenarioKind, atHour: 30, seed: 1, ops: true, shifts: "staggered" as "single" | "staggered", resupplyDays: 0, failures: true, spares: 4, autoRepair: true });
+  const [cmp, setCmp] = useState<[string, string]>(["", ""]);
   // The crew default follows the current layout until the user edits it.
   const [crewTouched, setCrewTouched] = useState(false);
   useEffect(() => { if (!crewTouched) setForm((f) => ({ ...f, crew: layout.crewSize })); }, [layout.crewSize, crewTouched]);
@@ -42,7 +55,7 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout }: Props
       {!a ? (
         <>
           <h3>New mission</h3>
-          <form className="m-form" onSubmit={(e) => { e.preventDefault(); M.create({ name: form.name.trim() || "Mission", layout, destination: form.destination, crew: form.crew, durationDays: form.durationDays, emergency: { kind: form.kind, atHour: form.atHour }, seed: form.seed }); }}>
+          <form className="m-form" onSubmit={(e) => { e.preventDefault(); M.create({ name: form.name.trim() || "Mission", layout, destination: form.destination, crew: form.crew, durationDays: form.durationDays, emergency: { kind: form.kind, atHour: form.atHour }, seed: form.seed, ops: form.ops ? { shifts: form.shifts, resupplyDays: form.resupplyDays, failures: form.failures, spares: form.spares, autoRepair: form.autoRepair } : undefined }); }}>
             <label className="field"><span className="field-label">Name</span><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <div className="row2">
               <label className="field"><span className="field-label">Destination</span><select value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value as Destination })}>{(Object.keys(DESTINATION_LABEL) as Destination[]).map((d) => <option key={d} value={d}>{DESTINATION_LABEL[d]} (transit {MISSION.transitDays[d]} d)</option>)}</select></label>
@@ -56,6 +69,21 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout }: Props
               <label className="field"><span className="field-label">Emergency scenario</span><select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ScenarioKind })}>{SCENARIOS.map((k) => <option key={k} value={k}>{SCENARIO_LABEL[k]}</option>)}</select></label>
               <label className="field"><span className="field-label">… after (hours of operations)</span><input type="number" min={0} max={form.durationDays * 24} value={form.atHour} disabled={form.kind === "none"} onChange={(e) => setForm({ ...form, atHour: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>
             </div>
+            <fieldset className="m-ops">
+              <legend><label className="toggle"><input type="checkbox" checked={form.ops} onChange={(e) => setForm({ ...form, ops: e.target.checked })} /> Crew operations model (M14)</label></legend>
+              {form.ops ? <>
+                <div className="row2">
+                  <label className="field"><span className="field-label">Crew schedule</span><select value={form.shifts} onChange={(e) => setForm({ ...form, shifts: e.target.value as "single" | "staggered" })}><option value="staggered">Two groups, 2 h apart</option><option value="single">One shift</option></select></label>
+                  <label className="field"><span className="field-label">Resupply every (days, 0 = none)</span><input type="number" min={0} max={365} value={form.resupplyDays} onChange={(e) => setForm({ ...form, resupplyDays: Math.max(0, Math.min(365, Math.round(Number(e.target.value) || 0))) })} /></label>
+                </div>
+                <div className="row2">
+                  <label className="field"><span className="field-label">Spare repair kits</span><input type="number" min={0} max={50} value={form.spares} onChange={(e) => setForm({ ...form, spares: Math.max(0, Math.min(50, Math.round(Number(e.target.value) || 0))) })} /></label>
+                  <label className="toggle"><input type="checkbox" checked={form.failures} onChange={(e) => setForm({ ...form, failures: e.target.checked })} /> Random equipment failures (seeded, MTBF {MISSION.ops.mtbfDays} d per system)</label>
+                </div>
+                <label className="toggle"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)</label>
+                <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the M13 model (one aggregate crew).</p>
+              </> : <p className="hint">M13 model: one aggregate crew, fixed repair times.</p>}
+            </fieldset>
             <p className="hint">Uses a snapshot of the current layout “{layout.name}” ({floorsOf(layout).length} storey(s)). The mission keeps its own copy; later layout edits do not change it.</p>
             <button className="btn primary small" type="submit">Create mission</button>
           </form>
@@ -74,15 +102,34 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout }: Props
               ))}
             </ul>
           )}
+          {M.missions.length >= 2 && <CompareMissions M={M} cmp={cmp} setCmp={setCmp} />}
         </>
       ) : (
-        <ActiveMission M={M} layout={layout} onOpenLayout={onOpenLayout} />
+        <ActiveMission M={M} layout={layout} onOpenLayout={onOpenLayout} onLocate={onLocate} />
       )}
     </section>
   );
 }
 
-function ActiveMission({ M, layout, onOpenLayout }: { M: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void }) {
+function CompareMissions({ M, cmp, setCmp }: { M: MissionRunner; cmp: [string, string]; setCmp: (c: [string, string]) => void }) {
+  const a = M.missions.find((m) => m.id === cmp[0]), b = M.missions.find((m) => m.id === cmp[1]);
+  const rows = a && b ? compareReports(missionReport(a), missionReport(b)) : null;
+  const pick = (i: 0 | 1) => <select value={cmp[i]} onChange={(e) => setCmp(i ? [cmp[0], e.target.value] : [e.target.value, cmp[1]])} aria-label={`Mission ${i ? "B" : "A"}`}><option value="">Choose…</option>{M.missions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>;
+  return (
+    <>
+      <h3>Compare missions</h3>
+      <div className="row2">{pick(0)}{pick(1)}</div>
+      {rows ? (
+        <table className="lib-table m-compare">
+          <thead><tr><th>From the saved state</th><th>A</th><th>B</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.label}><td>{r.label}</td><td className={r.better === "a" ? "m-better" : ""}>{r.a}</td><td className={r.better === "b" ? "m-better" : ""}>{r.b}</td></tr>)}</tbody>
+        </table>
+      ) : <p className="hint">Choose two saved missions (e.g. the same mission with different decisions, schedules or seeds).</p>}
+    </>
+  );
+}
+
+function ActiveMission({ M, layout, onOpenLayout, onLocate }: { M: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void; onLocate?: (zoneId: string) => void }) {
   const a = M.active!, v = M.view!, s = a.state, ls = s.ls;
   const r = reserves(a, s);
   const end = missionEnd(a);
@@ -119,6 +166,8 @@ function ActiveMission({ M, layout, onOpenLayout }: { M: MissionRunner; layout: 
       <h3>Objectives</h3>
       <ul className="m-objectives">{s.objectives.map((o) => <li key={o.id} className={`m-${o.status}`}><b>{o.status === "met" ? "✓" : o.status === "failed" ? "✕" : "…"}</b> {o.label}{o.detail && <span className="hint"> · {o.detail}</span>}</li>)}</ul>
 
+      {s.crew && <CrewTable M={M} canLocate={!snapshotDiffers && !!onLocate} onLocate={onLocate} />}
+
       {!ls ? <p className="empty">{v.phase === "complete" ? "Mission complete." : `Habitat not yet occupied: ${PHASE_LABEL[v.phase].toLowerCase()}. Habitat operations start at ${missionClock(timeline(a)[3].start)}.`}</p> : (
         <>
           <h3>Alerts and emergency actions</h3>
@@ -142,6 +191,17 @@ function ActiveMission({ M, layout, onOpenLayout }: { M: MissionRunner; layout: 
             {v.rates && <li>Per hour: O₂ {v.rates.o2KPa.toFixed(3)} kPa · CO₂ {v.rates.co2KPa.toFixed(3)} kPa · water {v.rates.waterKg.toFixed(2)} kg · battery {v.rates.batteryKWh.toFixed(2)} kWh</li>}
             {Object.entries(v.forecasts).map(([k, hrs]) => <li key={k} className={hrs! < 24 ? "ls-unsafe" : ""}>Unsafe {k} in {hrs! < 48 ? `${hrs} h` : `${(hrs! / 24).toFixed(1)} days`} at the current rate</li>)}
           </ul>}
+          {s.foodKg !== undefined && <>
+            <h3>Supplies</h3>
+            <ul className="ls-rates">
+              <li className={r && r.foodDays! < r.opsDaysLeft ? "ls-unsafe" : ""}>Food {s.foodKg.toFixed(0)} kg: {(s.foodKg / foodPerDay(a.crew)).toFixed(1)} days{r && r.foodDays! < r.opsDaysLeft ? " — SHORTAGE before the end" : ""}</li>
+              <li>Spare repair kits {s.spares} (none left: repairs are improvised at {MISSION.ops.improviseFactor}× the work)</li>
+              <li>{a.ops!.resupplyDays > 0 ? `Resupply every ${a.ops!.resupplyDays} days · ${s.resupplies} delivered` : "No resupply planned"} · equipment failures so far {s.stats?.failures ?? 0}{a.plan?.length ? ` (${a.plan.length} planned by the reliability model, hidden until they happen)` : ""}</li>
+            </ul>
+          </>}
+          <Forecast M={M} />
+          <Advisor M={M} />
+
           <h3>Systems</h3>
           <ul className="ls-systems">{SYSTEMS.map((k) => <li key={k}><label className="toggle"><input type="checkbox" checked={ls.systems[k]} disabled={failed.includes(k)} onChange={() => act({ type: "toggle", system: k })} /> {SYSTEM_LABEL[k]}</label>{failed.includes(k) && <span className="status-badge small unsafe">Failed</span>}{ls.shed.includes(k) && <span className="status-badge small caution">Load-shed</span>}</li>)}</ul>
         </>
@@ -158,8 +218,84 @@ function ActiveMission({ M, layout, onOpenLayout }: { M: MissionRunner; layout: 
           <Chart data={s.history} k="health" label="Crew health (simulated)" unit="%" lo={0} hi={100} />
         </div>
       )}
+      <h3>Mission report</h3>
+      <p className="hint">Computed from the saved state (simulated values, prototype model). {s.outcome === "running" ? "The mission is still running: the report covers it so far." : ""}</p>
+      <div className="m-actions">
+        <button className="btn small" onClick={() => download(fileName(a.name, "md"), reportMarkdown(missionReport(a)), "text/markdown")}>Download report (Markdown)</button>
+        <button className="btn small" onClick={() => download(fileName(a.name, "json"), JSON.stringify(missionReport(a), null, 2), "application/json")}>Download report (JSON)</button>
+      </div>
       <h3>Event timeline</h3>
       <ol className="m-log" reversed>{[...s.log].reverse().slice(0, 80).map((l, i) => <li key={i} className={`m-${l.severity}`}><span className="mono">{missionClock(l.t)}</span> {l.text}</li>)}</ol>
+    </>
+  );
+}
+
+function CrewTable({ M, canLocate, onLocate }: { M: MissionRunner; canLocate: boolean; onLocate?: (zoneId: string) => void }) {
+  const a = M.active!, s = a.state, hour = s.ls ? hourOf(s.ls) : null, zones = allZones(a.layout);
+  return (
+    <>
+      <h3>Crew <span className="hint">(simulated; role affects repair speed only)</span></h3>
+      <table className="lib-table m-crew">
+        <thead><tr><th>Crew member</th><th>Activity</th><th>Room</th><th>Health</th><th>Fatigue</th></tr></thead>
+        <tbody>{s.crew!.map((c, i) => {
+          const act = hour === null ? null : activityOf(c, hour, s.evacuated), room = act ? crewRoom(a, c, i, act) : null;
+          const zone = room ? zones.find((z) => z.id === room.zoneId) : null;
+          return (
+            <tr key={c.id}>
+              <td>{c.name}{c.group ? <span className="hint"> · group B</span> : ""}</td>
+              <td>{act ? ACTIVITY_LABEL[act] : "In transit"}{c.task && <span className="hint"> ({c.task})</span>}</td>
+              <td>{zone ? (canLocate ? <button className="btn small link" onClick={() => onLocate!(zone.id)} title="Select this room in the editor and 3D view">{zone.name}</button> : zone.name) : act === "sheltering" ? "Exit" : "—"}</td>
+              <td className={c.health >= MISSION.impaired ? "" : c.health >= MISSION.critical ? "ls-caution" : "ls-unsafe"}>{c.health.toFixed(1)} %</td>
+              <td title={`work efficiency ${(efficiency(c) * 100).toFixed(0)} %`}>{c.fatigue.toFixed(0)}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <p className="hint">Rooms follow the daily schedule (06:00 hygiene … 15:00 exercise … 22:00 sleep{a.ops?.shifts === "staggered" ? "; group B 2 h later" : ""}); activity sets each person's O₂ use, CO₂ and heat. Roles: {Object.values(ROLE_LABEL).join(", ")}.</p>
+    </>
+  );
+}
+
+function Forecast({ M }: { M: MissionRunner }) {
+  const f = M.outlook;
+  return (
+    <>
+      <h3>Forecast (next 48 h, no further action)</h3>
+      {!f ? <p className="hint">{M.running ? "Pause to forecast: the mission engine is re-run 48 h ahead from the current state." : "No forecast (habitat not occupied or mission finished)."}</p> : (
+        <ul className="ls-rates">
+          <li className={f.lost ? "ls-unsafe" : ""}>{f.lost ? `Crew lost at ${missionClock(f.samples.at(-1)!.t)} (simulated)` : `Lowest crew health ${f.minHealth.toFixed(1)} % (simulated)`}</li>
+          <li className={f.firstUnsafe ? "ls-unsafe" : ""}>{f.firstUnsafe ? `First unsafe reading at ${missionClock(f.firstUnsafe.t)}: ${f.firstUnsafe.what.join(", ").toLowerCase()}` : "No unsafe reading"} · {f.unsafeH.toFixed(1)} h unsafe, {f.cautionH.toFixed(1)} h in caution</li>
+          {f.samples.length > 1 && <li>At the end: O₂ {f.samples.at(-1)!.o2} kPa · CO₂ {f.samples.at(-1)!.co2} kPa · pressure {f.samples.at(-1)!.pressure} kPa · {f.samples.at(-1)!.temp} °C · battery {f.batteryEnd} %</li>}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Advisor({ M }: { M: MissionRunner }) {
+  const a = M.active!, ad = M.advice, res = ad?.result, stale = res && ad.stale;
+  return (
+    <>
+      <h3>Decision support</h3>
+      <p className="hint">Simulates every action available now 24 h ahead with the mission engine and ranks them: crew survives, then lowest crew health, unsafe hours, caution hours, emergency resolved, battery. A forecast of a prototype model, not a safety decision.</p>
+      <div className="m-actions">
+        <button className="btn small" disabled={ad?.busy || a.state.outcome !== "running"} onClick={M.runAdvisor}>{ad?.busy ? `Evaluating… (${ad.done})` : "Evaluate options"}</button>
+        {res && <button className="btn small" onClick={M.clearAdvice}>Clear</button>}
+      </div>
+      {res && (
+        stale ? <p className="hint">The mission state has changed since this evaluation ({missionClock(res.at)}); evaluate again.</p> :
+        !res.steps.length ? <p className="ok-box">No available action improves the 24 h forecast ({res.evaluated} options simulated).</p> : (
+          <ol className="m-advice">
+            {res.steps.map((st, i) => (
+              <li key={i}>
+                <b>{st.label}</b> <button className="btn small primary" disabled={i > 0} title={i > 0 ? "Apply the steps in order" : ""} onClick={M.applyAdvice}>Apply</button>
+                <div className="hint">{i === 0 ? "vs doing nothing" : "vs the steps above"}: {st.reasons.join("; ")}</div>
+              </li>
+            ))}
+            <li className="hint">{res.evaluated} options simulated; doing nothing: {res.baseline.lost ? "crew lost" : `lowest health ${res.baseline.minHealth.toFixed(1)} %`}, {res.baseline.unsafeH.toFixed(1)} h unsafe.</li>
+          </ol>
+        )
+      )}
     </>
   );
 }

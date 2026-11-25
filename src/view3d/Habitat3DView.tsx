@@ -52,7 +52,7 @@ type Props = {
   life: { status: Status; readings: Reading[]; state: LsState };
   onEquipment: (a: EquipmentAction, zoneId?: string) => void;
   // M13: the open mission (null = none): status strip, event markers (fire, failed equipment, breach).
-  mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach"; floorId: string; x: number; y: number; label: string }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number } | null;
+  mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach" | "crew"; floorId: string; x: number; y: number; label: string; health?: number }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number } | null;
 };
 type Quality = "low" | "medium" | "high";
 type Motion = { kind: "walk" } | { kind: "route"; zoneId: string } | null;
@@ -524,6 +524,14 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       const p = toScene(scenario.habitat, { x: mk.x, y: mk.y });
       const g = new THREE.Group();
       g.name = `mission-${mk.kind}`;
+      if (mk.kind === "crew") {
+        // M14: a crew member (capsule), coloured by simulated health.
+        const h = mk.health ?? 100, body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.9, 4, 8), new THREE.MeshStandardMaterial({ color: h >= 70 ? "#3fb68b" : h >= 30 ? "#e0a030" : "#e04040", roughness: 0.6 }));
+        body.position.set(p.x, 0.65, p.z);
+        body.name = mk.label;
+        g.add(body); fo.group.add(g); markerObjs.current.push(g);
+        continue;
+      }
       const color = mk.kind === "fire" ? "#ff7a1a" : "#ff3030";
       const beacon = new THREE.Mesh(mk.kind === "fire" ? new THREE.ConeGeometry(0.45, 1.1, 12) : new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
       beacon.position.set(p.x, mk.kind === "fire" ? 0.55 : 2.5, p.z);
@@ -914,7 +922,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         {mission && (
           <div className="view3d-label mission-strip" role="status">
             <b>{mission.name}</b> · {mission.phase} · <span className="mono">{mission.clock}</span> · crew health {mission.health.toFixed(0)} % (simulated){mission.evacuated ? " · crew evacuated" : ""}
-            {mission.markers.length > 0 && <> · <b className="ls-unsafe">{mission.markers.map((m) => m.label).join(" · ")}</b></>}
+            {mission.markers.some((m) => m.kind !== "crew") && <> · <b className="ls-unsafe">{mission.markers.filter((m) => m.kind !== "crew").map((m) => m.label).join(" · ")}</b></>}
           </div>
         )}
         {sel && <div className="view3d-label" aria-live="polite">{item?.label ? <><b>{item.label}</b> · </> : null}<b>{sel.name}</b> · {ZONE_META[sel.type].label} · {sel.rect.width} × {sel.rect.length} m{multi && selFloor ? ` · ${selFloor.name}` : ""}{sel.locked ? " · locked" : ""}</div>}
@@ -969,7 +977,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         <p className="view3d-note">Schematic 3D: wall heights, windows and furniture are illustrative and do not affect any check. All measurements come from the 2D plan. {MODE_HELP[mode]}</p>
       </div>
       {motion?.kind === "walk" && helmet && !thirdPerson && <div className="helmet-visor" aria-hidden />}
-      {motion?.kind === "walk" && mission && <div className="helmet-mission" role="status">{mission.phase} · {mission.clock} · crew {mission.health.toFixed(0)} % (sim){mission.markers.length ? ` · ${mission.markers.map((m) => m.label).join(" · ")}` : ""}</div>}
+      {motion?.kind === "walk" && mission && <div className="helmet-mission" role="status">{mission.phase} · {mission.clock} · crew {mission.health.toFixed(0)} % (sim){mission.markers.some((m) => m.kind !== "crew") ? ` · ${mission.markers.filter((m) => m.kind !== "crew").map((m) => m.label).join(" · ")}` : ""}</div>}
       {motion?.kind === "walk" && (
         <div className={`helmet-readout ls-${life.status}`} role="status" aria-label="Suit and habitat readings">
           {life.readings.filter((r) => ["o2", "co2", "pressure", "temp", "power"].includes(r.key)).map((r) => (

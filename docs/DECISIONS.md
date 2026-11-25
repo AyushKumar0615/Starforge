@@ -214,3 +214,15 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Sizing fix**: battery and thermal capacity scale with the habitat, because M13 long-run tests exposed nightly battery depletion and daytime overheating for multi-storey habitats.
 
 **Reason:** the M13 brief (persistence, reproducibility, emergencies, mission control) and the project rule against fake functionality.
+
+## D-029 — Mission operations and decision support (M14)
+
+**Decision:**
+- **Versioned by presence of `ops`**: a mission created with operations settings uses the M14 model; every M13 mission (no `ops`) runs the M13 code path unchanged (all M13 tests unchanged). New state fields are optional; the store schema stays 1.
+- **Crew metabolism through one optional multiplier** (`Habitat.metabolic`) on the M12 model, normalised so a schedule day equals the M12 daily averages; default 1 keeps M12/M13 identical.
+- **Random failures precomputed at creation** from the seed (exponential, per-system MTBF), so reproducibility needs no random state in the step.
+- **Decision support re-runs the same engine** (no separate model, no AI); ranking rules are explicit and shown in the UI; greedy plan of up to 3 actions; a generator lets the UI yield between simulations instead of adding a worker.
+- **Standing order (auto-repair)**: added after a 30-day benchmark showed that unattended random failures are fatal, which made fast playback unusable without it; it can be switched off so every repair is a mission-control decision.
+- **Shelter limit (12 h)** so evacuation is a trade-off rather than an always-safe choice for the advisor.
+
+**Reason:** the M14 brief (realistic operations, planning and decision support, scheduling, emergencies, analytics, 3D integration, reproducibility) and the project rules against fake functionality and AI safety decisions.

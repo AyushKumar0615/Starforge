@@ -102,4 +102,26 @@ describe("Mission tab (M13, server-rendered)", () => {
     expect(html).toMatch(/Hull breach: cabin air is leaking/);
     expect(html).toMatch(/Evacuate crew(<!-- -->)? \(~40 s\)/);
   });
+  it("M14: an operations mission shows its crew, supplies, the 48 h forecast, ranked advice and the report downloads", async () => {
+    const { MissionPanel } = await import("./components/MissionPanel");
+    const { createMission, advanceMission, opsStart, missionMarkers, phaseAt, habitatFor } = await import("./mission/mission");
+    const { forecast, advise } = await import("./mission/advisor");
+    const { readings, overall } = await import("./sim/lifeSupport");
+    const { demoBuilding } = await import("./domain/sample");
+    const layout = demoBuilding("2026-01-01T00:00:00.000Z");
+    const m0 = createMission({ id: "m", name: "Ops drill", layout, destination: "lunar", crew: 6, durationDays: 3, emergency: { kind: "breach", atHour: 1 }, seed: 1, now: "2026-01-01T00:00:00.000Z", ops: { shifts: "staggered", resupplyDays: 0, failures: false, spares: 4 } });
+    const m = { ...m0, state: advanceMission(m0, m0.state, opsStart(m0) + 2 * 3600) };
+    const rs = readings(m.state.ls!, habitatFor(m), "lunar");
+    const adv = advise(m, m.state, { maxSteps: 1 });
+    const runner = { missions: [m], notice: undefined, setNotice: () => {}, active: m, view: { phase: phaseAt(m, m.state.t), readings: rs, status: overall(rs), rates: null, forecasts: {}, markers: missionMarkers(m) }, running: false, setRunning: () => {}, speed: 3600, setSpeed: () => {}, dirty: false, evacuationS: 40, outlook: forecast(m, m.state, 48), advice: { id: "m", base: m.state, result: adv, busy: false, done: adv.evaluated, stale: false }, runAdvisor: () => {}, clearAdvice: () => {}, applyAdvice: () => {}, create: () => {}, open: () => {}, close: () => {}, save: () => {}, duplicate: () => {}, restart: () => {}, remove: () => {}, act: () => {} } as unknown as import("./mission/useMission").MissionRunner;
+    const html = renderToString(createElement(MissionPanel, { mission: runner, layout, onOpenLayout: () => {}, onLocate: () => {} }));
+    expect(html).toMatch(/Commander 1/);
+    expect(html).toMatch(/group B/);
+    expect(html).toMatch(/Spare repair kits/);
+    expect(html).toMatch(/Forecast \(next 48 h/);
+    expect(html).toMatch(/Crew lost at T\+|Lowest crew health/);
+    expect(html).toMatch(/<b>Seal the hull breach<\/b>/);
+    expect(html).toMatch(/vs doing nothing/);
+    expect(html).toMatch(/Download report \(Markdown\)/);
+  });
 });
