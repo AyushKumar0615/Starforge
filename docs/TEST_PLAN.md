@@ -483,3 +483,27 @@ Main 458 kB (148 kB gzipped, +28 kB); 3D chunk unchanged.
 
 ### Manual QA still required
 Checklist section N (crew capsules legible in 3D at real frame rate, schedule plausibility over a day, advisor on every scenario, long runs with failures and resupply, report contents opened in an editor, comparison choices), plus the open sections H–M.
+
+## M15: spatial life support and predictive operations (2026-11-25)
+
+### Automated (Vitest): 433 pass (+34)
+- `mission/m15.test.ts` (33): network shape (rooms, halls, door/stair/shaft links, air utility, locked/self-closing doors, equipment rooms, caching); exchange conserves gases and evens out a CO₂ pulse; a room-less habitat matches the lumped M12 model; fans off → CO₂ higher in crew rooms than the scrubber room; breach isolated (sealed room < 70 kPa, others > 99 kPa, habitat status nominal) vs open (all < 97 kPa); fire isolated goes out for lack of O₂, open spreads unsafe smoke; per-person exposure; leak contained by isolation, repaired, recovery met; overheating cascade fails equipment; isolated rooms avoided; shelter; locked door strands crew on evacuation; `project` shortage dates; food projection matches the engine within 1 %; per-crew consumption totals; water priority keeps the 3-day floor; power priority order and rationing (exactly 75 % food, more fatigue); forecast hides planned failures (equals the hidden-plan run, risk > 0, failure does happen) and a drill not yet started; fatigue, shortages and worst room predicted; worker protocol equals a direct run, client fallback and one-at-a-time; advisor for fire/breach/contamination (recovery or isolation first, reasons, consequences, alternatives); chunking and save → reload determinism; corrupted room state kept not loaded; M13/M14 have no room model and ignore room actions; report model M15 with isolations; markers in the event's room and crew in rooms of the right type; ventilation link states and overlay colours; benchmark.
+- `mission/m14.test.ts`, `App.test.tsx` and all other 399 earlier tests unchanged and passing.
+
+### Performance (measured, same machine, Vitest, 3 isolated runs, three-deck demo: 20 nodes, 24 links)
+- 30-day mission: M15 1601–1621 ms vs the same mission on the M14 model 463–479 ms (≈ 3.4×; ≈ 54 ms per simulated day, so 1 day/s playback uses ≈ 5 % of a core). M14 vs M13 in the same runs: 470–483 vs 221–234 ms (unchanged ratio).
+- 48 h forecast: 31–33 ms (runs in a worker while the mission runs). Advisor during a fire: 861–881 ms for 15 forecasts of 24 h (M14: 130 ms for 7). In the browser pane ≈ 4 s wall time while yielding (progress counter shown).
+- Profile: 20 % in the zonal exchange itself; the rest spread over mission bookkeeping. Optimisations applied: cached network, zonal hook and habitat per layout; precomputed room lookups and isolation refs (2.8 s → 1.6 s).
+
+### Build
+Main 494 kB (160 kB gzipped, +36 kB); forecast worker chunk 51 kB.
+
+### Browser checks done by Claude (Chromium, desktop pane)
+- Saved M13 and M14 missions still listed; the M14 fire drill opens with the M14 dashboard (no rooms section).
+- New M15 fire mission on the three-deck demo (no standing order): while running, the forecast header showed "live, from T+3d 12:42" (worker) and stayed nominal before the drill; after the fire started: "Crew lost at T+3d 20:06 … first unsafe … (Stores)", shortages, fatigue peak, failure risk 8 %.
+- Advisor: "Activate fire suppression" → "Shelter the crew in Storage" → "Isolate Stores", each with reasons and expected consequences; 16 options simulated; alternatives listed. Apply logged "Fire suppression activated"; Isolate in the rooms table logged "Isolated Stores: door and ventilation dampers closed".
+- 3D: room tints by status and by contaminants, door posts and hatch rings drawn; the overlay selector sits in the mission strip.
+- Mobile 375 px: no page overflow (the rooms table scrolls inside its own box). Console: no errors.
+
+### Manual QA still required
+Checklist section O, plus the open sections H–N.

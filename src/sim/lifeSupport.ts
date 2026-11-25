@@ -9,7 +9,8 @@ import type { HabitatScenario } from "../domain/types";
 //   events: hull breach (gas loss ∝ amount of gas), power failure (no generation), emergency O2 release.
 // EVERY coefficient below is a PROTOTYPE ASSUMPTION chosen for plausible orders of magnitude. It is not a
 // NASA/ESA design value, not a certified life-support model, and must not be used for real crew safety.
-// Not modelled: separate rooms/storeys, humidity, trace contaminants, radiation, crew activity levels.
+// Not modelled here: separate rooms/storeys (M15: the zonal model in atmosphere.ts plugs in via Habitat.zonal),
+// humidity, radiation.
 
 export const LS = {
   o2PerCrewKgDay: 0.84, co2PerCrewKgDay: 1.0, waterPerCrewKgDay: 3.5, heatPerCrewW: 100,
@@ -27,7 +28,7 @@ export const LS = {
   marsSolarFactor: 0.43,
   stepS: 10,
 };
-const R = 8.314, M = { o2: 0.032, co2: 0.044, n2: 0.028 }; // J/(mol·K), kg/mol
+export const R = 8.314, M = { o2: 0.032, co2: 0.044, n2: 0.028 }; // J/(mol·K), kg/mol
 
 export type Environment = "lunar" | "mars" | "orbit";
 export type SystemKey = "o2Generator" | "scrubber" | "fans" | "thermal" | "recycler";
@@ -36,7 +37,17 @@ export const SYSTEM_LABEL: Record<SystemKey, string> = { o2Generator: "O₂ gene
 // Load shedding order when the battery is empty: first item is switched off first.
 export const SHED_ORDER: SystemKey[] = ["recycler", "thermal", "fans", "o2Generator", "scrubber"];
 
-export type Habitat = { crew: number; volumeM3: number; floorAreaM2: number; hullAreaM2: number; metabolic?: number }; // metabolic (M14): crew activity multiplier on O2 use, CO2 and heat (default 1)
+export type Habitat = {
+  crew: number; volumeM3: number; floorAreaM2: number; hullAreaM2: number;
+  metabolic?: number; // M14: crew activity multiplier on O2 use, CO2 and heat (default 1)
+  waterScale?: number; // M15: crew activity multiplier on water use (default 1)
+  zonal?: Zonal; // M15: room-network model replacing the lumped gas-and-heat section (absent = M12 lumped model)
+  crewAt?: number[]; // M15: crew metabolic load per zonal node (person-equivalents at the daily average)
+};
+// M15 hook (implemented in atmosphere.ts): advances gases and heat per room and writes the habitat totals
+// (s.n, s.tempC) back, so power, water and every caller keep working; `worst` gives the worst habitable room.
+export type ZonalWorst = { o2: number; co2: number; total: number; temp: number; tox: number; where: Record<"o2" | "co2" | "pressure" | "temp" | "tox", string> };
+export type Zonal = { volumeM3: number; gas(s: LsState, h: Habitat, env: Environment, dt: number, ctx: { equipmentW: number }): void; worst(s: LsState): ZonalWorst };
 export type LsState = {
   t: number; // simulated seconds since start
   startHour: number; // local time of day at t = 0
@@ -45,10 +56,16 @@ export type LsState = {
   systems: Record<SystemKey, boolean>; // switched on by the crew
   shed: SystemKey[]; // switched off by load shedding
   setpointC: number;
-  events: { breach: boolean; powerFailure: boolean; releasing: boolean };
+  events: { breach: boolean; powerFailure: boolean; releasing: boolean; leak?: boolean }; // leak: M15 chemical leak
   lastThermalW: number; // thermal control heat flow in the last step (W, + heating / − cooling)
   failed?: SystemKey[]; // M13: broken equipment (cannot run until repaired), unlike systems switched off by the crew
+  air?: Air; // M15: per-room atmosphere (zonal model only)
+  shedOrder?: SystemKey[]; // M15 power priority: load-shedding order (absent = SHED_ORDER)
+  waterFloorKg?: number; // M15 water priority: the O2 generator leaves this much water for the crew (zonal model only)
 };
+// M15 zonal state, indexed like the network's nodes (atmosphere.ts). Gases in mol, contaminants in mg (both
+// amounts, so exchange conserves them), temperatures in °C. `closed` lists isolated door/hatch refs.
+export type Air = { o2: number[]; co2: number[]; n2: number[]; temp: number[]; tox: number[]; closed: string[]; breachAt: number | null; leakAt: number | null; hotS: number[] };
 
 export function habitatOf(s: HabitatScenario): Habitat {
   const fs = floorsOf(s);
@@ -59,7 +76,7 @@ export function habitatOf(s: HabitatScenario): Habitat {
   return { crew: s.crewSize, volumeM3, floorAreaM2, hullAreaM2 };
 }
 
-const molesAt = (kPa: number, tempC: number, v: number) => (kPa * 1000 * v) / (R * (tempC + 273.15));
+export const molesAt = (kPa: number, tempC: number, v: number) => (kPa * 1000 * v) / (R * (tempC + 273.15));
 export function initialState(h: Habitat, startHour = 6): LsState {
   const T = LS.initialTempC;
   return {
@@ -109,7 +126,7 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
   // Crew metabolism.
   s.n.o2 = Math.max(0, s.n.o2 - (crew * met * LS.o2PerCrewKgDay * day) / M.o2);
   s.n.co2 += (crew * met * LS.co2PerCrewKgDay * day) / M.co2;
-  const waterUse = crew * LS.waterPerCrewKgDay * day;
+  const waterUse = crew * LS.waterPerCrewKgDay * day * (h.waterScale ?? 1);
   s.waterKg = Math.max(0, s.waterKg - waterUse);
 
   // Power: generation and load into the battery; shed (and later restore) systems when it runs out.
@@ -117,10 +134,16 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
   const cap = batteryCapacity(h);
   s.batteryKWh = Math.min(cap, Math.max(0, s.batteryKWh + ((gen - load) * dt) / 3600));
   if (s.batteryKWh <= 0 && gen < load) {
-    const next = SHED_ORDER.find((k) => s.systems[k] && !s.shed.includes(k));
+    const next = (s.shedOrder ?? SHED_ORDER).find((k) => s.systems[k] && !s.shed.includes(k));
     if (next) s.shed.push(next);
   } else if (s.shed.length && s.batteryKWh > cap * 0.1) s.shed.pop(); // restore the most recently shed system (hysteresis)
 
+  if (h.zonal) {
+    h.zonal.gas(s, h, env, dt, { equipmentW: (load - thermalKW(s)) * 1000 });
+    if (active(s, "recycler")) s.waterKg += waterUse * LS.recyclerRecovery;
+    s.t += dt;
+    return s;
+  }
   // O2 generator: proportional to the deficit below the target, up to capacity; uses water.
   const p = pressures(s, h);
   if (active(s, "o2Generator") && s.waterKg > 0) {
@@ -176,26 +199,32 @@ export type Reading = { key: string; label: string; value: number; unit: string;
 export const LIMITS_LS = {
   o2: { caution: 19, unsafe: 16 }, co2: { caution: 0.5, unsafe: 1.0 }, pressure: { caution: 90, unsafe: 70 },
   temp: { caution: [18, 27], unsafe: [10, 35] }, waterDays: { caution: 3, unsafe: 1 }, battery: { caution: 0.2, unsafe: 0.05 },
+  tox: { caution: 1, unsafe: 20 }, // M15 airborne contaminants (mg/m³): prototype assumption, not an exposure standard
 };
 const low = (v: number, l: { caution: number; unsafe: number }): Status => (v < l.unsafe ? "unsafe" : v < l.caution ? "caution" : "nominal");
 const high = (v: number, l: { caution: number; unsafe: number }): Status => (v > l.unsafe ? "unsafe" : v > l.caution ? "caution" : "nominal");
 const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 export function readings(s: LsState, h: Habitat, env: Environment): Reading[] {
-  const p = pressures(s, h), L = LIMITS_LS;
+  // M15 zonal: gas and temperature readings are those of the worst habitable room (named in the note).
+  const w = h.zonal && s.air ? h.zonal.worst(s) : null;
+  const p = w ? { o2: w.o2, co2: w.co2, total: w.total } : pressures(s, h), L = LIMITS_LS, tempC = w ? w.temp : s.tempC;
+  const at = (k: keyof ZonalWorst["where"]) => (w ? `; worst room: ${w.where[k]}` : "");
   const waterDays = s.waterKg / Math.max(1e-9, h.crew * LS.waterPerCrewKgDay * (s.systems.recycler && !s.shed.includes("recycler") ? 1 - LS.recyclerRecovery : 1));
   const t = L.temp;
-  const tempStatus: Status = s.tempC < t.unsafe[0] || s.tempC > t.unsafe[1] ? "unsafe" : s.tempC < t.caution[0] || s.tempC > t.caution[1] ? "caution" : "nominal";
+  const tempStatus: Status = tempC < t.unsafe[0] || tempC > t.unsafe[1] ? "unsafe" : tempC < t.caution[0] || tempC > t.caution[1] ? "caution" : "nominal";
   const gen = generationKW(s, h, env), load = loadKW(s, h);
-  return [
-    { key: "o2", label: "Oxygen partial pressure", value: round(p.o2), unit: "kPa", status: low(p.o2, L.o2), note: `caution < ${L.o2.caution}, unsafe < ${L.o2.unsafe} kPa` },
-    { key: "co2", label: "CO₂ partial pressure", value: round(p.co2, 3), unit: "kPa", status: high(p.co2, L.co2), note: `caution > ${L.co2.caution}, unsafe > ${L.co2.unsafe} kPa` },
-    { key: "pressure", label: "Cabin pressure", value: round(p.total, 1), unit: "kPa", status: low(p.total, L.pressure), note: `caution < ${L.pressure.caution}, unsafe < ${L.pressure.unsafe} kPa` },
-    { key: "temp", label: "Cabin temperature", value: round(s.tempC, 1), unit: "°C", status: tempStatus, note: `nominal ${t.caution[0]}–${t.caution[1]} °C` },
+  const out: Reading[] = [
+    { key: "o2", label: "Oxygen partial pressure", value: round(p.o2), unit: "kPa", status: low(p.o2, L.o2), note: `caution < ${L.o2.caution}, unsafe < ${L.o2.unsafe} kPa${at("o2")}` },
+    { key: "co2", label: "CO₂ partial pressure", value: round(p.co2, 3), unit: "kPa", status: high(p.co2, L.co2), note: `caution > ${L.co2.caution}, unsafe > ${L.co2.unsafe} kPa${at("co2")}` },
+    { key: "pressure", label: "Cabin pressure", value: round(p.total, 1), unit: "kPa", status: low(p.total, L.pressure), note: `caution < ${L.pressure.caution}, unsafe < ${L.pressure.unsafe} kPa${at("pressure")}` },
+    { key: "temp", label: "Cabin temperature", value: round(tempC, 1), unit: "°C", status: tempStatus, note: `nominal ${t.caution[0]}–${t.caution[1]} °C${at("temp")}` },
     { key: "water", label: "Water", value: round(s.waterKg, 0), unit: "kg", status: low(waterDays, L.waterDays), note: `≈ ${round(waterDays, 1)} days at the current net use` },
     { key: "power", label: "Battery", value: round((s.batteryKWh / batteryCapacity(h)) * 100, 0), unit: "%", status: low(s.batteryKWh / batteryCapacity(h), L.battery), note: `generation ${round(gen, 1)} kW, load ${round(load, 1)} kW` },
-    { key: "ventilation", label: "Ventilation", value: active(s, "fans") ? 1 : 0, unit: "", status: active(s, "fans") ? "nominal" : "caution", note: active(s, "fans") ? "fans running" : "fans off: CO₂ removal halved" },
+    { key: "ventilation", label: "Ventilation", value: active(s, "fans") ? 1 : 0, unit: "", status: active(s, "fans") ? "nominal" : "caution", note: active(s, "fans") ? "fans running" : w ? "fans off: rooms exchange air only through open doors" : "fans off: CO₂ removal halved" },
   ];
+  if (w) out.push({ key: "tox", label: "Airborne contaminants", value: round(w.tox, 1), unit: "mg/m³", status: high(w.tox, L.tox), note: `smoke or chemical (prototype index); caution > ${L.tox.caution}, unsafe > ${L.tox.unsafe} mg/m³${at("tox")}` });
+  return out;
 }
 export const overall = (rs: Reading[]): Status => (rs.some((r) => r.status === "unsafe") ? "unsafe" : rs.some((r) => r.status === "caution") ? "caution" : "nominal");
 

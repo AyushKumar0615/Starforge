@@ -214,6 +214,7 @@ export function App() {
     destination: DESTINATION_LABEL[mission.active.destination], health: mission.active.state.health, markers: mission.view.markers,
     fireZoneId: mission.active.state.fire?.active ? mission.active.state.fire.zoneId : null, evacuated: mission.active.state.evacuated,
     failed: (mLs?.failed ?? []).map((k) => SYSTEM_LABEL[k]), crew: habitatFor(mission.active).crew,
+    ...(mission.view.rooms?.length ? { rooms: mission.view.rooms, links: mission.view.links } : {}),
   } : null;
 
   const tabBar = (

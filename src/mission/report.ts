@@ -5,7 +5,7 @@ import { DESTINATION_LABEL, missionClock, SCENARIO_LABEL, type Mission } from ".
 // M14 missions carry exact statistics; for M13 missions peaks come from the 30-min history (marked sampled).
 
 export type Report = {
-  name: string; model: "M13" | "M14"; destination: string; crew: number; durationDays: number; scenario: string; seed: number;
+  name: string; model: "M13" | "M14" | "M15"; destination: string; crew: number; durationDays: number; scenario: string; seed: number;
   outcome: string; elapsed: string; opsHours: number;
   objectives: { label: string; status: string; detail: string }[]; objectivesMet: number;
   unsafeShare: number; cautionShare: number | null; lowestHealth: number; finalHealth: number;
@@ -13,6 +13,7 @@ export type Report = {
   foodUsedKg: number | null; deliveredFoodKg: number | null; deliveredWaterKg: number | null; energyInKWh: number | null; energyOutKWh: number | null;
   repairs: number; sparesUsed: number | null; failures: number | null; alerts: number;
   crewHours: Partial<Record<Activity, number>> | null;
+  isolations: number | null; perCrew: { name: string; foodKg: number; waterKg: number; o2Kg: number }[] | null; // M15
   emergency: { at: string | null; firstActionAfterH: number | null; recoveredAfterH: number | null };
 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -27,7 +28,7 @@ export function missionReport(m: Mission): Report {
   const at = s.emergency.at;
   const firstAction = at === null ? undefined : s.log.find((l) => l.kind === "action" && l.t >= at);
   return {
-    name: m.name, model: m.ops ? "M14" : "M13", destination: DESTINATION_LABEL[m.destination], crew: m.crew, durationDays: m.durationDays, scenario: SCENARIO_LABEL[m.emergency.kind], seed: m.seed,
+    name: m.name, model: m.ops?.spatial ? "M15" : m.ops ? "M14" : "M13", destination: DESTINATION_LABEL[m.destination], crew: m.crew, durationDays: m.durationDays, scenario: SCENARIO_LABEL[m.emergency.kind], seed: m.seed,
     outcome: s.outcome === "running" ? "in progress" : s.outcome, elapsed: missionClock(s.t), opsHours: r1(ops / 3600),
     objectives: s.objectives.map((o) => ({ label: o.label, status: o.status, detail: o.detail })), objectivesMet: s.objectives.filter((o) => o.status === "met").length,
     unsafeShare: ops ? s.unsafeSeconds / ops : 0, cautionShare: st && ops ? st.cautionS / ops : null, lowestHealth: r1(s.lowestHealth), finalHealth: r1(s.health),
@@ -35,6 +36,8 @@ export function missionReport(m: Mission): Report {
     energyInKWh: st ? r1(st.energyInKWh) : null, energyOutKWh: st ? r1(st.energyOutKWh) : null,
     repairs: st ? st.repairsDone : s.log.filter((l) => l.text.startsWith("Repair complete")).length, sparesUsed: st?.sparesUsed ?? null, failures: st?.failures ?? null,
     alerts: s.log.filter((l) => l.kind === "alert").length, crewHours: st ? st.crewH : null,
+    isolations: st?.isolations ?? null,
+    perCrew: st?.perCrew ? (s.crew ?? []).map((c) => { const u = st.perCrew![c.id] ?? { foodKg: 0, waterKg: 0, o2Kg: 0 }; return { name: c.name, foodKg: r1(u.foodKg), waterKg: r1(u.waterKg), o2Kg: Math.round(u.o2Kg * 100) / 100 }; }) : null,
     emergency: { at: at === null ? null : missionClock(at), firstActionAfterH: firstAction ? r1((firstAction.t - at!) / 3600) : null, recoveredAfterH: s.emergency.recoveredAt !== null && at !== null ? r1((s.emergency.recoveredAt - at) / 3600) : null },
   };
 }
@@ -57,8 +60,10 @@ export function reportMarkdown(r: Report): string {
     `- Food used ${num(r.foodUsedKg, " kg")} · delivered ${num(r.deliveredFoodKg, " kg")} food, ${num(r.deliveredWaterKg, " kg")} water`,
     `- Energy generated ${num(r.energyInKWh, " kWh")} · used ${num(r.energyOutKWh, " kWh")}`,
     `- Repairs completed ${r.repairs} · spare kits used ${num(r.sparesUsed)} · equipment failures ${num(r.failures)} · alerts ${r.alerts}`,
+    ...(r.isolations !== null ? [`- Room isolations ${r.isolations} · life-support values are the worst habitable room (room-level model)`] : []),
     `- Emergency at ${r.emergency.at ?? "n/a"} · first crew action after ${num(r.emergency.firstActionAfterH, " h")} · recovered after ${num(r.emergency.recoveredAfterH, " h")}`,
   ];
+  if (r.perCrew) L.push("", "## Consumption per crew member", ...r.perCrew.map((c) => `- ${c.name}: food ${c.foodKg} kg · water ${c.waterKg} kg · O₂ ${c.o2Kg} kg`));
   if (r.crewHours) L.push("", "## Crew-hours by activity", ...Object.entries(r.crewHours).map(([a, h]) => `- ${ACTIVITY_LABEL[a as Activity]}: ${r1(h!)} h`));
   return L.join("\n") + "\n";
 }

@@ -10,6 +10,8 @@ import { applyOverlayVisibility, applySceneModel, applyStructure, makeMaterialSe
 import { cameraPreset, PRESET_LABELS, type PresetName } from "./cameraPresets";
 import { cutawaySides, MODE_HELP, MODE_LABELS, modeSpec, OVERLAYS, sectionPlane, VIEW_MODES, visibleLayers, type LayerKey, type ViewMode } from "./modes";
 import { toScene, VIEW3D } from "./coords";
+import { AIR_METRIC_LABEL, AIR_METRICS, airColor, type AirMetric } from "./atmosphereView";
+import type { NodeValues } from "../sim/atmosphere";
 import { doorColliders, doorTarget, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
 import { groundShades, LIGHTING, LIGHTING_LABEL, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
 import { CROUCH, exitDistanceAt, GAIT, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type Gravity, type NavWorld, type Transfer } from "./navigation";
@@ -52,7 +54,10 @@ type Props = {
   life: { status: Status; readings: Reading[]; state: LsState };
   onEquipment: (a: EquipmentAction, zoneId?: string) => void;
   // M13: the open mission (null = none): status strip, event markers (fire, failed equipment, breach).
-  mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach" | "crew"; floorId: string; x: number; y: number; label: string; health?: number }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number } | null;
+  mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach" | "crew" | "leak"; floorId: string; x: number; y: number; label: string; health?: number }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number;
+    // M15 (spatial missions): per-room conditions and ventilation links (door/hatch points, open or isolated).
+    rooms?: { zoneId: string | null; floorId: string; name: string; values: NodeValues; status: "nominal" | "caution" | "unsafe"; isolated: boolean }[];
+    links?: { floorId: string; x: number; y: number; kind: "door" | "stair" | "shaft"; open: boolean; ducted: boolean }[] } | null;
 };
 type Quality = "low" | "medium" | "high";
 type Motion = { kind: "walk" } | { kind: "route"; zoneId: string } | null;
@@ -95,6 +100,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const [doorMode, setDoorMode] = useState<DoorMode>("auto");
   const [lampOn, setLampOn] = useState(true);
   const [sim, setSim] = useState<SimMode>("normal");
+  const [airMetric, setAirMetric] = useState<AirMetric | "off">("status"); // M15 room atmosphere overlay
   const hour = env.hour, setHour = (v: number) => onEnv({ hour: v });
   const [helmet, setHelmet] = useState(true);
   const [thirdPerson, setThirdPerson] = useState(false);
@@ -532,7 +538,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         g.add(body); fo.group.add(g); markerObjs.current.push(g);
         continue;
       }
-      const color = mk.kind === "fire" ? "#ff7a1a" : "#ff3030";
+      const color = mk.kind === "fire" ? "#ff7a1a" : mk.kind === "leak" ? "#b04ae0" : "#ff3030";
       const beacon = new THREE.Mesh(mk.kind === "fire" ? new THREE.ConeGeometry(0.45, 1.1, 12) : new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
       beacon.position.set(p.x, mk.kind === "fire" ? 0.55 : 2.5, p.z);
       g.add(beacon);
@@ -542,6 +548,40 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     }
     t.render();
   }, [markerKey, storeys]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ROOM ATMOSPHERE AND VENTILATION (M15): a translucent floor tint per room coloured by the chosen metric, and
+  // a small post at every door/hatch link (green: ducted and open, blue: open without fans, red: isolated).
+  // Rebuilt only when a colour or link state changes (colours are quantised), so a running mission redraws rarely.
+  const roomZones = useMemo(() => new Map(allZones(scenario).map((z) => [z.id, z.rect])), [scenario]);
+  const airKey = airMetric === "off" || !mission?.rooms ? "" : JSON.stringify([mission.rooms.map((r) => r.zoneId ? airColor(airMetric, r.values, r.status) + (r.isolated ? "i" : "") : ""), mission.links?.map((l) => `${l.open ? 1 : 0}${l.ducted ? 1 : 0}`)]);
+  const airObjs = useRef<THREE.Object3D[]>([]);
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    for (const o of airObjs.current) { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
+    airObjs.current = [];
+    if (!airKey || airMetric === "off") { t.render(); return; }
+    const byFloor = new Map<string, THREE.Group>();
+    const groupOn = (fid: string) => { let g = byFloor.get(fid); const fo = t.floors.get(fid); if (!g && fo) { g = new THREE.Group(); g.name = "mission-air"; fo.group.add(g); byFloor.set(fid, g); airObjs.current.push(g); } return g; };
+    for (const r of mission!.rooms!) {
+      const rect = r.zoneId ? roomZones.get(r.zoneId) : null, g = groupOn(r.floorId);
+      if (!rect || !g) continue;
+      const c = toScene(scenario.habitat, { x: rect.x + rect.width / 2, y: rect.y + rect.length / 2 }, VIEW3D.cellLift * 4);
+      const tint = new THREE.Mesh(new THREE.PlaneGeometry(rect.width * 0.96, rect.length * 0.96), new THREE.MeshBasicMaterial({ color: airColor(airMetric, r.values, r.status), transparent: true, opacity: r.isolated ? 0.25 : 0.4, depthWrite: false, toneMapped: false }));
+      tint.rotation.x = -Math.PI / 2; tint.position.set(c.x, c.y, c.z); tint.name = `air:${r.name}`;
+      g.add(tint);
+    }
+    for (const l of mission!.links ?? []) {
+      const g = groupOn(l.floorId);
+      if (!g) continue;
+      const p = toScene(scenario.habitat, { x: l.x, y: l.y });
+      const post = new THREE.Mesh(l.kind === "door" ? new THREE.BoxGeometry(0.12, 0.5, 0.12) : new THREE.TorusGeometry(0.35, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: !l.open ? "#e04040" : l.ducted ? "#3fb68b" : "#4a90d9", toneMapped: false }));
+      if (l.kind === "door") post.position.set(p.x, 2.25, p.z); else { post.rotation.x = -Math.PI / 2; post.position.set(p.x, 0.08, p.z); }
+      post.name = `vent:${l.kind}:${l.open ? "open" : "closed"}`;
+      g.add(post);
+    }
+    t.render();
+  }, [airKey, storeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Equipment status lights follow the life-support simulation (recoloured only when a colour changes).
   const equipKey = storeys.length + ":" + ["Life-support unit", "Technical rack", "Emergency kit"].map((l) => statusColor(l, life.state, life.status)).join(",");
@@ -923,6 +963,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
           <div className="view3d-label mission-strip" role="status">
             <b>{mission.name}</b> · {mission.phase} · <span className="mono">{mission.clock}</span> · crew health {mission.health.toFixed(0)} % (simulated){mission.evacuated ? " · crew evacuated" : ""}
             {mission.markers.some((m) => m.kind !== "crew") && <> · <b className="ls-unsafe">{mission.markers.filter((m) => m.kind !== "crew").map((m) => m.label).join(" · ")}</b></>}
+            {mission.rooms && <label className="air-metric"> · Rooms <select value={airMetric} onChange={(e) => setAirMetric(e.target.value as AirMetric | "off")} aria-label="Room atmosphere overlay">{AIR_METRICS.map((k) => <option key={k} value={k}>{AIR_METRIC_LABEL[k]}</option>)}<option value="off">Off</option></select></label>}
           </div>
         )}
         {sel && <div className="view3d-label" aria-live="polite">{item?.label ? <><b>{item.label}</b> · </> : null}<b>{sel.name}</b> · {ZONE_META[sel.type].label} · {sel.rect.width} × {sel.rect.length} m{multi && selFloor ? ` · ${selFloor.name}` : ""}{sel.locked ? " · locked" : ""}</div>}

@@ -188,3 +188,18 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 10. **Compare:** with two or more saved missions, choose A and B; the better value of each row is bold.
 11. **Old missions:** missions saved by M13 open and run as before (no crew table).
 12. **Mobile:** the Mission tab with an M14 mission fits at 375 px.
+
+## O. Spatial life support (M15)
+
+1. **Create:** "Room-level atmosphere (M15)" is ticked under the operations model; "Chemical leak" is selectable only with it. Unticked creates an M14 mission.
+2. **Rooms table:** every room and each storey's circulation with O₂, CO₂, pressure, temperature, contaminants, crew count and status; Isolate/Reopen and Shelter work and are logged; hatch buttons for stairs/shafts.
+3. **Fans off:** CO₂ rises in occupied rooms more than in Storage (the scrubber room) over several hours.
+4. **Breach:** the log names the room; isolating it keeps the other rooms pressurised and the habitat status nominal; the sealed room shows "Isolated".
+5. **Fire:** smoke spreads through open rooms; isolating the burning room makes the fire go out for lack of O₂; a long fire in an equipment room logs "Overheating: … failed".
+6. **Leak:** "Stop chemical leak" button; isolation contains it; recovery after repair and cleaning.
+7. **Evacuation:** with a room's door set to locked, crew in it at evacuation are listed as having no route and stay inside.
+8. **Logistics:** stocks, daily use and "to the end" / "SHORTAGE at …"; priorities (water, power, ration) change the log and the projection; per-crew consumption table.
+9. **Live forecast:** while running, the forecast refreshes about every 2 s ("live, from T+…"); it does not show a drill before it starts or random failures (only the risk %).
+10. **Advisor:** room actions (isolate, shelter, priorities) appear when relevant; each step shows "Expected: …"; "Other first steps considered" lists the alternatives.
+11. **3D:** the mission strip has a "Rooms" selector (status, O₂, CO₂, pressure, temperature, contaminants, off); room floors are tinted; door posts are green (ducted), blue (open, no fans) or red (isolated); breach and leak markers in their room; check legibility under emergency lighting and frame rate on a large building.
+12. **Mobile:** the Mission tab with an M15 mission at 375 px: no page overflow; the rooms table scrolls horizontally.

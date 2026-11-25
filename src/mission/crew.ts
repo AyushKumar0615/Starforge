@@ -36,9 +36,11 @@ export function roster(n: number, shifts: Shifts): CrewMember[] {
   });
 }
 
-export function activityOf(c: CrewMember, hour: number, evacuated: boolean): Activity {
+// sheltering (M15): the crew is sheltering in a chosen room; repairs continue.
+export function activityOf(c: CrewMember, hour: number, evacuated: boolean, sheltering = false): Activity {
   if (evacuated) return "sheltering";
   if (c.task) return "repair";
+  if (sheltering) return "sheltering";
   return scheduledActivity(hour - c.group * STAGGER_H);
 }
 // Crew metabolic multiplier for the life-support model (1 = the M12 daily average for every crew member).

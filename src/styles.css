@@ -417,4 +417,14 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .m-better { font-weight: 700; color: var(--safe); }
 .m-advice { padding-left: 18px; margin: 4px 0; }
 .m-advice li { margin-bottom: 6px; }
+/* M15: rooms, logistics, priorities, 3D overlay selector */
+.m-rooms-wrap { overflow-x: auto; max-width: 100%; }
+.m-rooms td, .m-rooms th, .m-logistics td, .m-logistics th, .m-percrew td { font-size: 12px; }
+.m-rooms td { white-space: nowrap; }
+.m-rooms .status-badge { margin-left: 4px; }
+.m-rooms .btn.link { padding: 0 4px; }
+.m-isolated td { opacity: 0.7; }
+.m-alloc { margin-top: 6px; }
+.m-percrew { margin: 6px 0; font-size: 12px; }
+.air-metric select { font-size: 12px; padding: 1px 4px; margin-left: 4px; }
 .m-panel table { width: 100%; }

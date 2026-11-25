@@ -13,7 +13,7 @@ type KV = Pick<Storage, "getItem" | "setItem">;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const obj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max = 2000): v is string => typeof v === "string" && v.length <= max;
-const DEST = ["lunar", "mars", "orbit"], KINDS = ["none", "breach", "power", "o2", "malfunction", "fire"], OUT = ["running", "complete", "failed"];
+const DEST = ["lunar", "mars", "orbit"], KINDS = ["none", "breach", "power", "o2", "malfunction", "fire", "contamination"], OUT = ["running", "complete", "failed"];
 
 export function missionProblems(v: unknown): string[] {
   if (!obj(v)) return ["not an object"];
@@ -32,16 +32,27 @@ export function missionProblems(v: unknown): string[] {
   // M14 operations (optional; M13 records have none).
   if (v.ops !== undefined) {
     const o = v.ops;
-    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean")) p.push("invalid operations settings");
+    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean") || (o.spatial !== undefined && typeof o.spatial !== "boolean")) p.push("invalid operations settings");
     if (!Array.isArray(v.plan) || !v.plan.every((f: any) => obj(f) && num(f.atHour) && SYSTEMS.includes(f.system))) p.push("invalid failure plan");
     const crewOk = Array.isArray(s.crew) && s.crew.length === v.crew && s.crew.every((c: any) => obj(c) && str(c.id, 200) && str(c.name) && num(c.health) && num(c.fatigue) && (c.group === 0 || c.group === 1) && (c.task === null || typeof c.task === "string"));
     if (!crewOk || !num(s.foodKg) || !num(s.spares) || !obj(s.stats) || !obj(s.stats.peaks) || !obj(s.stats.crewH)) p.push("invalid crew or supplies state");
+    // M15 spatial state (optional).
+    if (o.spatial) {
+      const al = s.alloc;
+      if (!(s.refuge === null || s.refuge === undefined || str(s.refuge, 200)) || (s.stranded !== undefined && !(obj(s.stranded) && Object.values(s.stranded).every((n) => Number.isInteger(n))))
+        || (al !== undefined && !(obj(al) && ["oxygen", "crew"].includes(al.water) && ["air", "thermal"].includes(al.power) && [1, 0.75].includes(al.ration)))) p.push("invalid spatial mission state");
+    }
   }
   if (s.ls !== null) {
     const ls = s.ls;
     const ok = obj(ls) && num(ls.t) && obj(ls.n) && num(ls.n.o2) && num(ls.n.co2) && num(ls.n.n2) && num(ls.tempC) && num(ls.waterKg) && num(ls.batteryKWh) && num(ls.reserveO2Kg)
       && obj(ls.systems) && SYSTEMS.every((k) => typeof ls.systems[k] === "boolean") && Array.isArray(ls.shed) && obj(ls.events);
     if (!ok) p.push("invalid life-support state");
+    else if (ls.air !== undefined) {
+      const a = ls.air, n = Array.isArray(a?.o2) ? a.o2.length : -1, arr = (x: unknown) => Array.isArray(x) && x.length === n && x.every(num);
+      const idx = (x: unknown) => x === null || (Number.isInteger(x) && (x as number) >= 0 && (x as number) < n);
+      if (!obj(a) || n < 1 || !["o2", "co2", "n2", "temp", "tox", "hotS"].every((k) => arr(a[k])) || !Array.isArray(a.closed) || !a.closed.every((x: unknown) => str(x, 200)) || !idx(a.breachAt) || !idx(a.leakAt)) p.push("invalid room atmosphere state");
+    }
   }
   return p;
 }

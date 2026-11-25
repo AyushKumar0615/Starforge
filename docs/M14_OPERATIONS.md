@@ -66,3 +66,5 @@ Out of scope (kept honest): localised gas model per room, transit spacecraft lif
 - Caution hours in forecasts are sampled every 10 min.
 - Food, water and spares never fail or spoil; resupply always arrives.
 - M13 missions keep the M13 model (no crew; reports use history-based peaks).
+
+M15 ([M15_SPATIAL.md](M15_SPATIAL.md)) addresses the lumped atmosphere, the paused-only and clairvoyant forecast (now hidden plan, live in a worker), logistics priorities and room-level emergencies; M14 missions (no `ops.spatial`) keep this model.

@@ -4,8 +4,10 @@ import type { HabitatScenario } from "../domain/types";
 import { newId } from "../scenarioOps";
 import { hoursToUnsafe, overall, ratesPerHour, readings } from "../sim/lifeSupport";
 import { adviseSteps, forecast, type Advice } from "./advisor";
-import { advanceMission, applyAction, createMission, habitatFor, missionMarkers, phaseAt, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
+import { advanceMission, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
+import { ForecastClient, type ForecastResult } from "./forecastClient";
+import { logistics } from "./logistics";
 
 // MISSION RUNNER (M13): the saved-missions library and the active mission. Ticks the pure mission engine
 // while running (whole fixed steps only, so playback speed never changes results), saves on pause, on close,
@@ -13,6 +15,7 @@ import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
 
 export const MISSION_SPEEDS = [60, 600, 3600, 21600, 86400] as const; // mission seconds per real second
 export const MISSION_TICK_MS = 250;
+export const LIVE_FORECAST_MS = 2000;
 const initial = (() => { try { return loadMissions(); } catch { return { missions: [] as Mission[], kept: [] as unknown[], warning: "Missions could not be loaded." }; } })();
 
 export function useMission() {
@@ -52,9 +55,24 @@ export function useMission() {
   const wasRunning = useRef(false);
   useEffect(() => { if (wasRunning.current && !running) saveActive(); wasRunning.current = running; }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // M14 decision support. The forecast runs only while paused (it re-simulates 48 h); the advisor runs on
-  // request, yielding to the browser between simulations, and is marked stale once the mission moves on.
-  const outlook = useMemo(() => (active?.state.ls && !running && active.state.outcome === "running" ? forecast(active, active.state, 48) : null), [active, running]);
+  // M14 decision support; M15 live forecast. While paused the 48 h forecast is computed at once; while running
+  // it is refreshed every LIVE_FORECAST_MS in a background worker (stamped with the mission time it started
+  // from). The advisor runs on request, yielding to the browser between simulations, and is marked stale once
+  // the mission moves on.
+  const paused = useMemo(() => (active?.state.ls && !running && active.state.outcome === "running" ? forecast(active, active.state, 48) : null), [active, running]);
+  const client = useRef<ForecastClient | null>(null);
+  const [live, setLive] = useState<(ForecastResult & { id: string }) | null>(null);
+  useEffect(() => {
+    if (!running) return;
+    client.current ??= new ForecastClient();
+    const ask = () => { const m = ref.current; if (m?.state.ls && m.state.outcome === "running") client.current!.run(m, 48, (r) => setLive({ ...r, id: m.id })); };
+    ask();
+    const id = setInterval(ask, LIVE_FORECAST_MS);
+    return () => clearInterval(id);
+  }, [running]);
+  useEffect(() => () => client.current?.dispose(), []);
+  const liveNow = running && live && live.id === active?.id ? live : null;
+  const outlook = paused ?? liveNow?.outlook ?? null;
   const [advice, setAdvice] = useState<{ id: string; base: Mission["state"]; result: Advice | null; busy: boolean; done: number } | null>(null);
   const adviceRun = useRef(0);
   const runAdvisor = () => {
@@ -83,11 +101,12 @@ export function useMission() {
     if (!active) return null;
     const h = habitatFor(active), ls = active.state.ls;
     const rs = ls ? readings(ls, h, active.destination) : null;
-    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination) : {}, markers: missionMarkers(active) };
+    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), logistics: logistics(active, active.state) };
   }, [active]);
 
   return {
     missions, notice, setNotice, active, view, running, setRunning, speed, setSpeed, dirty, evacuationS, outlook,
+    outlookInfo: paused ? { live: false, at: active!.state.t, viaWorker: false, ms: 0 } : liveNow ? { live: true, at: liveNow.at, viaWorker: liveNow.viaWorker, ms: liveNow.ms } : null,
     advice: advice && active && advice.id === active.id ? { ...advice, stale: advice.base !== active.state } : null, runAdvisor, clearAdvice: () => { adviceRun.current++; setAdvice(null); },
     // Apply the first recommended step; the rest of the plan stays (it was computed assuming this step).
     applyAdvice: () => { const st = advice?.result?.steps[0]; const m = ref.current; if (!st || !m) return; const next = applyAction(m, m.state, st.action, evacuationS); if (next !== m.state) { setActive({ ...m, state: next }); setDirty(true); } setAdvice({ ...advice!, base: next, result: { ...advice!.result!, steps: advice!.result!.steps.slice(1) } }); },

@@ -226,3 +226,17 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Shelter limit (12 h)** so evacuation is a trade-off rather than an always-safe choice for the advisor.
 
 **Reason:** the M14 brief (realistic operations, planning and decision support, scheduling, emergencies, analytics, 3D integration, reproducibility) and the project rules against fake functionality and AI safety decisions.
+
+## D-030 — Spatial life support and predictive operations (M15)
+
+**Decision:**
+- **Zonal (room network) model, not CFD**: one well-mixed node per room plus one circulation node per storey; links through each room's door/ducts and through vertical connections. Exchange per link is solved exactly (pairwise exponential relaxation), so it is stable at the existing 10 s step and conserves every gas. Fast enough to run inside forecasts and the advisor.
+- **Plugs into the M12 step through one optional hook** (`Habitat.zonal`) that replaces only the gas-and-heat section and writes habitat totals back; power, water, equipment and every reader keep working. Without the hook the code path is unchanged.
+- **Habitat readings report the worst habitable room** (isolated rooms excluded, listed separately): status, alerts, unsafe hours, trends, objectives, forecasts and the advisor became room-aware without being rewritten.
+- **Versioned by `ops.spatial`** (as D-029): M13 and M14 missions replay identically; new state fields are optional; store schema stays 1.
+- **Forecasts know only what mission control knows**: future planned failures and a drill that has not started are removed; failure risk is shown as a probability. (M14's forecast foresaw both.)
+- **Live forecast in a Web Worker** (one request at a time, refreshed every 2 s while running, main-thread fallback), reusing the M11 worker pattern; the advisor stays an on-demand generator.
+- **Isolation candidates only for hazard rooms** (fire, breach, leak) in the advisor: isolating rooms that only received smoke traps it there and multiplied the options (58 → 16 in the fire drill).
+- **Single generic contaminant** (smoke or chemical) with prototype limits, rather than species-specific toxicology.
+
+**Reason:** the M15 brief (spatial life support, logistics, live prediction, room-level emergencies, 3D integration) with zero budget, determinism and backward compatibility; and the project rules against invented standards (all coefficients labelled assumptions, Huggett's rule is the one physical constant used).
