@@ -5,8 +5,16 @@ import type { Collider } from "./structure";
 // (no corner cutting), then line-of-sight smoothing so the walk is a few straight legs. Scene metres (X, Z).
 // Visual only: the evacuation analysis and every check keep their own models.
 
-export const CREW_NAV = { cell: 0.1, radius: 0.2 };
-export type Grid = { minX: number; minZ: number; cell: number; nx: number; nz: number; blocked: Uint8Array };
+// M17.2: storeys above `fineLimit` cells at 0.1 m are routed on a 0.2 m grid with a larger clearance (0.25 m), so
+// legs still keep ≥ 0.1 m from every collider; the 0.1 m grid is the fallback when the coarse grid finds no way
+// (a door narrower than ≈ 0.8 m clear). `maxExpand` caps one search (then the caller keeps a straight leg).
+export const CREW_NAV = { cell: 0.1, radius: 0.2, coarseCell: 0.2, coarseRadius: 0.25, fineLimit: 150_000, maxExpand: 250_000, cacheSize: 512, greedy: 1.3 };
+// Search buffers live on the grid and are reused by every search (stamped by generation, never cleared).
+type Scratch = { g: Float32Array; from: Int32Array; stamp: Uint32Array; gen: number; hk: Float32Array; hn: Int32Array };
+export type Grid = { minX: number; minZ: number; cell: number; nx: number; nz: number; blocked: Uint8Array; scratch?: Scratch; cache?: Map<number, P[]> };
+// Counters for tests and benchmarks (searches run, cache hits, nodes expanded).
+export const ROUTE_BUDGET_MS = 4; // route work per animation frame (≈ a quarter of a 60 Hz frame)
+export const routeStats = { searches: 0, cacheHits: 0, expanded: 0, capped: 0 };
 type P = { x: number; z: number };
 
 export function buildGrid(colliders: Collider[], bounds: Collider, radius = CREW_NAV.radius, cell = CREW_NAV.cell): Grid {
@@ -57,41 +65,17 @@ export function lineFree(g: Grid, a: P, b: P): boolean {
 
 // Walkable path from a to b (both included). The ends may lie inside an obstacle (a bunk, a seat): the route
 // then starts/ends at the nearest free spot and the last short hop goes straight. null: no route (the caller
-// keeps its straight line).
+// keeps its straight line). Routes between the same two cells are cached on the grid (LRU, CREW_NAV.cacheSize).
 export function findPath(g: Grid, a: P, b: P): P[] | null {
   if (isFree(g, a) && isFree(g, b) && lineFree(g, a, b)) return [a, b];
   const s = nearestFree(g, a), t = nearestFree(g, b);
   if (!s || !t) return null;
-  const N = g.nx * g.nz, start = s[1] * g.nx + s[0], goal = t[1] * g.nx + t[0];
-  const gs = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
-  const h = (k: number) => { const dx = Math.abs((k % g.nx) - t[0]), dz = Math.abs(Math.floor(k / g.nx) - t[1]); return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz); };
-  // Binary heap of [f, node].
-  const heap: [number, number][] = [];
-  const push = (f: number, k: number) => { heap.push([f, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-  const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-  gs[start] = 0; push(h(start), start);
-  let found = start === goal;
-  while (heap.length && !found) {
-    const [, k] = pop();
-    if (closed[k]) continue;
-    closed[k] = 1;
-    if (k === goal) { found = true; break; }
-    const i = k % g.nx, j = Math.floor(k / g.nx);
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      if (!di && !dj) continue;
-      const ni = i + di, nj = j + dj;
-      if (ni < 0 || nj < 0 || ni >= g.nx || nj >= g.nz) continue;
-      const nk = nj * g.nx + ni;
-      if (g.blocked[nk] || closed[nk]) continue;
-      if (di && dj && (g.blocked[j * g.nx + ni] || g.blocked[nj * g.nx + i])) continue; // no corner cutting
-      const ng = gs[k] + (di && dj ? Math.SQRT2 : 1);
-      if (ng < gs[nk]) { gs[nk] = ng; from[nk] = k; push(ng + h(nk), nk); }
-    }
-  }
-  if (!found) return null;
-  const cells: P[] = [];
-  for (let k = goal; k !== -1; k = from[k]) cells.push(centre(g, k % g.nx, Math.floor(k / g.nx)));
-  cells.reverse();
+  const start = s[1] * g.nx + s[0], goal = t[1] * g.nx + t[0], key = start * g.nx * g.nz + goal;
+  const cache = (g.cache ??= new Map());
+  const hit = cache.get(key);
+  if (hit) { cache.delete(key); cache.set(key, hit); routeStats.cacheHits++; return [a, ...hit, b]; }
+  const cells = search(g, start, goal);
+  if (!cells) return null;
   // Line-of-sight smoothing: from each kept point, jump to the farthest point still in straight sight.
   const out: P[] = [cells[0]];
   for (let i = 0; i < cells.length - 1;) {
@@ -99,7 +83,73 @@ export function findPath(g: Grid, a: P, b: P): P[] | null {
     while (j > i + 1 && !lineFree(g, cells[i], cells[j])) j--;
     out.push(cells[j]); i = j;
   }
+  cache.set(key, out);
+  if (cache.size > CREW_NAV.cacheSize) cache.delete(cache.keys().next().value!);
   return [a, ...out, b];
+}
+
+// A* over the grid's cells, 8 neighbours, no corner cutting, octile heuristic; reuses the grid's buffers.
+function search(g: Grid, start: number, goal: number): P[] | null {
+  routeStats.searches++;
+  const N = g.nx * g.nz;
+  const sc = (g.scratch ??= { g: new Float32Array(N), from: new Int32Array(N), stamp: new Uint32Array(N), gen: 0, hk: new Float32Array(1024), hn: new Int32Array(1024) });
+  // Stamps: 2·gen = seen this search (g and from valid), 2·gen + 1 = closed. Wrap-around: clear once.
+  if (sc.gen >= 0x7ffffffe) { sc.stamp.fill(0); sc.gen = 0; }
+  const gen = ++sc.gen, SEEN = gen * 2, CLOSED = gen * 2 + 1, nx = g.nx, ti = goal % nx, tj = (goal / nx) | 0, blk = g.blocked;
+  // Weighted A* (ε = CREW_NAV.greedy): far fewer nodes expanded; the route may be up to ε× the shortest, and the
+  // line-of-sight smoothing afterwards removes most of the detour.
+  const h = (k: number) => { const dx = Math.abs((k % nx) - ti), dz = Math.abs(((k / nx) | 0) - tj); return CREW_NAV.greedy * (Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz)); };
+  let size = 0;
+  const push = (f: number, k: number) => {
+    if (size === sc.hk.length) { const k2 = new Float32Array(size * 2), n2 = new Int32Array(size * 2); k2.set(sc.hk); n2.set(sc.hn); sc.hk = k2; sc.hn = n2; }
+    let i = size++;
+    while (i > 0) { const p = (i - 1) >> 1; if (sc.hk[p] <= f) break; sc.hk[i] = sc.hk[p]; sc.hn[i] = sc.hn[p]; i = p; }
+    sc.hk[i] = f; sc.hn[i] = k;
+  };
+  const pop = () => {
+    const top = sc.hn[0], f = sc.hk[--size], k = sc.hn[size];
+    let i = 0;
+    for (;;) { const l = 2 * i + 1, r = l + 1; let m = l; if (l >= size) break; if (r < size && sc.hk[r] < sc.hk[l]) m = r; if (sc.hk[m] >= f) break; sc.hk[i] = sc.hk[m]; sc.hn[i] = sc.hn[m]; i = m; }
+    sc.hk[i] = f; sc.hn[i] = k;
+    return top;
+  };
+  sc.stamp[start] = SEEN; sc.g[start] = 0; sc.from[start] = -1; push(h(start), start);
+  let found = start === goal, expanded = 0;
+  while (size && !found) {
+    const k = pop();
+    if (sc.stamp[k] === CLOSED) continue;
+    sc.stamp[k] = CLOSED;
+    if (k === goal) { found = true; break; }
+    if (++expanded > CREW_NAV.maxExpand) { routeStats.capped++; break; }
+    const i = k % nx, j = (k / nx) | 0, gk = sc.g[k];
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ni = i + di, nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= nx || nj >= g.nz) continue;
+      const nk = nj * nx + ni;
+      if (blk[nk] || sc.stamp[nk] === CLOSED) continue;
+      if (di && dj && (blk[j * nx + ni] || blk[nj * nx + i])) continue; // no corner cutting
+      const ng = gk + (di && dj ? Math.SQRT2 : 1);
+      if (sc.stamp[nk] !== SEEN || ng < sc.g[nk]) { sc.stamp[nk] = SEEN; sc.g[nk] = ng; sc.from[nk] = k; push(ng + h(nk), nk); }
+    }
+  }
+  routeStats.expanded += expanded;
+  if (!found) return null;
+  const cells: P[] = [];
+  for (let k = goal; k !== -1; k = k === start ? -1 : sc.from[k]) cells.push(centre(g, k % nx, (k / nx) | 0));
+  return cells.reverse();
+}
+
+// ROUTER (M17.2): picks the grid per storey size (adaptive resolution) and falls back to the fine grid.
+export class Router {
+  private fine: Grid | null = null;
+  readonly coarse: Grid | null;
+  constructor(private colliders: Collider[], private bounds: Collider) {
+    const cells = Math.ceil((bounds.maxX - bounds.minX) / CREW_NAV.cell) * Math.ceil((bounds.maxZ - bounds.minZ) / CREW_NAV.cell);
+    this.coarse = cells > CREW_NAV.fineLimit ? buildGrid(colliders, bounds, CREW_NAV.coarseRadius, CREW_NAV.coarseCell) : null;
+  }
+  fineGrid(): Grid { return (this.fine ??= buildGrid(this.colliders, this.bounds)); }
+  route(a: P, b: P): P[] | null { return (this.coarse && findPath(this.coarse, a, b)) || findPath(this.fineGrid(), a, b); }
 }
 
 // THIRD-PERSON CAMERA BOOM (M17): how far the camera can sit behind the astronaut (from `o` along unit `dir`)

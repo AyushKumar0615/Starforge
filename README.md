@@ -180,7 +180,7 @@ src/sim/atmosphere.ts  room-level (zonal) atmosphere model (M15)
 src/view3d/immersive*.ts  immersive 3D layer: pure descriptions, live input, Three.js objects (M16)
 src/view3d/materials.ts   procedural PBR textures and the triplanar shader patch (M17)
 src/view3d/models.ts      detailed equipment, exterior, airlock and panel models (M17)
-src/view3d/crewNav.ts     crew routing grid (A*) and third-person camera boom (M17)
+src/view3d/crewNav.ts     crew routing (adaptive grid, A* with reused buffers and a route cache) and third-person camera boom (M17)
   types.ts         data model (metres, top-left origin)
   assumptions.ts   every threshold and weight
   geometry.ts      overlap, gap, bounds
@@ -201,6 +201,6 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 ```
 
 ```bash
-npm test        # 470 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 475 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

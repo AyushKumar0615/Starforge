@@ -111,3 +111,40 @@ Reading: at the default framing, Three.js's per-object frustum culling (skipping
 - Instanced panels are culled per storey, not per panel. When only part of a storey is in view, every panel on it is still drawn (2 draw calls, a few hundred triangles each).
 - A crew member re-routed mid-stair first walks back down to the foot of the stair, even when the new target is upstairs (continuous, but not the shortest).
 - Not re-measured on a MacBook Air; the browser pane was throttled to about 2 animation frames per second, so smoothness was not judged.
+
+## 8. M17.2 crew routing performance (2026-11-26)
+Review finding 4: re-routing many crew at once froze the UI on large storeys.
+
+### Profile of the M17 code (before)
+Same scenarios before and after: 40 crew moves between rooms on the ground storey (each move is several legs; a leg in straight sight needs no search). Node, measured alone, not under parallel test load.
+
+| Layout | Grid | 40 moves | Worst move | Layer update with 40 re-routes (UI thread) | Typed arrays allocated per A* search |
+|---|---|---|---|---|---|
+| 3-deck demo | 0.1 m, 12 k cells | 2.6 ms | 0.7 ms | 2.6 ms | 0.11 MB |
+| 200 rooms, 60 × 58 m | 0.1 m, 367 k cells | 326 ms | 46 ms | **328 ms freeze** | 3.15 MB |
+| 800 rooms, 118 × 114 m | 0.1 m, 1.38 M cells | 1164 ms | 141 ms | **1148 ms freeze** | 11.86 MB |
+
+Causes: every search allocated and filled three arrays over the whole storey and one JS array per heap entry; no reuse between searches; every route was computed synchronously inside the simulation update; large storeys used the same 0.1 m grid as small ones.
+
+### Changes
+- **Reused buffers**: cost, parent and a generation stamp (12 bytes per cell) are allocated once per grid and reused; nothing is cleared between searches (stamps). The open list is a binary heap on two growable typed arrays.
+- **Route cache** per grid (LRU, 512 routes) keyed by start and goal cell.
+- **Adaptive resolution**: storeys above 150,000 cells at 0.1 m are routed on a 0.2 m grid with the clearance grown from 0.2 to 0.25 m, so legs still keep ≥ 0.1 m from every collider (tested). If the coarse grid finds no way (a door narrower than about 0.8 m clear), the 0.1 m grid is built and used (tested with a 0.55 m door).
+- **Weighted A*** (heuristic × 1.3): fewer nodes expanded; line-of-sight smoothing afterwards removes most of the extra length. **Search cap**: 250,000 expanded nodes, after which the leg stays straight (the M16 behaviour).
+- **Time slicing**: a simulation update only queues crew whose target changed; the animation frame routes queued crew from where they stand now (stair height kept) for up to 4 ms, at least one per frame. If a target changes twice before routing, only the latest is routed.
+
+### After (same scenarios, isolated runs)
+| Layout | Grid | 40 moves | Worst move | Layer update | Worst animation frame while routing | Frames to route all 40 | Search buffers |
+|---|---|---|---|---|---|---|---|
+| 3-deck demo | 0.1 m (unchanged) | 0.2 ms | 0.1 ms | 0.1 ms | 0.8 ms | 1 | 0.14 MB, once |
+| 200 rooms | 0.2 m, 92 k cells | 23.5 ms | 3.8 ms | 0.1–0.3 ms | 4.8–7.1 ms | 5–7 | 1.05 MB, once |
+| 800 rooms | 0.2 m, 346 k cells | 89 ms | 7.1 ms | 0.1 ms | 8.0–12.7 ms | 15–17 | 3.96 MB, once |
+
+Memory: before, each A* search allocated 3.15 MB (200 rooms) or 11.86 MB (800 rooms) of typed arrays, plus one small JS array per heap entry. For the 60–69 searches in this run that is about 190 MB and 820 MB of short-lived allocations. After, the buffers are allocated once per storey grid (numbers above); the per-search allocation left is the returned path. The before totals are calculated from the code (cells × 9 bytes × searches), not measured with a heap profiler.
+
+### Remaining limitations
+- A single move is not split across frames, so one long move on a very large storey can still add up to about 7 ms to a frame (up to about 20 ms under heavy machine load). 15 ms or more drops a frame at 60 Hz; there is no long freeze any more.
+- The fine-grid fallback on a very large storey with a narrow door builds a 0.1 m grid (1.38 M cells, about 18 MB with buffers, for 800 rooms) and searches it in one go, up to the 250,000-node cap.
+- Coarse routes can be slightly less direct than 0.1 m routes, and weighted A* routes may be up to 1.3× the shortest before smoothing. This is visual only; the evacuation analysis is unaffected.
+- With crew animation switched off, queued routes are computed when animation is switched back on. Figures did not walk with animation off before this change either.
+- The browser check only confirmed a mission runs in the 3D view without errors. The crew in that saved mission are evacuated, so visible re-routing at scale was not watched.

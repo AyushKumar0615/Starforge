@@ -8,7 +8,7 @@ import { nodeStatus, type NodeValues as NV } from "../sim/atmosphere";
 import type { Status } from "../sim/lifeSupport";
 import { makeAstronaut } from "./astronaut";
 import { fromScene, toScene } from "./coords";
-import { buildGrid, findPath, type Grid } from "./crewNav";
+import { ROUTE_BUDGET_MS, Router } from "./crewNav";
 import {
   AIRLOCK, airlocks, airlockSpot, along, ANTENNA_AIM, antennaSpot, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, roomPanels, smokeOpacity,
   solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, PANEL, type PlanPoint, type RoomPanel, type Unit,
@@ -67,7 +67,9 @@ export class Immersive {
   private antennaObj: THREE.Group | null = null;
   private antennaKey = "";
   private nav: NavWorld | null = null;
-  private grids = new Map<string, Grid>();
+  private routers = new Map<string, Router>();
+  // M17.2: crew whose route must be (re)computed; served by animate() within ROUTE_BUDGET_MS per frame.
+  private routeQueue = new Set<string>();
   selected: string | null = null;
   constructor(private floors: () => Floors) {}
 
@@ -76,22 +78,22 @@ export class Immersive {
   private elevation(id: string) { return floorsOf(this.data!.scenario).find((f) => f.id === id)?.elevation ?? 0; }
 
   // M17: the walk world (colliders per storey) for crew routing around furniture, units and walls.
-  setNav(world: NavWorld | null) { if (world !== this.nav) { this.nav = world; this.grids.clear(); } }
-  private grid(floorId: string): Grid | null {
+  setNav(world: NavWorld | null) { if (world !== this.nav) { this.nav = world; this.routers.clear(); } }
+  private router(floorId: string): Router | null {
     const fl = this.nav?.floors.get(floorId);
     if (!fl) return null;
-    let g = this.grids.get(floorId);
-    if (!g) { g = buildGrid([...fl.colliders, ...(this.nav!.obstacles.get(floorId) ?? [])], fl.bounds); this.grids.set(floorId, g); }
-    return g;
+    let r = this.routers.get(floorId);
+    if (!r) { r = new Router([...fl.colliders, ...(this.nav!.obstacles.get(floorId) ?? [])], fl.bounds); this.routers.set(floorId, r); }
+    return r;
   }
   // Same-storey legs (not on a stair) are replaced by a routed path; a leg with no route stays straight.
   refine(path: PlanPoint[]): PlanPoint[] {
     if (!this.nav || !this.data) return path;
     const h = this.data.scenario.habitat, out: PlanPoint[] = [path[0]];
     for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i], g = a.floorId === b.floorId && !a.h && !b.h ? this.grid(a.floorId) : null;
+      const a = path[i - 1], b = path[i], g = a.floorId === b.floorId && !a.h && !b.h ? this.router(a.floorId) : null;
       if (g) {
-        const A = toScene(h, a), B = toScene(h, b), r = findPath(g, { x: A.x, z: A.z }, { x: B.x, z: B.z });
+        const A = toScene(h, a), B = toScene(h, b), r = g.route({ x: A.x, z: A.z }, { x: B.x, z: B.z });
         if (r) for (const q of r.slice(1, -1)) out.push({ floorId: a.floorId, ...fromScene(h, { x: q.x, y: 0, z: q.z }) });
       }
       out.push(b);
@@ -268,15 +270,31 @@ export class Immersive {
         this.crew.set(c.id, o);
         this.place(o, target);
       } else if (Math.hypot(target.x - o.target.x, target.y - o.target.y) > 0.05 || target.floorId !== o.target.floorId) {
-        const p = this.refine(crewPath(d.scenario, o.at, target)), len = pathLength(p); // M17: around obstacles; from mid-stair the first leg descends smoothly (h kept)
-        o.path = p; o.d = 0; o.len = len; o.speed = len / Math.min(Math.max(len / 1.3, 0.6), 4); // real seconds: at most 4 s per move
+        this.routeQueue.add(c.id); // M17.2: routed in animate(), a few per frame (no freeze when everyone moves)
       }
       o.target = target; o.info = c;
       o.fig.setLook({ suit: c.outside ? "#eef1f5" : ROLE_COLOR[c.role], helmet: c.outside });
       (o.ring.material as THREE.MeshBasicMaterial).color.set(this.selected === c.id ? "#ffffff" : healthColor(c.health));
     });
-    for (const [id, o] of this.crew) if (!seen.has(id)) { disposeTree(o.ring); o.fig.dispose(); o.fig.group.parent?.remove(o.fig.group); this.crew.delete(id); }
+    for (const [id, o] of this.crew) if (!seen.has(id)) { disposeTree(o.ring); o.fig.dispose(); o.fig.group.parent?.remove(o.fig.group); this.crew.delete(id); this.routeQueue.delete(id); }
   }
+  // Routes queued crew from where they are now (mid-stair height kept) until the frame's budget is spent;
+  // at least one per call, so every request is served. Returns how many were routed.
+  routePending(budgetMs = ROUTE_BUDGET_MS): number {
+    const t0 = performance.now();
+    let n = 0;
+    for (const id of this.routeQueue) {
+      if (n > 0 && performance.now() - t0 > budgetMs) break;
+      this.routeQueue.delete(id);
+      const o = this.crew.get(id);
+      if (!o) continue;
+      const p = this.refine(crewPath(this.data!.scenario, o.at, o.target)), len = pathLength(p); // around obstacles; from mid-stair the first leg descends smoothly
+      o.path = p; o.d = 0; o.len = len; o.speed = len / Math.min(Math.max(len / 1.3, 0.6), 4); // real seconds: at most 4 s per move
+      n++;
+    }
+    return n;
+  }
+  get routesPending() { return this.routeQueue.size; }
   // Placement; while walking the figure turns smoothly towards its heading (at most ≈ 1.5 turns/s) and its
   // feet follow the stair height (h).
   private place(o: CrewObj, p: PlanPoint & { heading?: number }, moving = false, dt = 0) {
@@ -383,6 +401,7 @@ export class Immersive {
     if (!this.data) return false;
     this.time += dt;
     const T = this.time;
+    if (this.routeQueue.size) this.routePending();
     for (const o of this.units.values()) {
       if (o.fan && o.spin) o.fan.rotation.z -= dt * 12;
       if (o.sparks?.visible) { const a = o.sparks.geometry.attributes.position as THREE.BufferAttribute; for (let i = 0; i < a.count; i++) { const k = (T * 3 + i * 0.37) % 1; a.setXYZ(i, Math.sin(i * 12.9 + T * 20) * 0.15 * k, -k * 0.5, Math.cos(i * 7.3 + T * 17) * 0.15 * k); } a.needsUpdate = true; }

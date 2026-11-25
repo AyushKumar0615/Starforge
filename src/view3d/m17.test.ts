@@ -7,7 +7,7 @@ import { missionImmersive } from "./immersiveInput";
 import { makeMaterials } from "./applyScene";
 import { BODY, joints, makeAstronaut } from "./astronaut";
 import { toScene } from "./coords";
-import { BOOM, boomLength, buildGrid, findPath, isFree, lineFree } from "./crewNav";
+import { BOOM, boomLength, buildGrid, CREW_NAV, findPath, isFree, lineFree, Router, routeStats } from "./crewNav";
 import { milkyWay, starColours } from "./environment";
 import { layoutFurniture, placeFurniture } from "./furniture";
 import { along, antennaSpot, airlocks, crewPath, equipmentUnits, extendWorld, PANEL, roomPanels, type PlanPoint } from "./immersive";
@@ -220,7 +220,7 @@ describe("immersive layer with M17 models: objects, draw calls and benchmark", (
     // Move every crew member to another room: paths are routed (more than the bare door points).
     const moved = { ...data, crew: data.crew.map((c, i) => { const z = floorScenario(layout, c.floorId).zones[(i + 3) % floorScenario(layout, c.floorId).zones.length]; return { ...c, x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 }; }) };
     t = performance.now();
-    I.setData(moved, "k");
+    I.setData(moved, "k"); I.routePending(1e9); // M17.2: routes are queued; run them all here to time the work
     const reroute = performance.now() - t;
     t = performance.now();
     for (let i = 0; i < 300; i++) I.animate(1 / 30);
@@ -312,4 +312,86 @@ describe("benchmark: room panels and layer, three-deck demo and a 200-room habit
     }
     expect(roomPanels(big).length).toBeGreaterThan(50); // narrow 2.6 m rooms: furniture often fills the wall beside the door at panel height
   });
+});
+
+
+describe("crew routing performance (M17.2)", () => {
+  const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
+  const grid = (n: number, cols: number) => ({ ...demoBuilding(T), building: undefined, habitat: { shape: "rectangle" as const, width: cols * 2.9 + 2, length: Math.ceil(n / cols) * 5.6 + 2, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 3 }, width: 1 }], crewSize: 40,
+    zones: Array.from({ length: n }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 1 + (i % cols) * 2.9, y: 1 + Math.floor(i / cols) * 5.6, width: 2.6, length: 4 }, door: { side: "south" as const, offset: 0.8 } })) });
+  const big = grid(200, 20);
+  const world = extendWorld(navWorld(big, buildStoreys(big, defaultWallSettings(big))), big, equipmentUnits(big)), fl = world.floors.get("ground")!;
+  const cs = [...fl.colliders, ...(world.obstacles.get("ground") ?? [])];
+  const centre = (z: { rect: { x: number; y: number; width: number; length: number } }): PlanPoint => ({ floorId: "ground", x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 });
+  it("large storeys route on the coarse grid and legs still keep ≥ 0.1 m from every collider", () => {
+    const R = new Router(cs, fl.bounds);
+    expect(R.coarse).not.toBeNull();
+    expect(R.coarse!.cell).toBe(CREW_NAV.coarseCell);
+    let routed = 0, legs = 0;
+    for (let k = 0; k < 40; k++) {
+      const p = crewPath(big, centre(big.zones[(k * 7) % 200]), centre(big.zones[(k * 37 + 11) % 200]));
+      for (let i = 1; i < p.length; i++) {
+        const A = toScene(big.habitat, p[i - 1]), B = toScene(big.habitat, p[i]), r = R.route({ x: A.x, z: A.z }, { x: B.x, z: B.z });
+        legs++;
+        if (!r) continue;
+        routed++;
+        for (let q = 2; q < r.length - 1; q++) for (let t = 0; t <= 20; t++) {
+          const x = r[q - 1].x + (r[q].x - r[q - 1].x) * (t / 20), z = r[q - 1].z + (r[q].z - r[q - 1].z) * (t / 20);
+          expect(cs.some((c) => x > c.minX - 0.1 && x < c.maxX + 0.1 && z > c.minZ - 0.1 && z < c.maxZ + 0.1)).toBe(false);
+        }
+      }
+    }
+    expect(routed / legs).toBeGreaterThan(0.95);
+  });
+  it("a door too narrow for the coarse grid falls back to the fine grid (doors stay passable)", () => {
+    const wall: Collider[] = [{ minX: -0.06, maxX: 0.06, minZ: -25, maxZ: -0.275 }, { minX: -0.06, maxX: 0.06, minZ: 0.275, maxZ: 25 }]; // 0.55 m gap
+    const bounds = { minX: -25, maxX: 25, minZ: -25, maxZ: 25 }, R = new Router(wall, bounds);
+    expect(R.coarse).not.toBeNull();
+    expect(findPath(R.coarse!, { x: -3, z: 5 }, { x: 3, z: 5 })).toBeNull();
+    const p = R.route({ x: -3, z: 5 }, { x: 3, z: 5 })!;
+    expect(p).not.toBeNull();
+    for (let i = 1; i < p.length; i++) if (Math.sign(p[i - 1].x) !== Math.sign(p[i].x)) { const t = -p[i - 1].x / (p[i].x - p[i - 1].x); expect(Math.abs(p[i - 1].z + (p[i].z - p[i - 1].z) * t)).toBeLessThan(0.275); }
+  });
+  it("searches reuse the grid's buffers and repeated routes come from the cache", () => {
+    const box: Collider = { minX: -0.5, maxX: 0.5, minZ: -2, maxZ: 2 }, g = buildGrid([box], { minX: -5, maxX: 5, minZ: -5, maxZ: 5 });
+    const s0 = routeStats.searches, h0 = routeStats.cacheHits;
+    const p1 = findPath(g, { x: -3, z: 0 }, { x: 3, z: 0 })!, buf = g.scratch!.g;
+    findPath(g, { x: -3, z: 1 }, { x: 3, z: -1 });
+    expect(g.scratch!.g).toBe(buf); // no new buffers for a second search
+    const p2 = findPath(g, { x: -3, z: 0 }, { x: 3, z: 0 })!;
+    expect(p2).toEqual(p1);
+    expect(routeStats.searches - s0).toBe(2); expect(routeStats.cacheHits - h0).toBe(1);
+  });
+  it("40 crew changing route at once: no work in the simulation update, every animation frame bounded, all routed", async () => {
+    const { Immersive } = await import("./immersiveScene");
+    const floors = new Map([["ground", { group: new THREE.Group() }]]), I = new Immersive(() => floors);
+    I.setNav(world);
+    const base = { scenario: big, ls: null, generationKW: 0, batteryFrac: 0, sunDir: { x: 0, y: 1 }, repairs: [], rooms: null, flows: [], fire: null, breach: null, smokeFallback: null, wallHeight: 2.4, overall: "nominal" as const };
+    const crew = (shift: number) => Array.from({ length: 40 }, (_, k) => ({ id: `c${k}`, name: "c", role: "engineer" as const, activity: "work" as const, health: 100, fatigue: 0, outside: false, room: null, ...centre(big.zones[(k * 7 + shift * 37) % 200]) }));
+    I.setData({ ...base, crew: crew(0) }, "k");
+    let t = performance.now(); I.setData({ ...base, crew: crew(1) }, "k"); const update = performance.now() - t;
+    expect(I.routesPending).toBe(40);
+    let worst = 0, frames = 0;
+    while (I.routesPending && frames < 200) { t = performance.now(); I.animate(1 / 60); worst = Math.max(worst, performance.now() - t); frames++; }
+    console.log(`M17.2: 40 re-routes on 200 rooms: simulation update ${update.toFixed(2)} ms, ${frames} frames to route all, worst frame ${worst.toFixed(1)} ms (before: one ≈ 330 ms freeze)`);
+    expect(update).toBeLessThan(10);
+    expect(I.routesPending).toBe(0);
+    expect(worst).toBeLessThan(40); // budget 4 ms + at most one move; generous for parallel test load
+    I.dispose();
+  });
+  it("benchmark: 40 moves on the 3-deck demo, 200 rooms and 800 rooms (before M17.2: 2.6 / 326 / 1164 ms)", () => {
+    for (const [name, s, fid] of [["3-deck demo", demoBuilding(T), "ground"], ["200 rooms", big, "ground"], ["800 rooms", grid(800, 40), "ground"]] as const) {
+      const w = name === "200 rooms" ? world : extendWorld(navWorld(s, buildStoreys(s, defaultWallSettings(s))), s, equipmentUnits(s)), f = w.floors.get(fid)!;
+      const R = new Router([...f.colliders, ...(w.obstacles.get(fid) ?? [])], f.bounds), zs = floorScenario(s, fid).zones, st = { ...routeStats };
+      let total = 0, worst = 0;
+      for (let k = 0; k < 40; k++) {
+        const p = crewPath(s, centre(zs[(k * 7) % zs.length]), centre(zs[(k * 37 + 11) % zs.length])), t = performance.now();
+        for (let i = 1; i < p.length; i++) { const A = toScene(s.habitat, p[i - 1]), B = toScene(s.habitat, p[i]); R.route({ x: A.x, z: A.z }, { x: B.x, z: B.z }); }
+        const ms = performance.now() - t; total += ms; worst = Math.max(worst, ms);
+      }
+      const g = R.coarse ?? R.fineGrid();
+      console.log(`M17.2 bench ${name}: grid ${g.cell} m ${g.nx}×${g.nz}; 40 moves ${total.toFixed(1)} ms, worst move ${worst.toFixed(1)} ms; ${routeStats.searches - st.searches} searches, ${routeStats.cacheHits - st.cacheHits} cache hits, ${routeStats.expanded - st.expanded} nodes expanded; buffers ${((g.nx * g.nz * 12) / 1048576).toFixed(2)} MB once`);
+      expect(total).toBeLessThan(name === "800 rooms" ? 600 : 300); // generous under parallel load
+    }
+  }, 60000);
 });

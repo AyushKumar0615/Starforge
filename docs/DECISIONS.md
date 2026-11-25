@@ -265,3 +265,10 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **No real-time GI claim**: bounce light stays approximated (hemisphere + reflection map + GTAO on High) and is documented as such.
 
 **Reason:** the M17 brief (realistic models, materials, lighting, planets, immersion) within the project rules: zero budget, no new dependencies, previous milestones and saved data unchanged, measurable acceptance criteria.
+
+
+## D-033 — Crew routing performance (M17.2)
+
+**Decision:** route crew figures on a coarser 0.2 m grid with a larger clearance on large storeys, falling back to the 0.1 m grid when a door is too narrow; reuse search buffers per grid; cache routes; use a weighted heuristic and a search cap; compute routes in the animation frame under a 4 ms budget instead of in the simulation update.
+
+**Reason:** the M17 routing froze the UI for 0.3–1.2 s when 40 crew changed rooms on 200–800-room storeys. Crew routing is visual only, so a slightly less direct route is acceptable; clearance from obstacles and door passability are kept and tested.

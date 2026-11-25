@@ -562,3 +562,16 @@ See docs/M17_REALISTIC3D.md §7 (Node and browser tables, old and new measured t
 
 ### Manual QA still required
 Checklist Q.5 (panels: orientation and colours in a visible window), Q.6 (third person: close a door behind you; the camera stays on your side), Q.7 (crew on stairs at high playback speed).
+
+
+## M17.2: crew routing performance (2026-11-26)
+
+### Automated (Vitest): 475 pass (+5)
+- `view3d/m17.test.ts` "crew routing performance": coarse-grid routing on a 200-room storey keeps every routed leg ≥ 0.1 m from colliders (> 95 % of legs routed); a 0.55 m door blocks the coarse grid and the router falls back to the fine grid through the gap; buffers are reused and repeated routes come from the cache; 40 simultaneous re-routes do no routing work in the simulation update, every animation frame stays bounded and all are routed; benchmark of 40 moves on the 3-deck demo, 200 and 800 rooms.
+- Existing M17 routing (all room pairs, three decks), stair continuity and the M17.1 mid-stair re-route test still pass.
+
+### Performance
+See docs/M17_REALISTIC3D.md §8 (before/after tables).
+
+### Manual QA still required
+Checklist Q.7 with a large layout and a running mission at high speed: no visible stall at shift changes.
