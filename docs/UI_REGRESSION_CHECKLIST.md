@@ -203,3 +203,17 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 10. **Advisor:** room actions (isolate, shelter, priorities) appear when relevant; each step shows "Expected: …"; "Other first steps considered" lists the alternatives.
 11. **3D:** the mission strip has a "Rooms" selector (status, O₂, CO₂, pressure, temperature, contaminants, off); room floors are tinted; door posts are green (ducted), blue (open, no fans) or red (isolated); breach and leak markers in their room; check legibility under emergency lighting and frame rate on a large building.
 12. **Mobile:** the Mission tab with an M15 mission at 375 px: no page overflow; the rooms table scrolls horizontally.
+
+## P. Immersive 3D (M16)
+
+1. **Equipment:** with any layout, the 3D view shows an O₂ generator, CO₂ scrubber, water recycler and thermal unit in the first storage room and a ventilation unit in the first work room (or in the circulation if there is none), against free walls; outside: two solar arrays, a battery and a radiator.
+2. **Status:** switching a system off on the Life support or Mission tab turns its unit grey and stops its fan; a failure shows red with sparks; a repair shows a blue progress bar; at night the solar arrays go idle; a power failure turns them red.
+3. **Interaction:** click a unit: label with its room, state and a button (switch / repair) that acts on the simulation (logged in a mission). In the walkthrough, V at a unit does the same; I at a door isolates/reopens the room in a room-level mission and the door closes.
+4. **Crew:** figures in role colours stand where the crew table says, in their activity posture (sleep lying, meals seated, exercise running, repair kneeling); when the schedule moves them they walk through doors (and stairs); click shows status; Follow keeps the camera on them; presets stop following.
+5. **Evacuation:** figures walk out through the exit into the airlock and appear in spacesuits; the airlock light turns green.
+6. **Effects:** fire: flames, flickering light, embers, smoke filling rooms in proportion to the contaminant level; breach: venting jet at the nearest hull and haze in rooms as pressure drops; airflow particles at doors (amber when pressure-driven), none through isolated doors.
+7. **Helmet:** in a room-level mission the readout shows the room you stand in (name, O₂, CO₂, P, T, contaminants).
+8. **Airlock:** walk out through the exit into the airlock; the outer hatch and the vacuum beside it stop you.
+9. **Earth:** Surroundings "Earth analog site": blue sky that darkens at night, haze, grassland; a mission can go to Earth.
+10. **Animation setting:** "Animated crew, equipment and effects" off stops all animation; with the OS "reduce motion" it starts off; presets move smoothly only with animations on.
+11. **Performance:** large buildings (5–10 storeys × 200 rooms) stay responsive with a mission open.

@@ -1,0 +1,349 @@
+import * as THREE from "three";
+import { floorsOf, GROUND_ID } from "../domain/building";
+import type { HabitatScenario } from "../domain/types";
+import type { Activity, Role } from "../mission/crew";
+import type { NodeValues } from "../sim/atmosphere";
+import type { LsState } from "../sim/lifeSupport";
+import { makeAstronaut } from "./astronaut";
+import { toScene } from "./coords";
+import {
+  AIRLOCK, airlocks, airlockSpot, along, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, smokeOpacity,
+  solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, type PlanPoint, type Unit,
+} from "./immersive";
+
+// IMMERSIVE LAYER (M16): Three.js objects for the pure descriptions in immersive.ts. Everything is rebuilt
+// only when its inputs change (keys), and animated by `animate(dt, time)`, which the 3D view calls from one
+// animation loop while the layer is shown. Objects live in the storey groups, so view modes, exploded views,
+// storey visibility and the section plane apply to them as to the architecture.
+
+export type CrewInput = { id: string; name: string; role: Role; activity: Activity; health: number; fatigue: number; outside: boolean; room: string | null; floorId: string; x: number; y: number };
+export type FlowInput = { kind: "door" | "stair" | "shaft"; open: boolean; q: number; dir: number; a: PlanPoint; b: PlanPoint; via: PlanPoint[] };
+export type ImmersiveData = {
+  scenario: HabitatScenario; ls: LsState | null; generationKW: number; batteryFrac: number; sunDir: { x: number; y: number };
+  repairs: { target: string; progress: number }[];
+  rooms: { zoneId: string | null; floorId: string; values: NodeValues; isolated: boolean }[] | null;
+  flows: FlowInput[]; crew: CrewInput[];
+  fire: { zoneId: string; floorId: string; x: number; y: number } | null;
+  breach: { floorId: string; x: number; y: number; kPa: number } | null;
+  smokeFallback: string | null; // non-room-level missions: the burning room fills with smoke
+  wallHeight: number;
+};
+type Floors = Map<string, { group: THREE.Group }>;
+const disposeTree = (o: THREE.Object3D) => { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((q) => q.dispose()); }); };
+
+type UnitObj = { unit: Unit; group: THREE.Group; light: THREE.MeshStandardMaterial; fan: THREE.Object3D | null; bar: THREE.Mesh | null; sparks: THREE.Points | null; panel: THREE.Object3D | null; body: THREE.MeshStandardMaterial; gauge: THREE.Mesh | null; spin: boolean; failed: boolean };
+type CrewObj = { fig: ReturnType<typeof makeAstronaut>; ring: THREE.Mesh; floorId: string; at: PlanPoint; target: PlanPoint; path: PlanPoint[] | null; d: number; len: number; speed: number; info: CrewInput; heading: number; walked: number };
+type Stream = { floorId: string; pts: THREE.Vector3[]; lens: number[]; total: number; n: number; speed: number; color: string };
+
+export class Immersive {
+  private units = new Map<string, UnitObj>();
+  private unitKey = "";
+  private crew = new Map<string, CrewObj>();
+  private fx: THREE.Object3D[] = [];
+  private fxKey = "";
+  private flames: { group: THREE.Group; light: THREE.PointLight; embers: THREE.Points; cones: THREE.Mesh[] } | null = null;
+  private vent: { points: THREE.Points; origin: THREE.Vector3; dir: THREE.Vector3; strength: number } | null = null;
+  private streams: { points: THREE.Points; list: Stream[] }[] = [];
+  private streamKey = "";
+  private airlockObjs: THREE.Object3D[] = [];
+  private airlockKey = "";
+  private data: ImmersiveData | null = null;
+  private time = 0;
+  selected: string | null = null;
+  constructor(private floors: () => Floors) {}
+
+  private floor(id: string) { return this.floors().get(id)?.group ?? null; }
+  private scene(p: { x: number; y: number }, y = 0) { const v = toScene(this.data!.scenario.habitat, p, y); return new THREE.Vector3(v.x, v.y, v.z); }
+  private elevation(id: string) { return floorsOf(this.data!.scenario).find((f) => f.id === id)?.elevation ?? 0; }
+
+  setData(d: ImmersiveData, storeysKey: string) {
+    this.data = d;
+    this.buildAirlocks(storeysKey);
+    this.buildUnits(storeysKey);
+    this.updateUnits();
+    this.updateCrew();
+    this.buildEffects(storeysKey);
+    this.buildStreams(storeysKey);
+  }
+
+  // AIRLOCKS: floor, side walls, roof and outer hatch with a status light (green: crew inside, else amber).
+  private buildAirlocks(storeysKey: string) {
+    const s = this.data!.scenario, list = airlocks(s), inside = this.data!.crew.some((c) => c.outside);
+    const key = storeysKey + JSON.stringify(list) + inside;
+    if (key === this.airlockKey) return;
+    this.airlockKey = key;
+    this.airlockObjs.forEach(disposeTree); this.airlockObjs = [];
+    const g0 = this.floor(GROUND_ID);
+    if (!g0) return;
+    const shell = new THREE.MeshStandardMaterial({ color: "#c4cede", roughness: 0.5, metalness: 0.3 });
+    for (const a of list) {
+      const g = new THREE.Group(); g.name = `airlock:${a.exitId}`;
+      const box = (r: { x: number; y: number; width: number; length: number }, y0: number, h: number, m: THREE.Material) => { const c = this.scene({ x: r.x + r.width / 2, y: r.y + r.length / 2 }, y0 + h / 2); const o = new THREE.Mesh(new THREE.BoxGeometry(r.width, h, r.length), m); o.position.copy(c); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+      box(a.rect, -0.02, 0.04, new THREE.MeshStandardMaterial({ color: "#8a94a6", roughness: 0.8 }));
+      for (const w of a.walls) box(w, 0, AIRLOCK.height, shell);
+      box(a.rect, AIRLOCK.height, 0.12, shell);
+      box(a.hatch, 0.05, 2.0, new THREE.MeshStandardMaterial({ color: "#5b6472", roughness: 0.4, metalness: 0.6 }));
+      const lamp = box({ x: a.hatch.x + a.hatch.width / 2 - 0.1, y: a.hatch.y + a.hatch.length / 2 - 0.1, width: 0.2, length: 0.2 }, 2.15, 0.12, new THREE.MeshStandardMaterial({ color: inside ? "#34d399" : "#fbbf24", emissive: inside ? "#34d399" : "#fbbf24", emissiveIntensity: 2 }));
+      lamp.castShadow = false;
+      g0.add(g); this.airlockObjs.push(g);
+    }
+  }
+
+  // EQUIPMENT UNITS: cabinet, status light, fan (spins while running), repair progress bar, sparks when failed;
+  // exterior solar arrays (tilt to the sun), battery (charge gauge) and radiator.
+  private buildUnits(storeysKey: string) {
+    const units = equipmentUnits(this.data!.scenario), key = storeysKey + JSON.stringify(units.map((u) => [u.id, u.floorId, u.rect]));
+    if (key === this.unitKey) return;
+    this.unitKey = key;
+    for (const u of this.units.values()) disposeTree(u.group);
+    this.units.clear();
+    for (const u of units) {
+      const parent = this.floor(u.floorId);
+      if (!parent) continue;
+      const g = new THREE.Group(); g.name = u.id; g.userData.unitId = u.id;
+      const c = this.scene({ x: u.rect.x + u.rect.width / 2, y: u.rect.y + u.rect.length / 2 });
+      g.position.copy(c);
+      g.rotation.y = u.side === "south" ? Math.PI : u.side === "west" ? Math.PI / 2 : u.side === "east" ? -Math.PI / 2 : 0;
+      const w = u.side === "west" || u.side === "east" ? u.rect.length : u.rect.width, d = u.side === "west" || u.side === "east" ? u.rect.width : u.rect.length;
+      const body = new THREE.MeshStandardMaterial({ color: u.kind === "radiator" ? "#e8edf3" : u.kind === "battery" ? "#3b4252" : "#7b8798", roughness: 0.45, metalness: 0.5, emissive: "#000000" });
+      const light = new THREE.MeshStandardMaterial({ color: "#34d399", emissive: "#34d399", emissiveIntensity: 2, toneMapped: false });
+      const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.userData.unitId = u.id; g.add(o); return o; };
+      let fan: THREE.Object3D | null = null, bar: THREE.Mesh | null = null, panel: THREE.Object3D | null = null, gauge: THREE.Mesh | null = null;
+      if (u.kind === "solar") {
+        mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.6, 10), body, 0, 0.8, 0);
+        panel = new THREE.Group(); panel.position.set(0, 1.7, 0);
+        const cells = new THREE.MeshStandardMaterial({ color: "#1e3a8a", roughness: 0.25, metalness: 0.7, emissive: "#0b1a44" });
+        const p = new THREE.Mesh(new THREE.BoxGeometry(u.rect.width, 0.05, u.rect.length), cells); p.castShadow = true; p.userData.unitId = u.id; panel.add(p);
+        g.add(panel);
+        mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), light, 0, 0.6, 0.12);
+      } else if (u.kind === "battery") {
+        mesh(new THREE.BoxGeometry(u.rect.width, u.height, u.rect.length), body, 0, u.height / 2, 0);
+        gauge = mesh(new THREE.BoxGeometry(u.rect.width * 0.8, 0.08, 0.02), light, 0, u.height * 0.7, u.rect.length / 2 + 0.02);
+      } else if (u.kind === "radiator") {
+        mesh(new THREE.BoxGeometry(u.rect.width, u.height, 0.06), body, 0, u.height / 2 + 0.3, 0);
+        mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), body, -u.rect.width / 2 + 0.2, 0.15, 0); mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), body, u.rect.width / 2 - 0.2, 0.15, 0);
+        mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), light, 0, 0.2, 0.06);
+      } else {
+        mesh(new THREE.BoxGeometry(w, u.height, d), body, 0, u.height / 2, 0);
+        mesh(new THREE.BoxGeometry(0.14, 0.14, 0.03), light, w / 2 - 0.15, u.height - 0.15, d / 2 + 0.02);
+        if (u.kind === "fans" || u.kind === "scrubber" || u.kind === "thermal") {
+          fan = new THREE.Group(); fan.position.set(0, u.height * 0.55, d / 2 + 0.03);
+          const bladeMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", metalness: 0.6, roughness: 0.3 });
+          for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, Math.min(w, u.height) * 0.38, 0.01), bladeMat); b.rotation.z = (i * Math.PI) / 2; b.position.set(0, 0, 0); b.geometry.translate(0, Math.min(w, u.height) * 0.19, 0); fan.add(b); }
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w, u.height) * 0.4, 0.02, 6, 24), bladeMat); fan.add(ring);
+          g.add(fan);
+        } else mesh(new THREE.BoxGeometry(w * 0.6, u.height * 0.3, 0.02), new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#1d4ed8", emissiveIntensity: 0.6 }), 0, u.height * 0.6, d / 2 + 0.015); // display
+        bar = mesh(new THREE.BoxGeometry(w * 0.8, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: "#38bdf8", toneMapped: false }), 0, u.height + 0.12, d / 2);
+        bar.visible = false;
+      }
+      const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(24 * 3), 3));
+      const sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: "#ffd166", size: 0.05, toneMapped: false, transparent: true }));
+      sparks.position.set(0, u.exterior ? 1.2 : u.height * 0.8, (u.exterior ? 0 : d / 2) + 0.05); sparks.visible = false; g.add(sparks);
+      parent.add(g);
+      this.units.set(u.id, { unit: u, group: g, light, fan, bar, sparks, panel, body, gauge, spin: false, failed: false });
+    }
+  }
+
+  private updateUnits() {
+    const d = this.data!, ls = d.ls;
+    if (!ls) { for (const u of this.units.values()) u.group.visible = false; return; }
+    for (const o of this.units.values()) {
+      o.group.visible = true;
+      const room = o.unit.zoneId ? d.rooms?.find((r) => r.zoneId === o.unit.zoneId) : null;
+      const st = unitStatus(o.unit.kind, ls, { repairs: d.repairs, roomTempC: room ? room.values.temp : null, generationKW: d.generationKW / 2, batteryFrac: d.batteryFrac });
+      const col = STATE_COLOR[st.state];
+      o.light.color.set(col); o.light.emissive.set(col);
+      o.body.emissive.set(st.state === "overheat" ? "#7c2d12" : "#000000");
+      o.spin = spinning(o.unit.kind, ls);
+      o.failed = st.state === "failed";
+      if (o.sparks) o.sparks.visible = o.failed && o.unit.kind !== "battery";
+      if (o.bar) { o.bar.visible = st.progress !== null; if (st.progress !== null) o.bar.scale.x = Math.max(0.02, st.progress); }
+      if (o.gauge && st.level !== null) { o.gauge.scale.x = Math.max(0.02, st.level); }
+      if (o.panel) o.panel.rotation.z = st.state === "running" || st.state === "idle" ? solarTilt(d.sunDir.x, d.sunDir.y) * (o.unit.rect.x < 0 ? 1 : 1) : 0;
+      o.group.userData.status = st;
+    }
+  }
+
+  // CREW: one figure per crew member; walks along a door-to-door path when its room changes.
+  private updateCrew() {
+    const d = this.data!, seen = new Set<string>();
+    d.crew.forEach((c, i) => {
+      seen.add(c.id);
+      const spot = c.outside ? airlockSpot(d.scenario, i) : null;
+      const target: PlanPoint = spot ? { floorId: GROUND_ID, ...spot } : { floorId: c.floorId, x: c.x, y: c.y };
+      let o = this.crew.get(c.id);
+      if (!o) {
+        const fig = makeAstronaut({ suit: ROLE_COLOR[c.role], trim: "#1f2937", helmet: false });
+        fig.group.traverse((x) => { x.userData.crewId = c.id; (x as THREE.Mesh).castShadow = false; });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.36, 24), new THREE.MeshBasicMaterial({ color: healthColor(c.health), toneMapped: false, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2; ring.userData.crewId = c.id;
+        o = { fig, ring, floorId: "", at: target, target, path: null, d: 0, len: 0, speed: 1, info: c, heading: 0, walked: 0 };
+        this.crew.set(c.id, o);
+        this.place(o, target);
+      } else if (Math.hypot(target.x - o.target.x, target.y - o.target.y) > 0.05 || target.floorId !== o.target.floorId) {
+        const p = crewPath(d.scenario, o.at, target), len = pathLength(p);
+        o.path = p; o.d = 0; o.len = len; o.speed = len / Math.min(Math.max(len / 1.3, 0.6), 4); // real seconds: at most 4 s per move
+      }
+      o.target = target; o.info = c;
+      o.fig.setLook({ suit: c.outside ? "#eef1f5" : ROLE_COLOR[c.role], helmet: c.outside });
+      (o.ring.material as THREE.MeshBasicMaterial).color.set(this.selected === c.id ? "#ffffff" : healthColor(c.health));
+    });
+    for (const [id, o] of this.crew) if (!seen.has(id)) { disposeTree(o.ring); o.fig.dispose(); o.fig.group.parent?.remove(o.fig.group); this.crew.delete(id); }
+  }
+  private place(o: CrewObj, p: PlanPoint & { heading?: number }, moving = false) {
+    const g = this.floor(p.floorId);
+    if (!g) return;
+    if (o.floorId !== p.floorId) { g.add(o.fig.group); g.add(o.ring); o.floorId = p.floorId; }
+    const v = this.scene(p);
+    o.at = { floorId: p.floorId, x: p.x, y: p.y };
+    if (p.heading !== undefined) o.heading = p.heading;
+    const posture = moving ? "stand" : POSTURE[o.info.activity];
+    o.fig.pose(v.x, 0, v.z, o.heading, moving ? 0.5 * Math.sin(o.walked * Math.PI * 1.8) : 0, posture, this.time);
+    o.ring.position.set(v.x, 0.03, v.z);
+  }
+
+  // EFFECTS that follow the simulation: smoke and haze per room, flames, breach venting, failure sparks.
+  private buildEffects(storeysKey: string) {
+    const d = this.data!, s = d.scenario;
+    const roomFx = (d.rooms ?? []).filter((r) => r.zoneId).map((r) => ({ z: r.zoneId!, f: r.floorId, smoke: quantise(smokeOpacity(r.values.tox)), haze: quantise(hazeOpacity(r.values.total)) })).filter((r) => r.smoke || r.haze);
+    if (d.smokeFallback) roomFx.push({ z: d.smokeFallback, f: d.fire?.floorId ?? GROUND_ID, smoke: 0.35, haze: 0 });
+    const key = storeysKey + JSON.stringify([roomFx, d.fire, d.breach && { ...d.breach, kPa: Math.round(d.breach.kPa / 5) }]);
+    if (key === this.fxKey) return;
+    this.fxKey = key;
+    this.fx.forEach(disposeTree); this.fx = [];
+    if (this.flames) { disposeTree(this.flames.group); this.flames = null; }
+    if (this.vent) { disposeTree(this.vent.points); this.vent = null; }
+    const zones = new Map([...s.zones, ...(s.building?.floors.flatMap((f) => f.zones) ?? [])].map((z) => [z.id, z]));
+    for (const r of roomFx) {
+      const z = zones.get(r.z), g = this.floor(r.f);
+      if (!z || !g) continue;
+      for (const [op, col] of [[r.smoke, "#7c7c7c"], [r.haze, "#d7ecff"]] as const) {
+        if (!op) continue;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.1, z.rect.width - 0.3), d.wallHeight - 0.1, Math.max(0.1, z.rect.length - 0.3)), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false }));
+        m.position.copy(this.scene({ x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 }, d.wallHeight / 2)); m.name = col === "#7c7c7c" ? `smoke:${z.name}` : `haze:${z.name}`; m.renderOrder = 2;
+        g.add(m); this.fx.push(m);
+      }
+    }
+    if (d.fire) {
+      const g = this.floor(d.fire.floorId);
+      if (g) {
+        const group = new THREE.Group(); group.name = "flames"; group.position.copy(this.scene(d.fire));
+        const cones = [0, 1, 2].map((i) => { const c = new THREE.Mesh(new THREE.ConeGeometry(0.3 - i * 0.07, 1.0 - i * 0.2, 10), new THREE.MeshBasicMaterial({ color: ["#ff6a00", "#ffa31a", "#ffe08a"][i], transparent: true, opacity: 0.85 - i * 0.15, toneMapped: false, depthWrite: false })); c.position.set((i - 1) * 0.15, 0.5, (i % 2) * 0.1); group.add(c); return c; });
+        const light = new THREE.PointLight("#ff7a1a", 8, 10, 2); light.position.set(0, 1.0, 0); group.add(light);
+        const eg = new THREE.BufferGeometry(); eg.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(40 * 3), 3));
+        const embers = new THREE.Points(eg, new THREE.PointsMaterial({ color: "#ffb347", size: 0.05, toneMapped: false })); group.add(embers);
+        g.add(group); this.flames = { group, light, embers, cones };
+      }
+    }
+    if (d.breach) {
+      const g = this.floor(d.breach.floorId);
+      if (g) {
+        const v = ventPoint(s, d.breach.floorId, d.breach.x, d.breach.y);
+        const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(60 * 3), 3));
+        const points = new THREE.Points(pg, new THREE.PointsMaterial({ color: "#e0f2ff", size: 0.06, transparent: true, opacity: 0.8 }));
+        points.name = "venting"; g.add(points);
+        this.vent = { points, origin: this.scene(v, 1.4), dir: new THREE.Vector3(v.dx, 0, v.dy), strength: Math.max(0.05, Math.min(1, d.breach.kPa / 101.3)) };
+      }
+    }
+  }
+
+  // AIRFLOW: particles along each ventilation link with modelled flow, in the direction of the pressure
+  // difference (room → circulation for pure duct exchange); density and speed from the link's flow.
+  private buildStreams(storeysKey: string) {
+    const d = this.data!, list: Stream[] = [];
+    for (const f of d.flows) {
+      const n = streamDensity(f.q);
+      if (!n || !f.open) continue;
+      if (f.kind === "door") {
+        const door = f.via[0], out = { x: door.x + (door.x - f.a.x) * 0.25, y: door.y + (door.y - f.a.y) * 0.25 };
+        let pts = [this.scene(f.a, 1.9), this.scene(door, 1.9), this.scene(out, 1.9)];
+        if (f.dir < 0) pts = pts.reverse();
+        list.push({ floorId: f.a.floorId, pts, lens: [], total: 0, n, speed: streamSpeed(f.q), color: f.dir !== 0 ? "#fbbf24" : "#7dd3fc" });
+      } else if (f.via.length >= 2) {
+        const h = this.elevation(f.via[1].floorId) - this.elevation(f.via[0].floorId);
+        let pts = [this.scene(f.via[0], 0.4), this.scene(f.via[0], h + 0.4)];
+        if (f.dir < 0) pts = pts.reverse();
+        list.push({ floorId: f.via[0].floorId, pts, lens: [], total: 0, n: n * 2, speed: streamSpeed(f.q), color: "#7dd3fc" });
+      }
+    }
+    for (const st of list) { st.lens = st.pts.slice(1).map((p, i) => p.distanceTo(st.pts[i])); st.total = st.lens.reduce((a, b) => a + b, 0) || 1; }
+    const key = storeysKey + JSON.stringify(list.map((x) => [x.floorId, x.n, Math.round(x.speed * 10), x.color, x.pts.map((p) => [Math.round(p.x * 10), Math.round(p.y * 10), Math.round(p.z * 10)])]));
+    if (key === this.streamKey) return;
+    this.streamKey = key;
+    for (const s of this.streams) disposeTree(s.points);
+    this.streams = [];
+    const byFloor = new Map<string, Stream[]>();
+    for (const st of list) byFloor.set(st.floorId, [...(byFloor.get(st.floorId) ?? []), st]);
+    for (const [fid, ss] of byFloor) {
+      const g = this.floor(fid);
+      if (!g) continue;
+      const count = ss.reduce((t, x) => t + x.n, 0), geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3));
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(ss.flatMap((x) => Array.from({ length: x.n }, () => new THREE.Color(x.color).toArray()).flat())), 3));
+      const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false }));
+      points.name = "airflow"; g.add(points);
+      this.streams.push({ points, list: ss });
+    }
+  }
+
+  // One animation frame. Returns true while something moves (the caller keeps rendering).
+  animate(dt: number): boolean {
+    if (!this.data) return false;
+    this.time += dt;
+    const T = this.time;
+    for (const o of this.units.values()) {
+      if (o.fan && o.spin) o.fan.rotation.z -= dt * 12;
+      if (o.sparks?.visible) { const a = o.sparks.geometry.attributes.position as THREE.BufferAttribute; for (let i = 0; i < a.count; i++) { const k = (T * 3 + i * 0.37) % 1; a.setXYZ(i, Math.sin(i * 12.9 + T * 20) * 0.15 * k, -k * 0.5, Math.cos(i * 7.3 + T * 17) * 0.15 * k); } a.needsUpdate = true; }
+    }
+    for (const o of this.crew.values()) {
+      if (o.path) {
+        o.d += o.speed * dt; o.walked += o.speed * dt;
+        const p = along(o.path, o.d);
+        this.place(o, p, !p.done);
+        if (p.done) { o.path = null; this.place(o, o.target); }
+      } else if (o.info.activity === "exercise" || o.info.activity === "work" || o.info.activity === "repair") this.place(o, { ...o.at, heading: o.heading });
+    }
+    if (this.flames) {
+      this.flames.cones.forEach((c, i) => { const f = 0.85 + 0.3 * Math.abs(Math.sin(T * (7 + i * 3) + i)); c.scale.set(1, f, 1); c.position.y = 0.5 * f; });
+      this.flames.light.intensity = 6 + 4 * Math.abs(Math.sin(T * 11)) + 2 * Math.sin(T * 23);
+      const a = this.flames.embers.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < a.count; i++) { const k = (T * 0.6 + i * 0.137) % 1; a.setXYZ(i, Math.sin(i * 3.1) * 0.35 * (1 - k), 0.3 + k * 2.0, Math.cos(i * 2.3) * 0.35 * (1 - k)); }
+      a.needsUpdate = true;
+    }
+    if (this.vent) {
+      const a = this.vent.points.geometry.attributes.position as THREE.BufferAttribute, { origin, dir, strength } = this.vent;
+      for (let i = 0; i < a.count; i++) { const k = (T * (0.8 + strength) + i * 0.0731) % 1, spread = 0.6 * k; a.setXYZ(i, origin.x + dir.x * k * 3 * strength + Math.sin(i * 5.1) * spread * (dir.z !== 0 ? 1 : 0.2), origin.y + Math.cos(i * 3.7) * spread * 0.5, origin.z + dir.z * k * 3 * strength + Math.sin(i * 4.3) * spread * (dir.x !== 0 ? 1 : 0.2)); }
+      a.needsUpdate = true;
+    }
+    for (const s of this.streams) {
+      const a = s.points.geometry.attributes.position as THREE.BufferAttribute;
+      let i = 0;
+      for (const st of s.list) for (let j = 0; j < st.n; j++, i++) {
+        let left = (((T * st.speed) / st.total + j / st.n) % 1) * st.total, k = 0;
+        while (k < st.lens.length - 1 && left > st.lens[k]) { left -= st.lens[k]; k++; }
+        const p = st.pts[k].clone().lerp(st.pts[k + 1], st.lens[k] ? Math.min(1, left / st.lens[k]) : 0);
+        a.setXYZ(i, p.x, p.y, p.z);
+      }
+      a.needsUpdate = true;
+    }
+    return true;
+  }
+
+  // Picking: crew figures and equipment units (ids), nearest first.
+  pickables(): THREE.Object3D[] { return [...[...this.crew.values()].flatMap((o) => [o.fig.group, o.ring]), ...[...this.units.values()].map((u) => u.group)]; }
+  crewInfo(id: string) { return this.crew.get(id)?.info ?? null; }
+  unitInfo(id: string) { const u = this.units.get(id); return u ? { unit: u.unit, status: u.group.userData.status as ReturnType<typeof unitStatus> | undefined } : null; }
+  crewWorld(id: string): THREE.Vector3 | null { const o = this.crew.get(id); if (!o) return null; const v = new THREE.Vector3(); o.fig.group.getWorldPosition(v); return v; }
+  // Units on a storey in scene X/Z (for V in the walkthrough).
+  unitsOn(floorId: string) { return [...this.units.values()].filter((u) => u.unit.floorId === floorId).map((u) => ({ id: u.unit.id, kind: u.unit.kind, label: u.unit.label, x: u.group.position.x, z: u.group.position.z })); }
+
+  dispose() {
+    for (const u of this.units.values()) disposeTree(u.group);
+    for (const o of this.crew.values()) { disposeTree(o.ring); o.fig.group.parent?.remove(o.fig.group); o.fig.dispose(); }
+    this.fx.forEach(disposeTree); this.airlockObjs.forEach(disposeTree);
+    if (this.flames) disposeTree(this.flames.group);
+    if (this.vent) disposeTree(this.vent.points);
+    for (const s of this.streams) disposeTree(s.points);
+    this.units.clear(); this.crew.clear();
+  }
+}

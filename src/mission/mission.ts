@@ -1,8 +1,8 @@
 import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { prng } from "../optimize/prng";
-import { habitatOf, initialState, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
-import { ATMOS, buildNetwork, copyAir, initialAir, isIsolated, nodeReadings, nodeStatus, nodeValues, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
+import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
+import { ATMOS, buildNetwork, copyAir, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { ACTIVITY_FACTOR, ACTIVITY_ROOM, activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, SCHEDULE_MEAN, type Activity, type CrewMember, type Shifts } from "./crew";
 export { SYSTEM_ROOM };
@@ -16,7 +16,7 @@ export { SYSTEM_ROOM };
 // and crew health is a game-style exposure score, not a medical model.
 
 export type Destination = Environment; // "lunar" | "mars" | "orbit"
-export const DESTINATION_LABEL: Record<Destination, string> = { lunar: "Lunar surface", mars: "Mars surface", orbit: "Low orbit" };
+export const DESTINATION_LABEL: Record<Destination, string> = { lunar: "Lunar surface", mars: "Mars surface", orbit: "Low orbit", earth: "Earth analog site" };
 export type ScenarioKind = "none" | "breach" | "power" | "o2" | "malfunction" | "fire" | "contamination"; // contamination: M15 spatial model only
 export const SCENARIO_LABEL: Record<ScenarioKind, string> = { none: "No emergency", breach: "Hull breach", power: "Power failure", o2: "Oxygen depletion", malfunction: "Equipment malfunction", fire: "Fire and evacuation", contamination: "Chemical leak (contamination)" };
 export type PhaseKind = "launch" | "transit" | "arrival" | "operations" | "complete";
@@ -24,7 +24,7 @@ export const PHASE_LABEL: Record<PhaseKind, string> = { launch: "Launch", transi
 
 export const MISSION = {
   stepS: LS.stepS,
-  launchH: 6, arrivalH: 3, transitDays: { lunar: 3, mars: 180, orbit: 0.25 } as Record<Destination, number>,
+  launchH: 6, arrivalH: 3, transitDays: { lunar: 3, mars: 180, orbit: 0.25, earth: 0.1 } as Record<Destination, number>, // earth: a drive to the analog site
   opsStartHour: 6, // local time when the habitat is activated
   historyEveryS: 1800, historyMax: 1500,
   // Crew health (simulated exposure score, % per hour of exposure). Only UNSAFE conditions harm; caution
@@ -601,7 +601,8 @@ export function reserves(m: Mission, s: MissionState) {
 }
 
 // 3D markers for mission events: fire (room), failed equipment (its room type), breach (a hull point).
-export type Marker = { kind: "fire" | "failure" | "breach" | "crew" | "leak"; floorId: string; x: number; y: number; label: string; health?: number };
+// Crew markers (M16) also carry who and what, so 3D can draw a figure in the right posture.
+export type Marker = { kind: "fire" | "failure" | "breach" | "crew" | "leak"; floorId: string; x: number; y: number; label: string; health?: number; crew?: { id: string; name: string; role: CrewMember["role"]; activity: Activity; fatigue: number; outside: boolean; room: string | null } };
 export function missionMarkers(m: Mission): Marker[] {
   const s = m.state, out: Marker[] = [];
   if (!s.ls) return out;
@@ -623,10 +624,11 @@ export function missionMarkers(m: Mission): Marker[] {
   (s.crew ?? []).forEach((c, i) => {
     const a = activityOf(c, hour, s.evacuated), room = crewRoom(m, c, i, a);
     const label = `${c.name}: ${a}`;
-    if (!room) { const e = m.layout.exits[0]?.position ?? { x: 0, y: 0 }; out.push({ kind: "crew", floorId: "ground", x: e.x, y: e.y, label, health: Math.round(c.health) }); return; }
+    const who = (outside: boolean, roomName: string | null) => ({ id: c.id, name: c.name, role: c.role, activity: a, fatigue: Math.round(c.fatigue), outside, room: roomName });
+    if (!room) { const e = m.layout.exits[0]?.position ?? { x: 0, y: 0 }; out.push({ kind: "crew", floorId: "ground", x: e.x, y: e.y, label, health: Math.round(c.health), crew: who(true, null) }); return; }
     const k = perZone.get(room.zoneId) ?? 0, z = allZones(m.layout).find((q) => q.id === room.zoneId)!;
     perZone.set(room.zoneId, k + 1);
-    out.push({ kind: "crew", floorId: room.floorId, x: z.rect.x + z.rect.width * (0.3 + 0.2 * (k % 3)), y: z.rect.y + z.rect.length * (0.35 + 0.3 * (Math.floor(k / 3) % 2)), label, health: Math.round(c.health) });
+    out.push({ kind: "crew", floorId: room.floorId, x: z.rect.x + z.rect.width * (0.3 + 0.2 * (k % 3)), y: z.rect.y + z.rect.length * (0.35 + 0.3 * (Math.floor(k / 3) % 2)), label, health: Math.round(c.health), crew: who(false, z.name) });
   });
   return out;
 }
@@ -641,10 +643,11 @@ function spatialMarkers(m: Mission): Marker[] {
   const hour = hourOf(ls), per = new Map<number, number>(), e = m.layout.exits[0]?.position ?? { x: 0, y: 0 };
   (s.crew ?? []).forEach((c, i) => {
     const a = activityOf(c, hour, s.evacuated, !!s.refuge), n = crewNode(m, s, c, i, a, ls), label = `${c.name}: ${a}`;
-    if (n < 0) { out.push({ kind: "crew", floorId: "ground", x: e.x, y: e.y, label, health: Math.round(c.health) }); return; }
+    const who = (outside: boolean, room: string | null) => ({ id: c.id, name: c.name, role: c.role, activity: a, fatigue: Math.round(c.fatigue), outside, room });
+    if (n < 0) { out.push({ kind: "crew", floorId: "ground", x: e.x, y: e.y, label, health: Math.round(c.health), crew: who(true, null) }); return; }
     const k = per.get(n) ?? 0, nd = net.nodes[n], z = nd.zoneId ? allZones(m.layout).find((q) => q.id === nd.zoneId)!.rect : { x: nd.x - 1.5, y: nd.y - 1.5, width: 3, length: 3 };
     per.set(n, k + 1);
-    out.push({ kind: "crew", floorId: nd.floorId, x: z.x + z.width * (0.3 + 0.2 * (k % 3)), y: z.y + z.length * (0.35 + 0.3 * (Math.floor(k / 3) % 2)), label, health: Math.round(c.health) });
+    out.push({ kind: "crew", floorId: nd.floorId, x: z.x + z.width * (0.3 + 0.2 * (k % 3)), y: z.y + z.length * (0.35 + 0.3 * (Math.floor(k / 3) % 2)), label, health: Math.round(c.health), crew: who(false, nd.name) });
   });
   return out;
 }
@@ -659,6 +662,17 @@ export function roomStates(m: Mission): RoomState[] {
     const v = nodeValues(air, net, i), st = nodeStatus(v);
     const worst = (["o2", "co2", "pressure", "temp", "tox"] as const).filter((k) => st[k] === st.status && st.status !== "nominal");
     return { node: i, zoneId: nd.zoneId, floorId: nd.floorId, name: nd.name, kind: nd.kind, values: v, status: st.status, worst, isolated: isIsolated(air, net, i), crew: count[i] };
+  });
+}
+// M16: air flowing through every link (same numbers as the step): from node a's centre to node b's centre
+// via the link's door/hatch points; dir +1 = towards b (higher pressure at a), −1 = towards a, 0 = mixing only.
+export function airFlows(m: Mission) {
+  const ls = m.state.ls, air = ls?.air;
+  if (!m.ops?.spatial || !ls || !air) return [];
+  const net = buildNetwork(m.layout), fans = isRunning(ls, "fans");
+  return net.links.map((l, k) => {
+    const f = linkFlow(air, net, k, fans), A = net.nodes[l.a], B = net.nodes[l.b];
+    return { ref: l.ref, kind: l.kind, open: !air.closed.includes(l.ref), q: f.q, dir: Math.abs(f.dp) < 0.05 ? 0 : f.dp > 0 ? 1 : -1, a: { floorId: A.floorId, x: A.x, y: A.y }, b: { floorId: B.floorId, x: B.x, y: B.y }, via: l.at };
   });
 }
 // M15: ventilation links for 3D (door and hatch positions, open or isolated, ducted or natural only).

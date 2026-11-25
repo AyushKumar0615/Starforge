@@ -79,6 +79,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Persistent missions (M13)](docs/M13_MISSIONS.md)
 - [Mission operations and decision support (M14)](docs/M14_OPERATIONS.md)
 - [Spatial life support and predictive operations (M15)](docs/M15_SPATIAL.md)
+- [Immersive 3D evolution (M16)](docs/M16_IMMERSIVE3D.md)
 
 ## Important engineering disclaimer
 
@@ -111,6 +112,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Missions (M13) | **Mission** tab: create, save, load and duplicate missions (destination, crew, stay, seed, emergency scenario) on a snapshot of the current habitat. Timeline launch → transit → landing → operations; the life-support model runs during operations with pause/resume/restart and speeds up to 1 day/s, saved in the browser and **reproducible** (same seed and actions = same result). Emergencies: hull breach, power failure, oxygen depletion, equipment malfunction, fire and evacuation, each with recovery actions and objectives. Mission control shows simulated crew health (labelled), objectives, alerts, reserves and shortage predictions, trends over the whole mission and an event timeline; the 3D view shows mission events (fire, failed equipment, breach) and the mission status. Details: [docs/M13_MISSIONS.md](docs/M13_MISSIONS.md). |
 | Mission operations (M14) | New missions can use the **crew operations model**: individual simulated crew members (role, health, fatigue, activity, room) on a daily schedule (one shift or two groups 2 h apart) whose activity drives O₂ use, CO₂ and heat; repairs take crew time and spare kits (improvised at 3× without); food and scheduled resupply; seeded random equipment failures and fire damage to equipment; a standing order for crew to start repairs themselves. **Decision support**: a 48 h forecast and an advisor that simulates every available action 24 h ahead with the same engine and ranks them by stated rules (a forecast, not a safety decision). **Mission reports** (Markdown/JSON download) and **comparison** of two saved missions. Crew shown in their rooms in 3D; Locate selects a crew member's room. M13 missions run unchanged. Details: [docs/M14_OPERATIONS.md](docs/M14_OPERATIONS.md). |
 | Spatial life support (M15) | New missions can use the **room-level atmosphere** (zonal model): O₂, CO₂, pressure, temperature and airborne contaminants per room and per storey's circulation space, exchanged through ventilation ducts (fans), open doors and stairwells, with pressure-driven flow; equipment acts in its room and crew breathe where they are. Room-specific **breach, fire and chemical leak**; **isolate** a room or hatch (contains a leak, starves a fire), **shelter** in a room, evacuation only from rooms with a route; equipment fails when its room overheats. **Logistics**: per-crew consumption, priorities (water, power shedding, rationing) and projected shortages with resupply. **Live forecast** in a worker while the mission runs, never foreseeing random failures or a drill; the advisor adds room actions and explains expected consequences. 3D shows room conditions and ventilation links. M13/M14 missions run unchanged. Details: [docs/M15_SPATIAL.md](docs/M15_SPATIAL.md). |
+| Immersive 3D (M16) | The 3D view shows the live simulation physically: **one equipment unit per life-support system** in the room the simulation uses (status light, spinning fan, sparks when failed, repair progress, overheating), an **exterior power system** (solar arrays tracking the sun, battery gauge, radiator), a walkable **airlock** at every exit; **crew figures** in role colours with activity postures that walk between rooms through doors and stairs (spacesuits in the airlock when evacuated), click for status and **Follow**; **smoke, haze, flames, breach venting and airflow particles** scaled by the model's values; V at a unit switches or repairs that system, I at a door isolates the room, the helmet reads the room you stand in. **Earth analog site** surroundings and destination; eased camera presets. Built from primitives, no downloaded assets. Details: [docs/M16_IMMERSIVE3D.md](docs/M16_IMMERSIVE3D.md). |
 | Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
@@ -173,6 +175,7 @@ src/audit/       background audit worker and client (M11)
 src/sim/         life-support model, runner hook (M12)
 src/mission/     mission engine, storage, runner hook (M13); crew, advisor, report (M14); logistics, live forecast worker (M15)
 src/sim/atmosphere.ts  room-level (zonal) atmosphere model (M15)
+src/view3d/immersive*.ts  immersive 3D layer: pure descriptions, live input, Three.js objects (M16)
   types.ts         data model (metres, top-left origin)
   assumptions.ts   every threshold and weight
   geometry.ts      overlap, gap, bounds
@@ -193,6 +196,6 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 ```
 
 ```bash
-npm test        # 433 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 452 unit tests (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

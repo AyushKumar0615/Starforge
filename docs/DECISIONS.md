@@ -240,3 +240,16 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Single generic contaminant** (smoke or chemical) with prototype limits, rather than species-specific toxicology.
 
 **Reason:** the M15 brief (spatial life support, logistics, live prediction, room-level emergencies, 3D integration) with zero budget, determinism and backward compatibility; and the project rules against invented standards (all coefficients labelled assumptions, Huggett's rule is the one physical constant used).
+
+## D-031 — Immersive 3D evolution (M16)
+
+**Decision:**
+- **One immersive layer driven by the same data, not a separate 3D demo**: a pure module describes every new object from the layout and the live simulation state (mission M13–M15 or the M12 sandbox); a thin Three.js layer draws it inside the existing storey groups, so view modes, storey visibility, exploded views and the section plane apply unchanged.
+- **Equipment placed by the simulation's own rule** (the M15 room-network equipment room, also used for the sandbox), on free wall space computed against the furniture and door keep-clear areas; units are solid in the walkthrough. The M12 furniture interactions stay.
+- **Primitives only, no downloaded or paid assets**: jointed figures with postures rather than skinned models; particles instead of fluid simulation, on illustrative paths with the model's flow, direction and magnitudes.
+- **Commands go through the existing actions** (`MissionAction`): V at a unit, I at a door and the unit button are the same crew actions as the dashboard, logged by the mission; the sandbox maps them to its own controls.
+- **Animation is optional and bounded**: one loop at ≈ 30 frames/s only while the view is shown and animations are on ("reduce motion" turns it off); moving figures cast no shadows so cached shadow maps stay valid; objects rebuild only when their inputs change.
+- **Airlocks walkable by extending the walk world**, not the architecture: the M10 structure (and its tests) are unchanged; vacuum around the airlock is fenced.
+- **Earth as an analog test site** (environment, surroundings and destination) with illustrative climate and solar factor.
+
+**Reason:** the M16 brief (immersive 3D reflecting the actual simulation, interaction, crew, environments) with the project rules: same habitat data for 2D and 3D, no fake functionality, no paid assets or services, previous milestones preserved.

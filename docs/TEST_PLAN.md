@@ -507,3 +507,25 @@ Main 494 kB (160 kB gzipped, +36 kB); forecast worker chunk 51 kB.
 
 ### Manual QA still required
 Checklist section O, plus the open sections H–N.
+
+## M16: immersive 3D evolution (2026-11-25)
+
+### Automated (Vitest): 452 pass (+19)
+- `view3d/immersive.test.ts` (19): one unit per system in the simulation's equipment room, inside it, clear of furniture, door keep-clear and each other (single floor and three decks), exterior units outside the hull, cache; circulation placement when no storage/work room; `wallSlot`; unit status (running, off, shed, failed, repair with progress, overheat, radiator, solar day/night/failure, battery level, tilt); unit commands (toggle, repair, power repair, none during a repair, battery) and that a command is the logged mission action; airlock per exit outside the hull with hatch and spot; walking out of the exit into the airlock (blocked by the hatch, M10 world still stops at the hull), vacuum fenced, units solid; crew paths (same room, door to door, across storeys via a connection, out through the exit), path length and interpolation; postures for every activity, lying and sitting, spacesuit switch, unchanged M12 avatar call; live input from a fire mission (crew = markers, flames, smoke, one flow per link), breach airflow towards the low-pressure room, repair progress (crew-hours and M13 elapsed time), M13 fire smoke fallback, sandbox; effect scales; Earth environment (temperatures, solar factor, thermal balance, a complete Earth mission that validates); object counts and benchmark of the Three.js layer (built in Node without WebGL).
+- All 433 earlier tests unchanged and passing.
+
+### Performance
+- Layer (Node, three-deck fire mission, 3 runs): build 9.7–10.0 ms, unchanged update 0.32–0.34 ms, animation 0.034–0.036 ms per frame.
+- Browser (three-deck fire mission, desktop pane, hidden): draw calls 135 → 241 with the layer; full frame with `gl.finish` 0.39 → 0.78 ms; 49 k triangles. The layer animates at ≈ 30 frames/s only while shown.
+- Engine: M15 30-day mission 1649–1653 ms (unchanged after sharing `linkFlow`).
+- Build: main 497 kB (161 kB gzipped, +3 kB); 3D chunk 687 kB (182 kB gzipped, +32 kB).
+
+### Browser checks done by Claude (Chromium, desktop pane)
+- M15 fire mission on the three-deck demo: the scene held 9 units (all "running"), 1 airlock, 6 crew figures, flames, 17 smoke volumes and airflow particles on 3 storeys; the old capsules and fire cone were not drawn. Close-up: cabinet with fan ring and status light, seated and working figures, particles at the doors. Exterior: solar arrays and the airlock module with its hatch light.
+- Clicking a unit selected "Thermal control unit · Storage"; its button logged "Thermal control switched off" and the unit turned grey. Clicking a crew figure showed its status and Follow; running the mission moved the figure along its path with the camera following.
+- Evacuate: every crew member got a target inside the airlock and a spacesuit; the log showed the evacuation.
+- Earth analog site in the sandbox: blue sky, grassland, units running. Found and fixed a sky-dome clipping artefact (the dome is now centred under the camera; pre-existing since M12, visible only on the bright Earth sky).
+- Console: no errors. A temporary debug hook used to count scene objects was removed.
+
+### Manual QA still required
+Checklist section P (needs a visible window: animation smoothness, figure postures and walking at real frame rates, walkthrough into the airlock, V/I in the walkthrough, legibility under emergency lighting, mobile/touch), plus the open sections H–O.

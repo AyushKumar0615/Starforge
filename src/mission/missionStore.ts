@@ -13,7 +13,7 @@ type KV = Pick<Storage, "getItem" | "setItem">;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const obj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max = 2000): v is string => typeof v === "string" && v.length <= max;
-const DEST = ["lunar", "mars", "orbit"], KINDS = ["none", "breach", "power", "o2", "malfunction", "fire", "contamination"], OUT = ["running", "complete", "failed"];
+const DEST = ["lunar", "mars", "orbit", "earth"], KINDS = ["none", "breach", "power", "o2", "malfunction", "fire", "contamination"], OUT = ["running", "complete", "failed"];
 
 export function missionProblems(v: unknown): string[] {
   if (!obj(v)) return ["not an object"];

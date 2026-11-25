@@ -9,7 +9,7 @@ type Props = { hidden?: boolean; ls: LifeSupport; env: Environment };
 const STATUS = { nominal: "Nominal", caution: "Caution", unsafe: "Unsafe" } as const;
 const BADGE = { nominal: "safe", caution: "caution", unsafe: "unsafe" } as const;
 const TREND: Record<string, keyof Sample> = { o2: "o2", co2: "co2", pressure: "pressure", temp: "temp", power: "battery", water: "water" };
-const ENV_LABEL: Record<Environment, string> = { lunar: "Lunar surface", mars: "Mars surface", orbit: "Orbit" };
+const ENV_LABEL: Record<Environment, string> = { lunar: "Lunar surface", mars: "Mars surface", orbit: "Orbit", earth: "Earth analog site" };
 const fmtH = (h: number) => (h >= 48 ? `${Math.round(h / 24)} days` : h >= 1 ? `${Math.round(h * 10) / 10} h` : `${Math.round(h * 60)} min`);
 const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 

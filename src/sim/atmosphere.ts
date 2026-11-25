@@ -107,6 +107,21 @@ export function nodeReadings(air: Air, net: Network, i: number) {
   ];
 }
 
+// Exchange flow of one link (m³/s) and the pressure difference a − b (kPa). Used by the step and by the 3D
+// airflow visuals (M16), so both show the same numbers.
+export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q: number; dp: number } {
+  const l = net.links[k], a = l.a, b = l.b, na = net.nodes[a], nb = net.nodes[b];
+  let q = ATMOS.leakM3s, dp = 0;
+  if (!air.closed.length || !air.closed.includes(l.ref)) {
+    if (l.duct && fans) q += ATMOS.fanM3s;
+    if (l.doorOpen) {
+      dp = kPa(air.o2[a] + air.co2[a] + air.n2[a], air.temp[a], na.v) - kPa(air.o2[b] + air.co2[b] + air.n2[b], air.temp[b], nb.v);
+      q += (l.kind === "stair" ? ATMOS.stairM3s : ATMOS.doorM3s) + ATMOS.bulkM3s * Math.min(1, Math.abs(dp) / ATMOS.bulkAtKPa);
+    }
+  }
+  return { q, dp };
+}
+
 // The zonal hook for lifeSupport.step (see Habitat.zonal). Cached per network.
 const zonals = new WeakMap<Network, Zonal>();
 export function zonalFor(net: Network): Zonal {
@@ -161,17 +176,10 @@ export function zonalFor(net: Network): Zonal {
       }
       s.lastThermalW = ctrlW;
       // Exchange along every link (exact pairwise relaxation, applied link by link in a fixed order).
-      const fans = isRunning(s, "fans"), closed = air.closed, species = [air.o2, air.co2, air.n2, air.tox];
+      const fans = isRunning(s, "fans"), species = [air.o2, air.co2, air.n2, air.tox];
       for (let k = 0; k < net.links.length; k++) {
         const l = net.links[k], a = l.a, b = l.b, na = net.nodes[a], nb = net.nodes[b];
-        let q = ATMOS.leakM3s;
-        if (!closed.length || !closed.includes(l.ref)) {
-          if (l.duct && fans) q += ATMOS.fanM3s;
-          if (l.doorOpen) {
-            const dp = Math.abs(kPa(air.o2[a] + air.co2[a] + air.n2[a], air.temp[a], na.v) - kPa(air.o2[b] + air.co2[b] + air.n2[b], air.temp[b], nb.v));
-            q += (l.kind === "stair" ? ATMOS.stairM3s : ATMOS.doorM3s) + ATMOS.bulkM3s * Math.min(1, dp / ATMOS.bulkAtKPa);
-          }
-        }
+        const q = linkFlow(air, net, k, fans).q;
         const f = vr[k] * (1 - Math.exp(-q * dt * (1 / na.v + 1 / nb.v)));
         for (const x of species) { const d = (x[a] / na.v - x[b] / nb.v) * f; x[a] -= d; x[b] += d; }
         const G = q * ATMOS.airJPerM3K + ATMOS.partitionWPerK, e = (air.temp[a] - air.temp[b]) * cr[k] * (1 - Math.exp(-G * dt * (1 / C[a] + 1 / C[b])));

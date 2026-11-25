@@ -21,7 +21,9 @@ export function terrainHeight(kind: Surroundings, x: number, z: number, pad: num
   const d = Math.hypot(x, z);
   const blend = Math.min(1, Math.max(0, (d - pad) / (pad * 0.6))); // 0 on the pad, 1 beyond its apron
   if (blend === 0) return 0;
-  let h = kind === "mars"
+  let h = kind === "earth"
+    ? 0.8 * Math.sin(x * 0.03 + 0.4) * Math.cos(z * 0.025) + 0.3 * Math.sin(x * 0.11 - z * 0.07) // gentle grassland (M16)
+    : kind === "mars"
     ? 1.2 * Math.sin(x * 0.07 + z * 0.02) + 0.5 * Math.sin(x * 0.19 - z * 0.11) + 0.25 * Math.sin(z * 0.37)
     : 0.6 * Math.sin(x * 0.05 + 1.3) * Math.cos(z * 0.045) + 0.25 * Math.sin(x * 0.21 + z * 0.17);
   for (const c of list) {
@@ -37,4 +39,5 @@ export const SKY: Record<Surroundings, { zenith: string; horizon: string; earth:
   lunar: { zenith: "#000000", horizon: "#0a0d14", earth: { dir: [-0.45, 0.62, -0.64], size: 0.033 } }, // Earth ≈ 2° across from the Moon
   mars: { zenith: "#6b4a35", horizon: "#c9946b", earth: null }, // dusty butterscotch sky; Earth too small to show
   orbit: { zenith: "#000000", horizon: "#0b1220", earth: { dir: [0, -1, 0], size: 0.7 } }, // Earth fills the view below
+  earth: { zenith: "#3d7cc9", horizon: "#cfe2f3", earth: null }, // M16: blue daytime sky (darkens at night)
 };

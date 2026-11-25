@@ -25,12 +25,12 @@ export const LS = {
   waterDaysInitial: 14, reserveO2PerCrewKg: 3, emergencyReleaseKgPerMin: 0.5,
   thermalMassKJPerKM3: 30, hullUA_WPerM2K: 0.05, thermalGainWPerK: 5000, thermalMaxW: 6000, thermalMaxWPerM3: 20, coolingCOP: 3, // MLI hull; thermal capacity scales with volume (M13), at least thermalMaxW
   breachFractionPerHour: 0.05,
-  marsSolarFactor: 0.43,
+  marsSolarFactor: 0.43, earthSolarFactor: 0.6, // M16: atmosphere and weather losses at an Earth analog site (illustrative)
   stepS: 10,
 };
 export const R = 8.314, M = { o2: 0.032, co2: 0.044, n2: 0.028 }; // J/(mol·K), kg/mol
 
-export type Environment = "lunar" | "mars" | "orbit";
+export type Environment = "lunar" | "mars" | "orbit" | "earth"; // earth (M16): an analog test site on Earth's surface
 export type SystemKey = "o2Generator" | "scrubber" | "fans" | "thermal" | "recycler";
 export const SYSTEMS: SystemKey[] = ["o2Generator", "scrubber", "fans", "thermal", "recycler"];
 export const SYSTEM_LABEL: Record<SystemKey, string> = { o2Generator: "O₂ generator (electrolysis)", scrubber: "CO₂ scrubber", fans: "Ventilation fans", thermal: "Thermal control", recycler: "Water recycler" };
@@ -103,7 +103,7 @@ export const daylightAt = (hour: number) => Math.max(0, Math.min(1, Math.sin((Ma
 // and night; Mars is cold with a smaller swing; in orbit the sink is cold and constant.
 export function outsideTempC(env: Environment, hour: number): number {
   const d = daylightAt(hour);
-  return env === "lunar" ? -150 + 250 * d : env === "mars" ? -80 + 60 * d : -40;
+  return env === "lunar" ? -150 + 250 * d : env === "mars" ? -80 + 60 * d : env === "earth" ? 8 + 12 * d : -40;
 }
 const active = (s: LsState, k: SystemKey) => s.systems[k] && !s.shed.includes(k) && !s.failed?.includes(k);
 export const isRunning = active;
@@ -116,7 +116,7 @@ export function loadKW(s: LsState, h: Habitat): number {
 }
 export function generationKW(s: LsState, h: Habitat, env: Environment): number {
   if (s.events.powerFailure) return 0;
-  return solarPeakKW(h) * daylightAt(hourOf(s)) * (env === "mars" ? LS.marsSolarFactor : 1);
+  return solarPeakKW(h) * daylightAt(hourOf(s)) * (env === "mars" ? LS.marsSolarFactor : env === "earth" ? LS.earthSolarFactor : 1);
 }
 
 // One fixed step of dt seconds. Pure: returns a new state.

@@ -15,6 +15,8 @@ import { DESTINATION_LABEL, habitatFor, missionClock, PHASE_LABEL } from "./miss
 import { useMission } from "./mission/useMission";
 import { hourOf, SYSTEM_LABEL } from "./sim/lifeSupport";
 import type { Surroundings } from "./view3d/environment";
+import { missionImmersive, sandboxImmersive } from "./view3d/immersiveInput";
+import type { MissionAction } from "./mission/mission";
 import { analyseBuildingEgress } from "./domain/buildingEgress";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
@@ -216,6 +218,14 @@ export function App() {
     failed: (mLs?.failed ?? []).map((k) => SYSTEM_LABEL[k]), crew: habitatFor(mission.active).crew,
     ...(mission.view.rooms?.length ? { rooms: mission.view.rooms, links: mission.view.links } : {}),
   } : null;
+  // M16: the immersive 3D layer (equipment, crew figures, effects) shows the open mission, else the sandbox;
+  // its commands (V at a unit, I at a door) act on the same simulation.
+  const immersive = useMemo(() => (mission.active ? missionImmersive(mission.active) : sandboxImmersive(ls.state, ls.habitat, env.surroundings)), [mission.active, ls.state, ls.habitat, env.surroundings]);
+  const onCommand = (c: MissionAction) => {
+    if (mission.active && mLs) { mission.act(c); return; }
+    if (c.type === "toggle") ls.toggleSystem(c.system);
+    else if (c.type === "repair" && c.target === "power") ls.setEvent("powerFailure", false);
+  };
 
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
@@ -281,7 +291,7 @@ export function App() {
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
                 <Habitat3DView visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
-                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={life} onEquipment={onEquipment} mission={missionInfo} />
+                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={life} onEquipment={onEquipment} mission={missionInfo} immersive={immersive} onCommand={onCommand} />
               </Suspense>
             )}
           </div>
