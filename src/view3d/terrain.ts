@@ -41,3 +41,24 @@ export const SKY: Record<Surroundings, { zenith: string; horizon: string; earth:
   orbit: { zenith: "#000000", horizon: "#0b1220", earth: { dir: [0, -1, 0], size: 0.7 } }, // Earth fills the view below
   earth: { zenith: "#3d7cc9", horizon: "#cfe2f3", earth: null }, // M16: blue daytime sky (darkens at night)
 };
+
+// ROCKS (M17): deterministic boulder field beyond the pad (none in orbit), denser on the Moon and Mars than at
+// the Earth site; scale grows with distance so the near field stays walkable-looking. Not a survey.
+export type Rock = { x: number; z: number; s: number; flat: number; ry: number };
+export const ROCK_COUNT: Record<Surroundings, number> = { lunar: 260, mars: 300, earth: 70, orbit: 0 };
+export function rocks(kind: Surroundings, seed: number, extent: number, pad: number, list: Crater[] = []): Rock[] {
+  const rnd = prng(seed), out: Rock[] = [];
+  for (let i = 0; i < ROCK_COUNT[kind] * 3 && out.length < ROCK_COUNT[kind]; i++) {
+    const a = rnd() * Math.PI * 2, d = pad * 1.15 + Math.pow(rnd(), 0.7) * (extent - pad * 1.15), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (list.some((c) => Math.hypot(x - c.x, z - c.z) < c.r * 0.8)) continue; // not in crater floors
+    out.push({ x, z, s: (0.12 + rnd() * rnd() * 0.9) * (1 + d / extent), flat: 0.45 + rnd() * 0.4, ry: rnd() * Math.PI * 2 });
+  }
+  return out;
+}
+// Natural satellites in the sky (illustrative sizes, exaggerated ≈ 2.5× like the Earth from the Moon): the Moon
+// from the Earth site, Phobos from Mars.
+export const MOONS: Record<Surroundings, { dir: [number, number, number]; size: number; color: string; squash: number } | null> = {
+  earth: { dir: [0.55, 0.42, -0.6], size: 0.012, color: "#d9d6cf", squash: 1 },
+  mars: { dir: [-0.6, 0.35, 0.55], size: 0.006, color: "#8a7a6a", squash: 0.75 },
+  lunar: null, orbit: null,
+};

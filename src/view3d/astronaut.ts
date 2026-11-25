@@ -1,62 +1,112 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Posture } from "./immersive";
 
-// ASTRONAUT FIGURE (M12; M16 crew). A jointed figure built from primitives (no downloaded model): torso,
-// life-support backpack, head or helmet with a gold visor, arms and legs that pivot at shoulder and hip.
-// M12: the user's suited avatar in third person. M16: crew members in role-coloured flight suits (no
-// helmet indoors), switched to a white spacesuit with visor when sheltering outside; postures per activity.
-// Proportions are illustrative; it never collides or affects any check.
+// ASTRONAUT FIGURE (M12; M16 crew; M17 articulated). Built from primitives (no downloaded model), with human
+// proportions for a 1.8 m figure: tapered torso, pelvis, two-segment arms (shoulder, elbow) and legs (hip,
+// knee), gloves and boots. Suited look: helmet with a gold visor, neck ring, life-support backpack and chest
+// control box; flight-suit look: head, no helmet or backpack. Parts that move together are merged into one
+// mesh with vertex colours (suit / trim), so a figure is 12 draw calls. Proportions are illustrative; the
+// figure never collides or affects any check.
 
 // Leg and arm swing (radians) for a distance walked and a stride frequency (from the gait).
 export const swing = (walked: number, stride: number, moving: boolean) => (moving ? 0.5 * Math.sin(walked * Math.PI * stride) : 0);
 
 export type FigureOpts = { suit?: string; trim?: string; helmet?: boolean };
 const SKIN = "#c89f7c";
+export const BODY = { hip: 0.92, thigh: 0.44, shin: 0.44, shoulder: 1.44, upperArm: 0.29, forearm: 0.27, helmetY: 1.7 };
+
+// Joint angles (radians) for a posture. Positive hip/shoulder swings the limb forward (towards −Z, the facing
+// direction); knees bend backward (negative); elbows bend forward (positive). Pure, so it is unit-tested.
+export type Joints = { dy: number; pitch: number; lean: number; bob: number; hip: [number, number]; knee: [number, number]; shoulder: [number, number]; elbow: [number, number] };
+export function joints(posture: Posture, a: number, time: number): Joints {
+  const j: Joints = { dy: 0, pitch: 0, lean: 0, bob: 0, hip: [a, -a], knee: [-1.1 * Math.max(0, -a), -1.1 * Math.max(0, a)], shoulder: [-a * 0.8, a * 0.8], elbow: [0.15 + 0.4 * Math.max(0, a), 0.15 + 0.4 * Math.max(0, -a)] };
+  switch (posture) {
+    case "work": { const w = 0.08 * Math.sin(time * 6); return { ...j, hip: [0, 0], knee: [0, 0], shoulder: [0.9 + w, 0.9 - w], elbow: [0.9, 0.9], lean: -0.05 }; } // hands at a console
+    case "run": { const s = 0.75 * Math.sin(time * 9); return { ...j, hip: [s, -s], knee: [-0.3 - 1.3 * Math.max(0, -s), -0.3 - 1.3 * Math.max(0, s)], shoulder: [-s * 0.9, s * 0.9], elbow: [1.4, 1.4], bob: 0.04 * Math.abs(Math.sin(time * 9)), lean: -0.12 }; }
+    case "sit": return { ...j, dy: -0.45, hip: [Math.PI / 2, Math.PI / 2], knee: [-Math.PI / 2, -Math.PI / 2], shoulder: [0.35, 0.35], elbow: [0.8, 0.8] };
+    case "kneel": { const w = 0.25 * Math.sin(time * 5); return { ...j, dy: -0.41, hip: [0, Math.PI / 2], knee: [-Math.PI / 2, -Math.PI / 2], shoulder: [1.2 + w, 1.0 - w], elbow: [0.5, 0.6], lean: -0.25 }; } // one knee down, working on a unit
+    case "crouch": return { ...j, dy: -0.33, hip: [1.1, 1.1], knee: [-1.8, -1.8], shoulder: [0.6, 0.6], elbow: [1.0, 1.0], lean: -0.35 };
+    case "lie": return { ...j, dy: 0.55, pitch: -Math.PI / 2, hip: [0, 0], knee: [0, 0], shoulder: [0.08, 0.08], elbow: [0.1, 0.1] }; // on a bunk, along the facing direction
+    default: return j;
+  }
+}
+
+// One mesh from parts, each with its own vertex colour (merged so the figure stays cheap to draw).
+function merged(parts: [THREE.BufferGeometry, string, number, number, number][], mat: THREE.Material): THREE.Mesh {
+  const geos = parts.map(([g, col, x, y, z]) => {
+    const c = new THREE.Color(col), q = g.index ? g.toNonIndexed() : g;
+    if (q !== g) g.dispose();
+    const n = q.attributes.position.count, arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+    q.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+    q.translate(x, y, z);
+    return q;
+  });
+  const m = new THREE.Mesh(mergeGeometries(geos, false) ?? geos[0], mat);
+  geos.forEach((g) => g.dispose());
+  m.castShadow = true;
+  return m;
+}
 
 export function makeAstronaut(o: FigureOpts = {}) {
   const g = new THREE.Group();
   g.name = "astronaut";
   g.rotation.order = "YXZ";
-  const suit = new THREE.MeshStandardMaterial({ color: o.suit ?? "#eef1f5", roughness: 0.7, metalness: 0 });
-  const dark = new THREE.MeshStandardMaterial({ color: o.trim ?? "#5b6472", roughness: 0.6, metalness: 0.3 });
-  const visor = new THREE.MeshPhysicalMaterial({ color: "#d4a017", roughness: 0.1, metalness: 0.9, clearcoat: 1 });
+  const WHITE = "#ffffff", trim = o.trim ?? "#5b6472";
+  // Suit colour on the material; trim parts are darker via vertex colour (multiplied by the suit colour).
+  const suit = new THREE.MeshStandardMaterial({ color: o.suit ?? "#eef1f5", roughness: 0.75, metalness: 0, vertexColors: true });
+  const visor = new THREE.MeshPhysicalMaterial({ color: "#d4a017", roughness: 0.08, metalness: 0.95, clearcoat: 1 });
   const skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.8 });
-  const mats = [suit, dark, visor, skin];
-  const body = new THREE.Group(); // everything above the hips moves together (bob, lean)
-  g.add(body);
-  const part = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = body) => { const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.castShadow = true; parent.add(p); return p; };
-  part(new THREE.BoxGeometry(0.46, 0.62, 0.3), suit, 0, 1.18, 0); // torso
-  const pack = part(new THREE.BoxGeometry(0.42, 0.55, 0.2), dark, 0, 1.2, 0.24); // backpack (life support), behind (+Z is behind when facing −Z)
-  const helmet = part(new THREE.SphereGeometry(0.17, 20, 14), suit, 0, 1.66, 0);
-  const shield = part(new THREE.SphereGeometry(0.13, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), visor, 0, 1.67, -0.07); // visor, facing −Z
-  shield.rotation.x = -Math.PI / 2;
-  const head = part(new THREE.SphereGeometry(0.12, 16, 12), skin, 0, 1.64, 0);
-  // Limbs pivot at the hip / shoulder: geometry shifted down so rotation swings them.
-  const limb = (w: number, h: number, x: number, y: number, parent: THREE.Object3D) => {
-    const pivot = new THREE.Group(); pivot.position.set(x, y, 0);
-    const geo = new THREE.BoxGeometry(w, h, w); geo.translate(0, -h / 2, 0);
-    const m = new THREE.Mesh(geo, suit); m.castShadow = true; pivot.add(m); parent.add(pivot); return pivot;
+  const mats = [suit, visor, skin];
+  const B = BODY;
+  // Upper body pivots at the hips (lean); everything in it is placed relative to the hip height.
+  const body = new THREE.Group(); body.position.y = B.hip; g.add(body);
+  const r = (y: number) => y - B.hip;
+  const torsoGeo = new THREE.CylinderGeometry(0.2, 0.16, 0.5, 14); torsoGeo.scale(1, 1, 0.68);
+  const chestGeo = new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); chestGeo.scale(1.05, 0.55, 0.72);
+  body.add(merged([
+    [torsoGeo, WHITE, 0, r(1.2), 0],
+    [chestGeo, WHITE, 0, r(1.44), 0], // shoulders
+    [new THREE.BoxGeometry(0.34, 0.16, 0.22), trim, 0, r(0.97), 0], // pelvis / belt
+    [new THREE.CylinderGeometry(0.09, 0.1, 0.1, 10), WHITE, 0, r(1.52), 0], // neck
+  ], suit));
+  // Suited-only parts in one mesh: helmet shell, neck ring, backpack (two stacked units), chest control box.
+  const kit = merged([
+    [new THREE.SphereGeometry(0.17, 20, 14), WHITE, 0, r(B.helmetY), 0],
+    [new THREE.TorusGeometry(0.13, 0.03, 8, 20).rotateX(Math.PI / 2), trim, 0, r(1.56), 0],
+    [new THREE.BoxGeometry(0.42, 0.5, 0.2), WHITE, 0, r(1.22), 0.24],
+    [new THREE.BoxGeometry(0.38, 0.14, 0.18), trim, 0, r(1.53), 0.23],
+    [new THREE.BoxGeometry(0.22, 0.12, 0.08), trim, 0, r(1.3), -0.16],
+  ], suit);
+  body.add(kit);
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(0.135, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), visor);
+  shield.rotation.x = -Math.PI / 2; shield.position.set(0, r(B.helmetY + 0.01), -0.06); shield.castShadow = true; body.add(shield);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), skin);
+  head.scale.set(1, 1.15, 1.05); head.position.set(0, r(1.68), 0); head.castShadow = true; body.add(head);
+  // Two-segment limbs: pivot → upper segment → joint pivot → lower segment (+ glove or boot).
+  const capsule = (rad: number, len: number) => { const c = new THREE.CapsuleGeometry(rad, Math.max(0.01, len - 2 * rad), 4, 10); c.translate(0, -len / 2, 0); return c; };
+  const limb = (x: number, y: number, parent: THREE.Object3D, upper: [number, number], lower: [number, number], end: THREE.BufferGeometry, endY: number) => {
+    const p = new THREE.Group(); p.position.set(x, y, 0); parent.add(p);
+    const u = merged([[capsule(upper[0], upper[1]), WHITE, 0, 0, 0]], suit); p.add(u);
+    const j = new THREE.Group(); j.position.y = -upper[1]; p.add(j);
+    j.add(merged([[capsule(lower[0], lower[1]), WHITE, 0, 0, 0], [end, trim, 0, endY, 0]], suit));
+    return { pivot: p, joint: j };
   };
-  const legs = [limb(0.17, 0.86, -0.12, 0.87, g), limb(0.17, 0.86, 0.12, 0.87, g)];
-  const arms = [limb(0.12, 0.6, -0.31, 1.45, body), limb(0.12, 0.6, 0.31, 1.45, body)];
-  const look = (h: boolean) => { helmet.visible = h; shield.visible = h; pack.visible = h; head.visible = !h; };
+  const boot = () => { const b = new THREE.BoxGeometry(0.13, 0.1, 0.27); b.translate(0, 0, -0.05); return b; };
+  const legs = [-0.1, 0.1].map((x) => limb(x, B.hip, g, [0.085, B.thigh], [0.07, B.shin], boot(), -B.shin + 0.03));
+  const arms = [-0.25, 0.25].map((x) => limb(x, r(B.shoulder), body, [0.065, B.upperArm], [0.058, B.forearm], new THREE.SphereGeometry(0.06, 10, 8), -B.forearm));
+  const look = (h: boolean) => { kit.visible = h; shield.visible = h; head.visible = !h; };
   look(o.helmet ?? true);
   return {
     group: g,
     // M12 call (x, y, z, yaw, swing) is unchanged; M16 adds a posture and a time (s) for cyclic motions.
     pose(x: number, y: number, z: number, yaw: number, a: number, posture: Posture = "stand", time = 0) {
-      let dy = 0, pitch = 0, bob = 0, legA: [number, number] = [a, -a], armA: [number, number] = [-a * 0.7, a * 0.7];
-      switch (posture) {
-        case "work": armA = [1.1 + 0.1 * Math.sin(time * 6), 1.1 - 0.1 * Math.sin(time * 6)]; break; // hands on a console
-        case "run": { const s = 0.8 * Math.sin(time * 9); legA = [s, -s]; armA = [-s * 0.8, s * 0.8]; bob = 0.04 * Math.abs(Math.sin(time * 9)); break; }
-        case "sit": dy = -0.42; legA = [Math.PI / 2, Math.PI / 2]; armA = [0.5, 0.5]; break;
-        case "kneel": dy = -0.4; legA = [-1.2, -1.2]; armA = [1.3 + 0.25 * Math.sin(time * 5), 1.0 - 0.25 * Math.sin(time * 5)]; break; // working on a unit
-        case "crouch": dy = -0.3; legA = [0.6, 0.6]; armA = [0.4, 0.4]; break;
-        case "lie": dy = 0.55; pitch = -Math.PI / 2; legA = [0, 0]; armA = [0.1, 0.1]; break; // on a bunk, along the facing direction
-      }
-      g.position.set(x, y + dy, z); g.rotation.set(pitch, yaw, 0);
-      body.position.y = bob;
-      legs[0].rotation.x = legA[0]; legs[1].rotation.x = legA[1]; arms[0].rotation.x = armA[0]; arms[1].rotation.x = armA[1];
+      const j = joints(posture, a, time);
+      g.position.set(x, y + j.dy, z); g.rotation.set(j.pitch, yaw, 0);
+      body.position.y = B.hip + j.bob; body.rotation.x = j.lean;
+      legs.forEach((l, i) => { l.pivot.rotation.x = j.hip[i]; l.joint.rotation.x = j.knee[i]; });
+      arms.forEach((l, i) => { l.pivot.rotation.x = j.shoulder[i]; l.joint.rotation.x = j.elbow[i]; });
     },
     // M16: flight suit indoors (no helmet), spacesuit outside.
     setLook(o2: { suit?: string; helmet?: boolean }) { if (o2.suit) suit.color.set(o2.suit); if (o2.helmet !== undefined) look(o2.helmet); },

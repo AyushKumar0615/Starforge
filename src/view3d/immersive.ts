@@ -1,11 +1,12 @@
 import { allZones, floorScenario, floorsOf, GROUND_ID, servedFloors } from "../domain/building";
 import { doorSegment, exitWall } from "../domain/egress";
 import { overlaps } from "../domain/geometry";
-import type { HabitatScenario, Rect, Side } from "../domain/types";
+import type { HabitatScenario, Rect, Side, VerticalConnection } from "../domain/types";
 import type { Activity, Role } from "../mission/crew";
 import { buildNetwork } from "../sim/atmosphere";
 import { isRunning, type LsState, type SystemKey } from "../sim/lifeSupport";
 import { toScene } from "./coords";
+import { stairPlan } from "./stairs";
 import { placeFurniture } from "./furniture";
 import { ColliderIndex, type NavWorld } from "./navigation";
 import { HULL, type Collider } from "./structure";
@@ -180,7 +181,8 @@ export const healthColor = (h: number) => (h >= 70 ? "#3fb68b" : h >= 30 ? "#e0a
 
 // A walking path between two plan positions (possibly on different storeys): out through the room's door,
 // across the circulation, through a stair/ladder/lift serving both storeys, in through the target room's door.
-export type PlanPoint = { floorId: string; x: number; y: number };
+// h (M17): height above the point's own storey floor, for points on a stair, ladder or lift (else 0).
+export type PlanPoint = { floorId: string; x: number; y: number; h?: number };
 export function crewPath(s: HabitatScenario, a: PlanPoint, b: PlanPoint): PlanPoint[] {
   const roomAt = (p: PlanPoint) => floorScenario(s, p.floorId).zones.find((z) => p.x > z.rect.x && p.x < z.rect.x + z.rect.width && p.y > z.rect.y && p.y < z.rect.y + z.rect.length) ?? null;
   const through = (p: PlanPoint, inward: boolean): PlanPoint[] => {
@@ -206,29 +208,41 @@ export function crewPath(s: HabitatScenario, a: PlanPoint, b: PlanPoint): PlanPo
   if (a.floorId === b.floorId) return [a, ...through(a, false), ...through(b, true), b];
   const c = (s.building?.connections ?? []).find((q) => q.kind !== "shaft" && servedFloors(s, q).some((f) => f.id === a.floorId) && servedFloors(s, q).some((f) => f.id === b.floorId));
   if (!c) return [a, b];
-  const mid = { x: c.rect.x + c.rect.width / 2, y: c.rect.y + c.rect.length / 2 };
-  return [a, ...through(a, false), { floorId: a.floorId, ...mid }, { floorId: b.floorId, ...mid }, ...through(b, true), b];
+  return [a, ...through(a, false), ...climb(s, c, a.floorId, b.floorId), ...through(b, true), b];
 }
-export const FLOOR_CHANGE_M = 3; // a storey change counts as 3 m of walking for timing
+// M17: the points of a storey change, on the leaving storey with heights (h) along the real stair flights and
+// landings (stairs.ts, the same plan as the 3D steps), or straight up/down a ladder or lift; then the arrival
+// point on the other storey at the same spot (h 0), so the figure climbs instead of jumping.
+function climb(s: HabitatScenario, c: VerticalConnection, from: string, to: string): PlanPoint[] {
+  const fs = floorsOf(s), ea = fs.find((f) => f.id === from)?.elevation ?? 0, eb = fs.find((f) => f.id === to)?.elevation ?? 0, rise = Math.abs(eb - ea), up = eb >= ea;
+  const mid = { x: c.rect.x + c.rect.width / 2, y: c.rect.y + c.rect.length / 2 };
+  const path = c.kind === "stair" ? stairPlan(c.rect, rise).path : [{ ...mid, h: 0 }, { ...mid, h: rise }];
+  const pts = (up ? path : [...path].reverse()).map((p) => ({ floorId: from, x: p.x, y: p.y, h: up ? p.h : p.h - rise }));
+  const last = pts[pts.length - 1];
+  return [...pts, { floorId: to, x: last.x, y: last.y, h: 0 }];
+}
+export const FLOOR_CHANGE_M = 3; // a storey change without a climb path counts as 3 m of walking for timing
+// Length of one leg: 3D on a storey (h is height); a storey switch at the same spot after a climb costs nothing.
+const legLength = (a: PlanPoint, b: PlanPoint) => (a.floorId !== b.floorId ? (a.h !== undefined && Math.hypot(b.x - a.x, b.y - a.y) < 1e-6 ? 0 : FLOOR_CHANGE_M) : Math.hypot(b.x - a.x, b.y - a.y, (b.h ?? 0) - (a.h ?? 0)));
 export function pathLength(p: PlanPoint[]): number {
   let d = 0;
-  for (let i = 1; i < p.length; i++) d += p[i].floorId !== p[i - 1].floorId ? FLOOR_CHANGE_M : Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+  for (let i = 1; i < p.length; i++) d += legLength(p[i - 1], p[i]);
   return d;
 }
-// Position along a path at distance d (on the storey of the segment being walked).
 export function along(p: PlanPoint[], d: number): PlanPoint & { heading: number; done: boolean } {
   let left = Math.max(0, d), heading = 0;
   for (let i = 1; i < p.length; i++) {
-    const a = p[i - 1], b = p[i], seg = a.floorId !== b.floorId ? FLOOR_CHANGE_M : Math.hypot(b.x - a.x, b.y - a.y);
-    if (a.floorId === b.floorId && seg > 1e-9) heading = Math.atan2(-(b.x - a.x), -(b.y - a.y));
-    if (left <= seg) { const f = seg ? left / seg : 1; return a.floorId !== b.floorId ? { ...(f < 0.5 ? a : b), heading, done: false } : { floorId: a.floorId, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, heading, done: false }; }
+    const a = p[i - 1], b = p[i], seg = legLength(a, b);
+    if (a.floorId === b.floorId && Math.hypot(b.x - a.x, b.y - a.y) > 1e-9) heading = Math.atan2(-(b.x - a.x), -(b.y - a.y));
+    if (left <= seg && seg > 0) {
+      const f = left / seg;
+      return a.floorId !== b.floorId ? { ...(f < 0.5 ? a : b), heading, done: false } : { floorId: a.floorId, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, h: (a.h ?? 0) + ((b.h ?? 0) - (a.h ?? 0)) * f, heading, done: false };
+    }
     left -= seg;
   }
   const last = p[p.length - 1] ?? { floorId: GROUND_ID, x: 0, y: 0 };
   return { ...last, heading, done: true };
 }
-
-// ENVIRONMENT EFFECTS: visual intensity from the simulated values.
 export const smokeOpacity = (toxMgM3: number) => (toxMgM3 < 1 ? 0 : Math.min(0.6, 0.12 + 0.15 * Math.log10(toxMgM3)));
 export const hazeOpacity = (kPa: number) => Math.min(0.45, Math.max(0, (95 - kPa) / 60)); // condensation haze as pressure drops
 export const quantise = (v: number, step = 0.05) => Math.round(v / step) * step;
@@ -241,3 +255,32 @@ export function ventPoint(s: HabitatScenario, floorId: string, x: number, y: num
   const d = [{ v: x, p: { x: 0, y, dx: -1, dy: 0 } }, { v: f.width - x, p: { x: f.width, y, dx: 1, dy: 0 } }, { v: y, p: { x, y: 0, dx: 0, dy: -1 } }, { v: f.length - y, p: { x, y: f.length, dx: 0, dy: 1 } }];
   return d.reduce((a, b) => (b.v < a.v ? b : a)).p;
 }
+
+// ROOM CONTROL PANELS (M17): one per room with a door, on the inside face of the door wall beside the door
+// (whichever side is clear of furniture at panel height), its screen showing that room's live status.
+export const PANEL = { width: 0.28, y: 1.45, half: 0.11, gap: 0.25 };
+export type RoomPanel = { zoneId: string; floorId: string; x: number; y: number; side: Side }; // plan point on the inner wall face; side: the wall
+export function roomPanels(s: HabitatScenario, wallT = WALL_T): RoomPanel[] {
+  const out: RoomPanel[] = [];
+  for (const f of floorsOf(s)) for (const z of floorScenario(s, f.id).zones) {
+    if (!z.door) continue;
+    const [a, b] = doorSegment(z.rect, z.door), r = z.rect, side = z.door.side, horiz = side === "north" || side === "south";
+    const lo = horiz ? Math.min(a.x, b.x) : Math.min(a.y, b.y), hi = horiz ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+    const span = horiz ? [r.x + wallT, r.x + r.width - wallT] : [r.y + wallT, r.y + r.length - wallT];
+    const face = side === "north" ? r.y + wallT : side === "south" ? r.y + r.length - wallT : side === "west" ? r.x + wallT : r.x + r.width - wallT;
+    const parts = placeFurniture(z, { wallThickness: wallT, wallHeight: f.clearHeight, doorHeight: 2 }).filter((p) => p.y0 < PANEL.y + PANEL.half && p.y0 + p.height > PANEL.y - PANEL.half);
+    for (const c of [hi + PANEL.gap + PANEL.width / 2, lo - PANEL.gap - PANEL.width / 2]) {
+      if (c - PANEL.width / 2 < span[0] || c + PANEL.width / 2 > span[1]) continue;
+      const foot: Rect = horiz ? { x: c - PANEL.width / 2, y: side === "north" ? face : face - 0.1, width: PANEL.width, length: 0.1 } : { x: side === "west" ? face : face - 0.1, y: c - PANEL.width / 2, width: 0.1, length: PANEL.width };
+      if (parts.some((p) => overlaps(p.rect, foot))) continue;
+      out.push({ zoneId: z.id, floorId: f.id, x: horiz ? c : face, y: horiz ? face : c, side });
+      break;
+    }
+  }
+  return out;
+}
+
+// COMMUNICATIONS ANTENNA (M17): beyond the north-east hull corner (clear of airlocks and the power system),
+// aimed at Earth where Earth is in the sky (from the Moon; below in orbit); elsewhere at an illustrative relay.
+export const ANTENNA_AIM: Record<"lunar" | "mars" | "orbit" | "earth", [number, number, number]> = { lunar: [-0.45, 0.62, -0.64], orbit: [0, -1, 0], mars: [0.3, 0.5, -0.8], earth: [0.2, 0.8, -0.55] };
+export const antennaSpot = (s: HabitatScenario) => ({ x: s.habitat.width + HULL.thickness + 3, y: -HULL.thickness - 3 });

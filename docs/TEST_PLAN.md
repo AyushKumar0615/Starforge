@@ -529,3 +529,24 @@ Checklist section O, plus the open sections H–N.
 
 ### Manual QA still required
 Checklist section P (needs a visible window: animation smoothness, figure postures and walking at real frame rates, walkthrough into the airlock, V/I in the walkthrough, legibility under emergency lighting, mobile/touch), plus the open sections H–O.
+
+
+## M17: realistic 3D and immersive environment (2026-11-25)
+
+### Automated (Vitest): 466 pass (+14)
+- `view3d/m17.test.ts` (14): every procedural texture exactly periodic at both seams, deterministic, unit normals; texture generation time and GPU memory budget; triplanar patch anchors in the standard and physical shaders (and refusal of unknown shaders); detail on every lit material class; furniture pieces inside their item footprint (all rooms, three decks); interior equipment models (triangles, draw calls, footprint, unit ids for picking); antenna aim; antenna clear of airlocks; room panels inside their room and clear of furniture at panel height; astronaut joints (sitting feet on the floor, knees only bend backwards, lying, ≤ 12 meshes); grid routing around a box and straight when clear; routed legs between all room pairs on every deck clear of colliders; continuous stair climb; camera boom; rock fields, moons, star colours and Milky Way; immersive layer with models on the three-deck fire mission (objects, draw calls, reroute and animation benchmark).
+- All 452 earlier tests unchanged and passing.
+
+### Performance (see docs/M17_REALISTIC3D.md §5)
+- Browser, three-deck fire mission, Medium, 2016 × 952 px, `gl.finish`, 30 frames, M16 and M17 measured the same way the same hour: draw calls 251 → 353; frame median 5.1 → 7.1 ms.
+- Node: layer build 24 ms; reroute all crew 2.4 ms; animation 0.040 ms/frame; textures ≈ 100 ms, 2.6 MB.
+- M15 engine benchmark unchanged (1.90 s M16 code vs 1.94 s M17, same machine and hour).
+- Build: 3D chunk 728 kB (197 kB gzipped, +41 kB / +15 kB gzipped); main unchanged.
+
+### Browser checks done by Claude (Chromium, small desktop pane, partly hidden)
+- Orbit sandbox: textured Earth with atmosphere rim, solar arrays with cell texture, battery rack, radiator, antenna; wall panels with seams; furniture detail. Exterior: hull insulation first rendered as glittering noise at grazing angles, softened and re-checked (quilted diamonds visible).
+- Mobile (375 × 812): the 3D settings panel with the room light list fits (16–276 px), no horizontal scroll.
+- Three-deck fire mission: loads in emergency lighting with the evacuated crew in the airlock; no console errors; walkthrough in third person: the boom stays behind the astronaut in a narrow corridor.
+
+### Manual QA still required
+Checklist section Q, plus sections H–P.

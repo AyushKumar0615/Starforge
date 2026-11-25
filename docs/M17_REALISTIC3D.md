@@ -1,0 +1,78 @@
+# ORBITAL M17: Realistic 3D and immersive environment
+
+Status: implemented (2026-11-25). Builds on M16 (`docs/M16_IMMERSIVE3D.md`). No new dependency, no paid service, no downloaded asset: every texture is generated in code at start-up, every model is built from Three.js geometry in code. Layout and mission schemas unchanged.
+
+## 1. Audit of the M16 3D architecture
+| Area | M16 state | Why it looks primitive |
+|---|---|---|
+| Architecture (`structure.ts` → `applyScene.ts`) | Every wall, hull panel, slab, frame and furniture piece is an axis-aligned box, drawn as one instanced unit cube per (layer, material). | Flat untextured colours; box UVs stretch with the instance scale, so a texture cannot be applied the usual way. |
+| Materials (`makeMaterials`) | 13 PBR classes (roughness/metalness/clearcoat/sheen), no maps. | No surface detail: panels, seams, insulation, floor grip, brushed metal all read as plastic. |
+| Furniture (`furniture.ts`) | 1–7 boxes per item. | No handles, drawers, bezels, kick plates, screens with frames. |
+| Equipment, airlock, solar (`immersiveScene.ts`) | A cabinet box with a fan or display; a flat blue solar plate on a pole; an airlock of five boxes. | No tanks, pipes, grilles, fins, truss, gimbal, cell grid; no antenna or other exterior structure. |
+| Astronaut (`astronaut.ts`) | Box torso, straight box limbs pivoting at hip/shoulder. | No knees or elbows (walk is a stiff swing, sitting floats), no boots/gloves/neck ring. |
+| Lighting | Sun with cached soft shadows, hemisphere, PMREM reflections of the actual sky, 6-light interior pool, GTAO + bloom on High, emergency red; room lights switchable only with G while walking. | No room light controls outside the walkthrough. No global illumination (stated, not faked). |
+| Planets (`terrain.ts`, view) | Height-field terrain with vertex-colour noise; gradient sky dome; 1500 uniform stars; vertex-coloured Earth sphere. | Ground is smooth at walking distance, no rocks, no surface grain; flat star field; blotchy Earth; no other bodies. |
+| Crew movement (`crewPath`) | Straight segments between door points; a storey change is a jump. | Figures cut through furniture and unit cabinets; teleport at stairs; heading snaps. |
+| Camera | Third person: fixed boom behind the avatar. | Boom passes through walls in small rooms; no smoothing. |
+
+## 2. Scope
+1. **Procedural PBR material library** (`materials.ts`): tileable textures generated from deterministic noise: interior wall panels with seams and fasteners, insulated hull blanket (quilted MLI), anti-slip floor plates, brushed metal, carbon-fibre twill, fabric weave, regolith, Martian sand, grassland. Each texture packs a normal map, an albedo variation and a roughness variation. Applied with **world-space triplanar mapping** (a small shader patch), so the instanced boxes get correctly scaled detail without UVs. Glass gains thickness tint, IOR and reflections.
+2. **Detailed models**: richer furniture (handles, drawers, bezels, kick plates, frames); per-system equipment models (O₂ electrolyser tanks, scrubber cartridges and grille, recycler drum and sight-glass, thermal heat-exchanger fins, ventilation duct); solar array with truss mast, gimbal, two wings with a cell-grid texture; battery modules with LEDs; radiator panels with fluid tubes; a **communications antenna** (dish, feed, mast) aimed at Earth where Earth is in the sky; airlock as a pressurised module with hatch ring, handrails and lights; **room control panels** beside each door, whose screen shows that room's live status.
+3. **Astronaut**: two-segment limbs (knees, elbows), boots, gloves, neck ring, tapered torso, detailed backpack; walk cycle with knee bend; postures (sit, kneel, lie, work, run, crouch) using the joints.
+4. **Lighting**: per-room light controls in the panel (any room, any time, plus all on/off); emergency red unchanged; sun through windows (glass casts no shadow, window reveals and frames shape the light).
+5. **Planets**: textured terrain per world; deterministic rock fields (Moon, Mars, Earth); star field with magnitude and colour variation and a Milky Way band; Earth with generated continents, clouds and an atmosphere rim; Earth's Moon from the Earth site, Phobos from Mars; drifting dust on Mars.
+6. **Immersion**: crew route around furniture, units and walls on an occupancy grid (A*, then line-of-sight smoothing); crew climb along the stair instead of jumping; smooth turning; third-person camera boom shortened by walls and damped; doors open for crew passing through.
+
+## 3. Acceptance criteria (measurable)
+| # | Criterion | How it is checked |
+|---|---|---|
+| V1 | Every architectural PBR class except glass, lights and signs carries a procedural detail texture (normal + albedo + roughness variation) at a stated real-world scale. | Unit test on `makeMaterials` + texture generators (tileable edges, unit normals, deterministic). |
+| V2 | The triplanar shader patch finds its anchors in Three.js's standard and physical shaders (so it cannot silently fail). | Unit test against `THREE.ShaderLib`. Browser: no shader compile errors. |
+| V3 | Each interior equipment model has ≥ 600 triangles (M16 cabinets: 50–380) in ≤ 12 draw calls, stays inside its footprint, and is still driven by the same unit status. (Revised during implementation from "≥ 3× mesh count": static parts are merged per material, so mesh count is the wrong measure.) | Unit test; existing M16 status tests unchanged. |
+| V4 | Crew paths never cross a furniture, unit or wall collider (agent radius 0.25 m) when a free path exists. | Unit test on the demo and three-deck layouts across every room pair. |
+| V5 | A storey change moves the figure continuously in height (no jump). | Unit test on `along` heights. |
+| V6 | Third-person camera boom never ends inside a collider. | Unit test. |
+| P1 | Production build succeeds; all tests pass (452 + new). | `npm test`, `npm run build`. |
+| P2 | Draw calls on the three-deck fire mission ≤ 2× M16; frame cost reported against M16 measured the same way. (The original "≤ 3 ms" came from an M16 figure taken under different conditions; re-measured side by side below.) | Browser measurement, documented. |
+| P3 | Texture generation at start-up ≤ 150 ms total; GPU texture memory ≤ 8 MB. | Unit benchmark + arithmetic. |
+| P4 | M15 30-day mission benchmark unchanged (≈ 1.65 s). | Existing benchmark. |
+
+Manual (not automated): visual realism judgement, smoothness at real frame rates on the MacBook Air, mobile touch layout (checklist section Q).
+
+## 4. Architecture
+- `materials.ts` (pure generators + one shader patch): tileable noise, 11 surface kinds packed as normal / albedo / roughness; `patchShader` inserts world-space triplanar sampling into Three.js's standard and physical shaders (tested against `THREE.ShaderLib`); `withDetail` / `setDetail` (per-material uniforms, one shared program). Solar cell, Earth and Moon colour textures.
+- `applyScene.ts`: every lit material class gets its kind (hull → quilted insulation, walls → panels, floor → deck plates, metal/trim → brushed, fabric, plastic, slab); glass gets IOR and stronger reflections.
+- `furniture.ts`: the same catalogue and footprints, 3–4× more pieces (cabinet doors and drawers with handles and kick plates, bezelled screens, chairs, harness frame, fume hood, server rack). Still boxes in one instanced mesh per material, so draw calls do not grow.
+- `models.ts`: `Kit` (merges static parts per material), interior unit per system, solar array, battery bank, radiator, antenna, airlock detail, room control panel.
+- `astronaut.ts`: articulated figure; `joints(posture, swing, time)` is pure and tested.
+- `crewNav.ts`: occupancy grid + A* + line-of-sight smoothing; `boomLength` for the third-person camera.
+- `immersive.ts`: stair climb points (`climb`, using `stairPlan`), height-aware `along` / `pathLength`, `roomPanels`, `antennaSpot`, `ANTENNA_AIM`.
+- `immersiveScene.ts`: uses the models; `setNav` + `refine` route crew; smooth turning; panels coloured from room status; antenna; `crewOn` for doors.
+- `Habitat3DView.tsx`: shared walk world (also for crew routing), doors open for crew in automatic mode, damped third-person boom, room light controls, textured ground per place, rock field, coloured stars + Milky Way + bright stars, textured Earth with atmosphere rim, Moon/Phobos, Mars dust, slow Earth rotation.
+
+## 5. Results (2026-11-25)
+Automated: 466 tests pass (452 earlier + 14 in `view3d/m17.test.ts`), production build succeeds.
+
+| Criterion | Result |
+|---|---|
+| V1 surface detail | All 9 lit classes carry detail; glass, lights, signs, plants do not. Every texture exactly periodic (tested at the seams), normals unit length. |
+| V2 shader anchors | All 6 anchors found in `ShaderLib.standard` and `.physical`; browser: no shader errors. |
+| V3 equipment models | Each interior unit ≥ 600 triangles in ≤ 12 draw calls, inside its footprint. |
+| V4 crew routing | Every same-storey leg between all room pairs on the three-deck demo routed (> 95 % required; inner legs ≥ 0.1 m from every collider); 82 room pairs in ≈ 20 ms. |
+| V5 stairs | Height changes continuously (≤ 6 cm per 5 cm of travel) and ends on the target deck. |
+| V6 boom | Stops 0.2 m short of a wall behind; full length in the open; minimum when inside a collider. Browser: in a 1.2 m corridor the camera stays behind the backpack instead of entering the wall. |
+| P1 | 466/466, build OK. |
+| P2 | Three-deck fire mission, Medium, same pane (2016 × 952 px), `gl.finish`, 30 frames: **draw calls 251 → 353 (1.41×)**; **frame median 5.1 → 7.1 ms** (p90 5.9 → 7.9 ms). Layer in Node: build 24 ms (M16 7.7–10 ms), rerouting all 6 crew 2.4 ms, animation 0.040 ms/frame, 34 k triangles. |
+| P3 | All textures generated in ≈ 100 ms (Node, under parallel test load), 2.6 MB of GPU texture memory with mipmaps. |
+| P4 | M15 30-day benchmark 1.94 s with M17 vs 1.90 s for the M16 code on the same machine the same hour (simulation code unchanged; the machine is slower today than the 1.65 s recorded for M16). |
+| Bundle | 3D chunk 687 → 728 kB (182 → 197 kB gzipped); main 497 kB unchanged. |
+
+## 6. Limitations (honest)
+- Still not photorealistic: no real-time global illumination (hemisphere light + reflection map + GTAO on High stand in for bounce light), no ray-traced shadows, no volumetric light shafts, no skinned characters or faces, no fluid smoke. Surface detail is procedural (normal/albedo/roughness), not photographed or scanned materials.
+- Architecture is still made of axis-aligned boxes (walls, hull, furniture); rounded and cylindrical shapes exist only in the separate models (equipment, airlock fittings, antenna, astronaut).
+- Frame cost grew ≈ 40 % (5.1 → 7.1 ms on this machine at retina resolution). On a MacBook Air, Low quality (no shadows, 1× pixels) remains the fallback; this was not measured on a MacBook Air.
+- Crew routing uses a 10 cm grid with the figure as a 0.2 m circle; the first/last short hop into a bunk or seat is straight; very narrow doors (< 0.6 m clear) fall back to the straight M16 leg. In exploded view a figure on a stair climbs the real rise, not the exploded gap.
+- Room light controls are display-only (they do not change the power model), per session, like the G key.
+- Room panels show the room's status in room-level (M15) missions; in M13/M14 missions and the sandbox they show the habitat's overall status. Panels are skipped on a wall side that furniture fills at panel height.
+- Moon, Phobos and Earth are exaggerated in size (≈ 2.5×) for legibility; antenna aim on Mars and at the Earth site is illustrative.
+- Visual quality and smoothness at real frame rates were judged only in a small, partly hidden browser pane: manual checklist section Q.

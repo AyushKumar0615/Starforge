@@ -217,3 +217,18 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 9. **Earth:** Surroundings "Earth analog site": blue sky that darkens at night, haze, grassland; a mission can go to Earth.
 10. **Animation setting:** "Animated crew, equipment and effects" off stops all animation; with the OS "reduce motion" it starts off; presets move smoothly only with animations on.
 11. **Performance:** large buildings (5–10 storeys × 200 rooms) stay responsive with a mission open.
+
+
+## Q. Realistic 3D (M17)
+
+1. **Surfaces:** walls show 1.2 × 0.6 m panels with seams and fasteners; the hull shows a quilted insulation blanket; floors show deck plates; metal looks brushed; no shimmering or moiré at grazing angles on Medium and High.
+2. **Furniture:** cabinets have doors/drawers with handles and kick plates; screens have bezels; beds have mattress, blanket, pillow and drawers; nothing pokes through walls or doors.
+3. **Equipment:** each unit is recognisable (O₂ vessels, scrubber cartridges behind glass, recycler drum and sight glass, thermal fins, ventilation grille and fan); status light, fan, sparks and repair bar behave as in section P.
+4. **Exterior:** solar arrays (cell grid, truss, gimbal) tilt with the sun; battery rack, radiator, antenna (aimed at Earth from the Moon); airlock with ribs, hatch ring and hand wheel, handrails and light strips.
+5. **Room panels:** a panel beside each door; green / amber / red with the room's status in a room-level mission, purple when isolated.
+6. **Astronaut:** knees and elbows bend while walking, sitting puts feet on the floor, kneeling puts one knee down, lying on bunks; third person: in small rooms the camera never goes through a wall and moves smoothly.
+7. **Crew movement:** figures walk around furniture and units (not through them), turn smoothly, climb stairs step by step; doors open for them while you walk in automatic door mode.
+8. **Room lights:** Layers & settings → Room lights: each room on the edited storey switches; All on / All off; emergency red still overrides.
+9. **Planets:** Moon: regolith ground with grain, craters and boulders, Earth in the sky; Mars: sand ripples, red boulders, drifting dust, Phobos; Earth site: grass, a few rocks, the Moon; orbit: textured Earth below with a blue rim, coloured stars and a Milky Way band.
+10. **Performance:** on the MacBook Air, Medium stays smooth with the three-deck fire mission; if not, Low is usable.
+11. **Mobile:** the 3D panel (with the room light list) fits a phone screen and scrolls.

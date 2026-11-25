@@ -41,3 +41,22 @@ export function groundShades(count: number, variation: number, seed = 11): Float
   for (let i = 0; i < count; i++) out[i] = 1 - variation / 2 + rnd() * variation;
   return out;
 }
+
+// STAR FIELD (M17): per-star colour and brightness (blue-white to orange, mostly faint), plus a denser band of
+// faint stars along a tilted great circle (the Milky Way). Deterministic, illustrative.
+export function starColours(count: number, seed = 13): Float32Array {
+  const rnd = prng(seed), out = new Float32Array(count * 3);
+  const tints = [[0.75, 0.85, 1], [1, 1, 1], [1, 0.95, 0.85], [1, 0.82, 0.62]];
+  for (let i = 0; i < count; i++) { const t = tints[Math.floor(rnd() * tints.length)], b = 0.25 + 0.75 * rnd() ** 3; out.set([t[0] * b, t[1] * b, t[2] * b], i * 3); }
+  return out;
+}
+export function milkyWay(count: number, radius: number, seed = 17): Float32Array {
+  const rnd = prng(seed), out = new Float32Array(count * 3), tilt = 1.1;
+  for (let i = 0; i < count; i++) {
+    const t = rnd() * Math.PI * 2, spread = (rnd() + rnd() + rnd() - 1.5) * 0.18; // ≈ gaussian width around the band
+    const x = Math.cos(t), y0 = Math.sin(t) * Math.cos(tilt), z0 = Math.sin(t) * Math.sin(tilt);
+    const v = [x, y0 + spread, z0 + spread * 0.5], n = Math.hypot(v[0], v[1], v[2]);
+    out.set([(radius * v[0]) / n, (radius * Math.abs(v[1])) / n, (radius * v[2]) / n], i * 3);
+  }
+  return out;
+}

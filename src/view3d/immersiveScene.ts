@@ -4,12 +4,19 @@ import type { HabitatScenario } from "../domain/types";
 import type { Activity, Role } from "../mission/crew";
 import type { NodeValues } from "../sim/atmosphere";
 import type { LsState } from "../sim/lifeSupport";
+import { nodeStatus, type NodeValues as NV } from "../sim/atmosphere";
+import type { Status } from "../sim/lifeSupport";
 import { makeAstronaut } from "./astronaut";
-import { toScene } from "./coords";
+import { fromScene, toScene } from "./coords";
+import { buildGrid, findPath, type Grid } from "./crewNav";
 import {
-  AIRLOCK, airlocks, airlockSpot, along, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, smokeOpacity,
-  solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, type PlanPoint, type Unit,
+  AIRLOCK, airlocks, airlockSpot, along, ANTENNA_AIM, antennaSpot, crewPath, equipmentUnits, hazeOpacity, healthColor, pathLength, POSTURE, quantise, ROLE_COLOR, roomPanels, smokeOpacity,
+  solarTilt, spinning, STATE_COLOR, streamDensity, streamSpeed, unitStatus, ventPoint, PANEL, type PlanPoint, type Unit,
 } from "./immersive";
+import { withDetail } from "./materials";
+import { airlockDetail, antenna, batteryBank, controlPanel, interiorUnit, radiator, solarArray, unitMaterials } from "./models";
+import type { NavWorld } from "./navigation";
+import type { Surroundings } from "./environment";
 
 // IMMERSIVE LAYER (M16): Three.js objects for the pure descriptions in immersive.ts. Everything is rebuilt
 // only when its inputs change (keys), and animated by `animate(dt, time)`, which the 3D view calls from one
@@ -27,12 +34,14 @@ export type ImmersiveData = {
   breach: { floorId: string; x: number; y: number; kPa: number } | null;
   smokeFallback: string | null; // non-room-level missions: the burning room fills with smoke
   wallHeight: number;
+  surroundings?: Surroundings; overall?: Status; // M17: antenna aim; panel screens when there is no room-level data
 };
 type Floors = Map<string, { group: THREE.Group }>;
 const disposeTree = (o: THREE.Object3D) => { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((q) => q.dispose()); }); };
 
-type UnitObj = { unit: Unit; group: THREE.Group; light: THREE.MeshStandardMaterial; fan: THREE.Object3D | null; bar: THREE.Mesh | null; sparks: THREE.Points | null; panel: THREE.Object3D | null; body: THREE.MeshStandardMaterial; gauge: THREE.Mesh | null; spin: boolean; failed: boolean };
-type CrewObj = { fig: ReturnType<typeof makeAstronaut>; ring: THREE.Mesh; floorId: string; at: PlanPoint; target: PlanPoint; path: PlanPoint[] | null; d: number; len: number; speed: number; info: CrewInput; heading: number; walked: number };
+type UnitObj = { unit: Unit; group: THREE.Group; light: THREE.MeshStandardMaterial; fan: THREE.Object3D | null; bar: THREE.Mesh | null; sparks: THREE.Points | null; panel: THREE.Object3D | null; body: THREE.MeshStandardMaterial; gauge: THREE.Mesh | null; level: THREE.Mesh | null; spin: boolean; failed: boolean };
+type CrewObj = { fig: ReturnType<typeof makeAstronaut>; ring: THREE.Mesh; floorId: string; at: PlanPoint; target: PlanPoint; path: PlanPoint[] | null; d: number; len: number; speed: number; info: CrewInput; heading: number; face: number; walked: number };
+const PANEL_COLOR = { nominal: "#22c55e", caution: "#f59e0b", unsafe: "#ef4444", isolated: "#a855f7" } as const;
 type Stream = { floorId: string; pts: THREE.Vector3[]; lens: number[]; total: number; n: number; speed: number; color: string };
 
 export class Immersive {
@@ -49,6 +58,12 @@ export class Immersive {
   private airlockKey = "";
   private data: ImmersiveData | null = null;
   private time = 0;
+  private panels: { zoneId: string; screen: THREE.MeshStandardMaterial; group: THREE.Group }[] = [];
+  private panelKey = "";
+  private antennaObj: THREE.Group | null = null;
+  private antennaKey = "";
+  private nav: NavWorld | null = null;
+  private grids = new Map<string, Grid>();
   selected: string | null = null;
   constructor(private floors: () => Floors) {}
 
@@ -56,17 +71,44 @@ export class Immersive {
   private scene(p: { x: number; y: number }, y = 0) { const v = toScene(this.data!.scenario.habitat, p, y); return new THREE.Vector3(v.x, v.y, v.z); }
   private elevation(id: string) { return floorsOf(this.data!.scenario).find((f) => f.id === id)?.elevation ?? 0; }
 
+  // M17: the walk world (colliders per storey) for crew routing around furniture, units and walls.
+  setNav(world: NavWorld | null) { if (world !== this.nav) { this.nav = world; this.grids.clear(); } }
+  private grid(floorId: string): Grid | null {
+    const fl = this.nav?.floors.get(floorId);
+    if (!fl) return null;
+    let g = this.grids.get(floorId);
+    if (!g) { g = buildGrid([...fl.colliders, ...(this.nav!.obstacles.get(floorId) ?? [])], fl.bounds); this.grids.set(floorId, g); }
+    return g;
+  }
+  // Same-storey legs (not on a stair) are replaced by a routed path; a leg with no route stays straight.
+  refine(path: PlanPoint[]): PlanPoint[] {
+    if (!this.nav || !this.data) return path;
+    const h = this.data.scenario.habitat, out: PlanPoint[] = [path[0]];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], g = a.floorId === b.floorId && !a.h && !b.h ? this.grid(a.floorId) : null;
+      if (g) {
+        const A = toScene(h, a), B = toScene(h, b), r = findPath(g, { x: A.x, z: A.z }, { x: B.x, z: B.z });
+        if (r) for (const q of r.slice(1, -1)) out.push({ floorId: a.floorId, ...fromScene(h, { x: q.x, y: 0, z: q.z }) });
+      }
+      out.push(b);
+    }
+    return out;
+  }
+
   setData(d: ImmersiveData, storeysKey: string) {
     this.data = d;
     this.buildAirlocks(storeysKey);
     this.buildUnits(storeysKey);
+    this.buildPanels(storeysKey);
+    this.buildAntenna(storeysKey);
     this.updateUnits();
     this.updateCrew();
     this.buildEffects(storeysKey);
     this.buildStreams(storeysKey);
   }
 
-  // AIRLOCKS: floor, side walls, roof and outer hatch with a status light (green: crew inside, else amber).
+  // AIRLOCKS: a pressurised module per exit: insulated walls and roof, deck plate floor, outer hatch with a ring
+  // and hand wheel, external ribs, handrails, light strips and a status light (green: crew inside, else amber).
   private buildAirlocks(storeysKey: string) {
     const s = this.data!.scenario, list = airlocks(s), inside = this.data!.crew.some((c) => c.outside);
     const key = storeysKey + JSON.stringify(list) + inside;
@@ -75,27 +117,34 @@ export class Immersive {
     this.airlockObjs.forEach(disposeTree); this.airlockObjs = [];
     const g0 = this.floor(GROUND_ID);
     if (!g0) return;
-    const shell = new THREE.MeshStandardMaterial({ color: "#c4cede", roughness: 0.5, metalness: 0.3 });
+    const shell = withDetail(new THREE.MeshPhysicalMaterial({ color: "#d3dae4", roughness: 0.55, metalness: 0.25, clearcoat: 0.2 }), "hull");
     for (const a of list) {
       const g = new THREE.Group(); g.name = `airlock:${a.exitId}`;
       const box = (r: { x: number; y: number; width: number; length: number }, y0: number, h: number, m: THREE.Material) => { const c = this.scene({ x: r.x + r.width / 2, y: r.y + r.length / 2 }, y0 + h / 2); const o = new THREE.Mesh(new THREE.BoxGeometry(r.width, h, r.length), m); o.position.copy(c); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-      box(a.rect, -0.02, 0.04, new THREE.MeshStandardMaterial({ color: "#8a94a6", roughness: 0.8 }));
+      box(a.rect, -0.02, 0.04, withDetail(new THREE.MeshStandardMaterial({ color: "#8a94a6", roughness: 0.7, metalness: 0.3 }), "floor"));
       for (const w of a.walls) box(w, 0, AIRLOCK.height, shell);
       box(a.rect, AIRLOCK.height, 0.12, shell);
-      box(a.hatch, 0.05, 2.0, new THREE.MeshStandardMaterial({ color: "#5b6472", roughness: 0.4, metalness: 0.6 }));
+      box(a.hatch, 0.05, 2.0, withDetail(new THREE.MeshStandardMaterial({ color: "#5b6472", roughness: 0.4, metalness: 0.6 }), "brushed"));
       const lamp = box({ x: a.hatch.x + a.hatch.width / 2 - 0.1, y: a.hatch.y + a.hatch.length / 2 - 0.1, width: 0.2, length: 0.2 }, 2.15, 0.12, new THREE.MeshStandardMaterial({ color: inside ? "#34d399" : "#fbbf24", emissive: inside ? "#34d399" : "#fbbf24", emissiveIntensity: 2 }));
       lamp.castShadow = false;
+      // Detail in the module's own frame: local +z points away from the hull.
+      const horiz = a.side === "north" || a.side === "south", S = horiz ? a.rect.width : a.rect.length, D = horiz ? a.rect.length : a.rect.width;
+      const local = new THREE.Group(); local.position.copy(this.scene({ x: a.rect.x + a.rect.width / 2, y: a.rect.y + a.rect.length / 2 }));
+      local.rotation.y = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[a.side];
+      airlockDetail(local, S, D, AIRLOCK.height, -1);
+      g.add(local);
       g0.add(g); this.airlockObjs.push(g);
     }
   }
 
-  // EQUIPMENT UNITS: cabinet, status light, fan (spins while running), repair progress bar, sparks when failed;
-  // exterior solar arrays (tilt to the sun), battery (charge gauge) and radiator.
+  // EQUIPMENT UNITS (M17 models, models.ts): per-system hardware with a status light, spinning fan when
+  // running, sparks when failed, repair progress bar, overheating glow; exterior solar arrays (wings tilt to the
+  // sun), battery bank (charge gauge) and radiator.
   private buildUnits(storeysKey: string) {
     const units = equipmentUnits(this.data!.scenario), key = storeysKey + JSON.stringify(units.map((u) => [u.id, u.floorId, u.rect]));
     if (key === this.unitKey) return;
     this.unitKey = key;
-    for (const u of this.units.values()) disposeTree(u.group);
+    for (const u of this.units.values()) { (u.panel?.userData.dispose as (() => void) | undefined)?.(); disposeTree(u.group); }
     this.units.clear();
     for (const u of units) {
       const parent = this.floor(u.floorId);
@@ -105,43 +154,61 @@ export class Immersive {
       g.position.copy(c);
       g.rotation.y = u.side === "south" ? Math.PI : u.side === "west" ? Math.PI / 2 : u.side === "east" ? -Math.PI / 2 : 0;
       const w = u.side === "west" || u.side === "east" ? u.rect.length : u.rect.width, d = u.side === "west" || u.side === "east" ? u.rect.width : u.rect.length;
-      const body = new THREE.MeshStandardMaterial({ color: u.kind === "radiator" ? "#e8edf3" : u.kind === "battery" ? "#3b4252" : "#7b8798", roughness: 0.45, metalness: 0.5, emissive: "#000000" });
-      const light = new THREE.MeshStandardMaterial({ color: "#34d399", emissive: "#34d399", emissiveIntensity: 2, toneMapped: false });
-      const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.userData.unitId = u.id; g.add(o); return o; };
-      let fan: THREE.Object3D | null = null, bar: THREE.Mesh | null = null, panel: THREE.Object3D | null = null, gauge: THREE.Mesh | null = null;
+      const M = unitMaterials(u.kind), tag = { unitId: u.id };
+      let fan: THREE.Object3D | null = null, bar: THREE.Mesh | null = null, panel: THREE.Object3D | null = null, gauge: THREE.Mesh | null = null, level: THREE.Mesh | null = null;
       if (u.kind === "solar") {
-        mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.6, 10), body, 0, 0.8, 0);
-        panel = new THREE.Group(); panel.position.set(0, 1.7, 0);
-        const cells = new THREE.MeshStandardMaterial({ color: "#1e3a8a", roughness: 0.25, metalness: 0.7, emissive: "#0b1a44" });
-        const p = new THREE.Mesh(new THREE.BoxGeometry(u.rect.width, 0.05, u.rect.length), cells); p.castShadow = true; p.userData.unitId = u.id; panel.add(p);
-        g.add(panel);
-        mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), light, 0, 0.6, 0.12);
-      } else if (u.kind === "battery") {
-        mesh(new THREE.BoxGeometry(u.rect.width, u.height, u.rect.length), body, 0, u.height / 2, 0);
-        gauge = mesh(new THREE.BoxGeometry(u.rect.width * 0.8, 0.08, 0.02), light, 0, u.height * 0.7, u.rect.length / 2 + 0.02);
-      } else if (u.kind === "radiator") {
-        mesh(new THREE.BoxGeometry(u.rect.width, u.height, 0.06), body, 0, u.height / 2 + 0.3, 0);
-        mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), body, -u.rect.width / 2 + 0.2, 0.15, 0); mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), body, u.rect.width / 2 - 0.2, 0.15, 0);
-        mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), light, 0, 0.2, 0.06);
-      } else {
-        mesh(new THREE.BoxGeometry(w, u.height, d), body, 0, u.height / 2, 0);
-        mesh(new THREE.BoxGeometry(0.14, 0.14, 0.03), light, w / 2 - 0.15, u.height - 0.15, d / 2 + 0.02);
-        if (u.kind === "fans" || u.kind === "scrubber" || u.kind === "thermal") {
-          fan = new THREE.Group(); fan.position.set(0, u.height * 0.55, d / 2 + 0.03);
-          const bladeMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", metalness: 0.6, roughness: 0.3 });
-          for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, Math.min(w, u.height) * 0.38, 0.01), bladeMat); b.rotation.z = (i * Math.PI) / 2; b.position.set(0, 0, 0); b.geometry.translate(0, Math.min(w, u.height) * 0.19, 0); fan.add(b); }
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w, u.height) * 0.4, 0.02, 6, 24), bladeMat); fan.add(ring);
-          g.add(fan);
-        } else mesh(new THREE.BoxGeometry(w * 0.6, u.height * 0.3, 0.02), new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#1d4ed8", emissiveIntensity: 0.6 }), 0, u.height * 0.6, d / 2 + 0.015); // display
-        bar = mesh(new THREE.BoxGeometry(w * 0.8, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: "#38bdf8", toneMapped: false }), 0, u.height + 0.12, d / 2);
-        bar.visible = false;
-      }
+        panel = solarArray(g, u.rect.width, u.rect.length, M, tag);
+        const l = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), M.light); l.position.set(0, 0.6, 0.16); l.userData = { ...tag }; g.add(l);
+      } else if (u.kind === "battery") gauge = batteryBank(g, u.rect.width, u.height, u.rect.length, M, tag);
+      else if (u.kind === "radiator") {
+        radiator(g, u.rect.width, u.height, M, tag);
+        const l = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), M.light); l.position.set(0, 0.2, 0.08); l.userData = { ...tag }; g.add(l);
+      } else ({ fan, bar, level } = interiorUnit(g, u.kind, w, u.height, d, M, tag));
       const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(24 * 3), 3));
       const sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: "#ffd166", size: 0.05, toneMapped: false, transparent: true }));
       sparks.position.set(0, u.exterior ? 1.2 : u.height * 0.8, (u.exterior ? 0 : d / 2) + 0.05); sparks.visible = false; g.add(sparks);
       parent.add(g);
-      this.units.set(u.id, { unit: u, group: g, light, fan, bar, sparks, panel, body, gauge, spin: false, failed: false });
+      this.units.set(u.id, { unit: u, group: g, light: M.light, fan, bar, sparks, panel, body: M.body, gauge, level, spin: false, failed: false });
     }
+  }
+
+  // ROOM CONTROL PANELS: screen colour = the room's live status (M15 room-level missions: nominal / caution /
+  // unsafe, purple when isolated); without room-level data, the habitat's overall life-support status.
+  private buildPanels(storeysKey: string) {
+    const s = this.data!.scenario, list = roomPanels(s), key = storeysKey + JSON.stringify(list);
+    if (key !== this.panelKey) {
+      this.panelKey = key;
+      this.panels.forEach((p) => disposeTree(p.group)); this.panels = [];
+      for (const p of list) {
+        const parent = this.floor(p.floorId);
+        if (!parent) continue;
+        const screen = new THREE.MeshStandardMaterial({ color: "#0b1526", emissive: PANEL_COLOR.nominal, emissiveIntensity: 1.2, toneMapped: false });
+        const g = controlPanel(screen); g.name = `panel:${p.zoneId}`;
+        g.position.copy(this.scene(p, PANEL.y));
+        g.rotation.y = { north: 0, south: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 }[p.side]; // face into the room
+        parent.add(g); this.panels.push({ zoneId: p.zoneId, screen, group: g });
+      }
+    }
+    const d = this.data!;
+    for (const p of this.panels) {
+      const r = d.rooms?.find((x) => x.zoneId === p.zoneId);
+      const st = r ? (r.isolated ? "isolated" : nodeStatus(r.values as NV).status) : d.overall ?? "nominal";
+      p.screen.emissive.set(PANEL_COLOR[st]);
+      p.group.userData.status = st;
+    }
+  }
+
+  // COMMUNICATIONS ANTENNA outside the hull, aimed per place.
+  private buildAntenna(storeysKey: string) {
+    const d = this.data!, key = storeysKey + (d.surroundings ?? "orbit") + d.scenario.habitat.width + "x" + d.scenario.habitat.length;
+    if (key === this.antennaKey) return;
+    this.antennaKey = key;
+    if (this.antennaObj) { disposeTree(this.antennaObj); this.antennaObj = null; }
+    const g0 = this.floor(GROUND_ID);
+    if (!g0) return;
+    const a = antenna(new THREE.Vector3(...ANTENNA_AIM[d.surroundings ?? "orbit"]));
+    a.position.copy(this.scene(antennaSpot(d.scenario)));
+    g0.add(a); this.antennaObj = a;
   }
 
   private updateUnits() {
@@ -159,6 +226,7 @@ export class Immersive {
       if (o.sparks) o.sparks.visible = o.failed && o.unit.kind !== "battery";
       if (o.bar) { o.bar.visible = st.progress !== null; if (st.progress !== null) o.bar.scale.x = Math.max(0.02, st.progress); }
       if (o.gauge && st.level !== null) { o.gauge.scale.x = Math.max(0.02, st.level); }
+      if (o.level) o.level.visible = st.state !== "off" && st.state !== "failed"; // recycler sight glass: water present while it runs
       if (o.panel) o.panel.rotation.z = st.state === "running" || st.state === "idle" ? solarTilt(d.sunDir.x, d.sunDir.y) * (o.unit.rect.x < 0 ? 1 : 1) : 0;
       o.group.userData.status = st;
     }
@@ -177,11 +245,11 @@ export class Immersive {
         fig.group.traverse((x) => { x.userData.crewId = c.id; (x as THREE.Mesh).castShadow = false; });
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.36, 24), new THREE.MeshBasicMaterial({ color: healthColor(c.health), toneMapped: false, side: THREE.DoubleSide }));
         ring.rotation.x = -Math.PI / 2; ring.userData.crewId = c.id;
-        o = { fig, ring, floorId: "", at: target, target, path: null, d: 0, len: 0, speed: 1, info: c, heading: 0, walked: 0 };
+        o = { fig, ring, floorId: "", at: target, target, path: null, d: 0, len: 0, speed: 1, info: c, heading: 0, face: 0, walked: 0 };
         this.crew.set(c.id, o);
         this.place(o, target);
       } else if (Math.hypot(target.x - o.target.x, target.y - o.target.y) > 0.05 || target.floorId !== o.target.floorId) {
-        const p = crewPath(d.scenario, o.at, target), len = pathLength(p);
+        const p = this.refine(crewPath(d.scenario, { ...o.at, h: undefined }, target)), len = pathLength(p); // M17: around obstacles
         o.path = p; o.d = 0; o.len = len; o.speed = len / Math.min(Math.max(len / 1.3, 0.6), 4); // real seconds: at most 4 s per move
       }
       o.target = target; o.info = c;
@@ -190,16 +258,21 @@ export class Immersive {
     });
     for (const [id, o] of this.crew) if (!seen.has(id)) { disposeTree(o.ring); o.fig.dispose(); o.fig.group.parent?.remove(o.fig.group); this.crew.delete(id); }
   }
-  private place(o: CrewObj, p: PlanPoint & { heading?: number }, moving = false) {
+  // Placement; while walking the figure turns smoothly towards its heading (at most ≈ 1.5 turns/s) and its
+  // feet follow the stair height (h).
+  private place(o: CrewObj, p: PlanPoint & { heading?: number }, moving = false, dt = 0) {
     const g = this.floor(p.floorId);
     if (!g) return;
     if (o.floorId !== p.floorId) { g.add(o.fig.group); g.add(o.ring); o.floorId = p.floorId; }
     const v = this.scene(p);
-    o.at = { floorId: p.floorId, x: p.x, y: p.y };
+    o.at = { floorId: p.floorId, x: p.x, y: p.y, h: p.h };
     if (p.heading !== undefined) o.heading = p.heading;
+    const diff = Math.atan2(Math.sin(o.heading - o.face), Math.cos(o.heading - o.face));
+    o.face = dt > 0 ? o.face + Math.sign(diff) * Math.min(Math.abs(diff), dt * 9) : o.heading;
     const posture = moving ? "stand" : POSTURE[o.info.activity];
-    o.fig.pose(v.x, 0, v.z, o.heading, moving ? 0.5 * Math.sin(o.walked * Math.PI * 1.8) : 0, posture, this.time);
-    o.ring.position.set(v.x, 0.03, v.z);
+    const y = p.h ?? 0;
+    o.fig.pose(v.x, y, v.z, o.face, moving ? 0.5 * Math.sin(o.walked * Math.PI * 1.8) : 0, posture, this.time);
+    o.ring.position.set(v.x, y + 0.03, v.z);
   }
 
   // EFFECTS that follow the simulation: smoke and haze per room, flames, breach venting, failure sparks.
@@ -299,9 +372,9 @@ export class Immersive {
       if (o.path) {
         o.d += o.speed * dt; o.walked += o.speed * dt;
         const p = along(o.path, o.d);
-        this.place(o, p, !p.done);
+        this.place(o, p, !p.done, dt);
         if (p.done) { o.path = null; this.place(o, o.target); }
-      } else if (o.info.activity === "exercise" || o.info.activity === "work" || o.info.activity === "repair") this.place(o, { ...o.at, heading: o.heading });
+      } else if (o.info.activity === "exercise" || o.info.activity === "work" || o.info.activity === "repair") this.place(o, { ...o.at, heading: o.heading }, false, dt);
     }
     if (this.flames) {
       this.flames.cones.forEach((c, i) => { const f = 0.85 + 0.3 * Math.abs(Math.sin(T * (7 + i * 3) + i)); c.scale.set(1, f, 1); c.position.y = 0.5 * f; });
@@ -335,12 +408,17 @@ export class Immersive {
   unitInfo(id: string) { const u = this.units.get(id); return u ? { unit: u.unit, status: u.group.userData.status as ReturnType<typeof unitStatus> | undefined } : null; }
   crewWorld(id: string): THREE.Vector3 | null { const o = this.crew.get(id); if (!o) return null; const v = new THREE.Vector3(); o.fig.group.getWorldPosition(v); return v; }
   // Units on a storey in scene X/Z (for V in the walkthrough).
+  // Crew figures on a storey in scene X/Z (doors open for them while the user walks, M17).
+  crewOn(floorId: string) { return [...this.crew.values()].filter((o) => o.floorId === floorId).map((o) => ({ x: o.fig.group.position.x, z: o.fig.group.position.z })); }
+  panelStatus(zoneId: string) { return (this.panels.find((p) => p.zoneId === zoneId)?.group.userData.status as string | undefined) ?? null; }
   unitsOn(floorId: string) { return [...this.units.values()].filter((u) => u.unit.floorId === floorId).map((u) => ({ id: u.unit.id, kind: u.unit.kind, label: u.unit.label, x: u.group.position.x, z: u.group.position.z })); }
 
   dispose() {
     for (const u of this.units.values()) disposeTree(u.group);
     for (const o of this.crew.values()) { disposeTree(o.ring); o.fig.group.parent?.remove(o.fig.group); o.fig.dispose(); }
-    this.fx.forEach(disposeTree); this.airlockObjs.forEach(disposeTree);
+    this.fx.forEach(disposeTree); this.airlockObjs.forEach(disposeTree); this.panels.forEach((p) => disposeTree(p.group));
+    if (this.antennaObj) disposeTree(this.antennaObj);
+    for (const u of this.units.values()) (u.panel?.userData.dispose as (() => void) | undefined)?.();
     if (this.flames) disposeTree(this.flames.group);
     if (this.vent) disposeTree(this.vent.points);
     for (const s of this.streams) disposeTree(s.points);

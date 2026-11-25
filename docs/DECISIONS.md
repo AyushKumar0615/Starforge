@@ -253,3 +253,15 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 - **Earth as an analog test site** (environment, surroundings and destination) with illustrative climate and solar factor.
 
 **Reason:** the M16 brief (immersive 3D reflecting the actual simulation, interaction, crew, environments) with the project rules: same habitat data for 2D and 3D, no fake functionality, no paid assets or services, previous milestones preserved.
+
+
+## D-032 — Realistic 3D and immersive environment (M17)
+
+**Decision:**
+- **Procedural textures, not downloaded assets**: all surface detail is generated in code from deterministic tileable noise (no files to license, download or host; nothing paid). One packed texture per surface kind (normal, albedo, roughness).
+- **World-space triplanar mapping via a small, tested shader patch** on Three.js's own materials, because the architecture is instanced unit boxes whose UVs stretch; the patch is verified against `THREE.ShaderLib` so a Three.js upgrade that moves an anchor fails a test instead of silently dropping detail.
+- **Detail without draw-call growth**: furniture gains pieces inside the same instanced meshes; separate models merge static parts per material (`Kit`); figures merge per moving part.
+- **Crew routing is visual only** (occupancy grid + A*), separate from the evacuation engine and every check.
+- **No real-time GI claim**: bounce light stays approximated (hemisphere + reflection map + GTAO on High) and is documented as such.
+
+**Reason:** the M17 brief (realistic models, materials, lighting, planets, immersion) within the project rules: zero budget, no new dependencies, previous milestones and saved data unchanged, measurable acceptance criteria.

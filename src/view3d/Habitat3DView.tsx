@@ -13,14 +13,17 @@ import { toScene, VIEW3D } from "./coords";
 import { AIR_METRIC_LABEL, AIR_METRICS, airColor, type AirMetric } from "./atmosphereView";
 import type { NodeValues } from "../sim/atmosphere";
 import { doorColliders, doorTarget, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
-import { groundShades, LIGHTING, LIGHTING_LABEL, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
+import { groundShades, LIGHTING, LIGHTING_LABEL, milkyWay, starColours, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
 import { CROUCH, exitDistanceAt, GAIT, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type Gravity, type NavWorld, type Transfer } from "./navigation";
 import { atExit, drillResult, nearestLights, roomAt, SIM_LABEL, simState, sunAt, type SimMode } from "./simulation";
 import type { LsState, Reading, Status } from "../sim/lifeSupport";
 import { makeAstronaut, swing } from "./astronaut";
-import { craters, SKY, terrainHeight } from "./terrain";
+import { craters, MOONS, ROCK_COUNT, rocks, SKY, terrainHeight } from "./terrain";
+import { colourTexture, earthData, moonData, setDetail as setSurface, withDetail } from "./materials";
+import { prng } from "../optimize/prng";
 import { EQUIPMENT, equipmentOf, nearestEquipment, statusColor, zoneOfItem, type EquipmentAction } from "./equipment";
 import { Immersive } from "./immersiveScene";
+import { BOOM, boomLength } from "./crewNav";
 import { equipmentUnits, extendWorld, unitCommand, unitStatus, type UnitKind } from "./immersive";
 import type { ImmersiveInput } from "./immersiveInput";
 import type { MissionAction } from "../mission/mission";
@@ -84,7 +87,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; lamp: THREE.PointLight; grid: THREE.GridHelper;
-    ground: THREE.Mesh; stars: THREE.Points; sky: THREE.Mesh; sunDisc: THREE.Mesh; earth: THREE.Mesh; pmrem: THREE.PMREMGenerator; envTex: THREE.Texture | null; materials: MaterialSet; leafMat: THREE.MeshStandardMaterial; pool: THREE.PointLight[]; shadowDirty: boolean;
+    ground: THREE.Mesh; rockField: THREE.InstancedMesh; dust: THREE.Points; moon: THREE.Mesh; stars: THREE.Points; sky: THREE.Mesh; sunDisc: THREE.Mesh; earth: THREE.Mesh; pmrem: THREE.PMREMGenerator; envTex: THREE.Texture | null; materials: MaterialSet; leafMat: THREE.MeshStandardMaterial; pool: THREE.PointLight[]; shadowDirty: boolean;
     panels: { x: number; y: number; z: number; floorId: string; zoneId: string }[];
     floors: Map<string, FloorObjects>; chain: THREE.Line | null; outline: THREE.LineSegments | null; composer: EffectComposer | null; clip: THREE.Plane[]; render: () => void;
   } | null>(null);
@@ -127,6 +130,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const commandAt = (kind: UnitKind) => unitCommand(kind, lifeRef.current.state, immInputRef.current?.repairs ?? []);
   const [thirdPerson, setThirdPerson] = useState(false);
   const [roomsOff, setRoomsOff] = useState<string[]>([]);
+  const roomsHere = floorScenario(scenario, floorId).zones; // M17: room light controls for the edited storey
+  const floorName = fs.find((f) => f.id === floorId)?.name ?? "";
   const [hud, setHud] = useState<Hud | null>(null);
   const multi = fs.length > 1;
   // Simulation mode overrides lighting, doors and lifts while active.
@@ -215,14 +220,30 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     scene.add(grid);
     // Planetary terrain (geometry rebuilt for the place and building size: see the environment effect).
     const groundGeo = new THREE.BufferGeometry();
-    const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ color: "#8a8d93", roughness: 1, metalness: 0, vertexColors: true }));
+    // M17: procedural surface detail (regolith / sand / grass, switched per place) and a boulder field.
+    const ground = new THREE.Mesh(groundGeo, withDetail(new THREE.MeshStandardMaterial({ color: "#8a8d93", roughness: 1, metalness: 0, vertexColors: true }), "regolith"));
+    const rockGeo = new THREE.IcosahedronGeometry(1, 1);
+    { const rp = rockGeo.attributes.position, rnd = prng(5); for (let i = 0; i < rp.count; i++) rp.setXYZ(i, rp.getX(i) * (0.8 + 0.35 * rnd()), rp.getY(i) * (0.8 + 0.35 * rnd()), rp.getZ(i) * (0.8 + 0.35 * rnd())); rockGeo.computeVertexNormals(); }
+    const rockField = new THREE.InstancedMesh(rockGeo, withDetail(new THREE.MeshStandardMaterial({ color: "#8a8d93", roughness: 0.95, metalness: 0 }), "regolith", 1.5), ROCK_COUNT.mars);
+    rockField.name = "rocks"; rockField.castShadow = true; rockField.receiveShadow = true; rockField.count = 0;
+    scene.add(rockField);
+    // Drifting dust outside on Mars (an environmental animation; hidden elsewhere).
+    const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(500 * 3), 3));
+    const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: "#d9a57a", size: 0.05, transparent: true, opacity: 0.45, depthWrite: false }));
+    dust.name = "dust"; dust.visible = false; dust.frustumCulled = false; scene.add(dust);
     ground.receiveShadow = true;
     ground.name = "ground";
     scene.add(ground);
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.Float32BufferAttribute(starPositions(1500, 1), 3));
-    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: "#dfe8ff", size: 1.2, sizeAttenuation: false, fog: false }));
+    // M17: coloured stars of varied brightness, a Milky Way band of faint stars, and a few bright ones (larger).
+    const starGeo = new THREE.BufferGeometry(), band = milkyWay(3000, 1);
+    starGeo.setAttribute("position", new THREE.Float32BufferAttribute([...starPositions(1500, 1), ...band], 3));
+    starGeo.setAttribute("color", new THREE.Float32BufferAttribute([...starColours(1500), ...Array.from(starColours(3000, 19), (v) => v * 0.6)], 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 1.2, sizeAttenuation: false, fog: false, vertexColors: true }));
     stars.name = "stars";
+    const brightGeo = new THREE.BufferGeometry();
+    brightGeo.setAttribute("position", new THREE.Float32BufferAttribute(starPositions(90, 1, 23), 3));
+    brightGeo.setAttribute("color", new THREE.Float32BufferAttribute(Array.from(starColours(90, 29), (v) => Math.min(1, v * 2.5)), 3));
+    stars.add(new THREE.Points(brightGeo, new THREE.PointsMaterial({ size: 2.4, sizeAttenuation: false, fog: false, vertexColors: true })));
     scene.add(stars);
     // Sky dome (vertex-coloured gradient), sun disc and Earth (from the Moon, or below in orbit).
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
@@ -232,19 +253,16 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), new THREE.MeshBasicMaterial({ color: "#fff6d8", fog: false, toneMapped: false }));
     sunDisc.name = "sun-disc";
     scene.add(sunDisc);
-    const earthGeo = new THREE.SphereGeometry(1, 64, 32);
-    // Oceans with deterministic land and cloud patches (vertex colours), lit by the sun.
-    const ep = earthGeo.attributes.position, ec: number[] = [];
-    for (let i = 0; i < ep.count; i++) {
-      const x = ep.getX(i), y = ep.getY(i), z = ep.getZ(i);
-      const land = Math.sin(x * 4.1 + z * 2.3) + Math.sin(y * 5.7 - x * 1.9) > 1.1, cloud = Math.sin(x * 9.3 + y * 7.1) * Math.sin(z * 8.2) > 0.55, ice = Math.abs(y) > 0.86;
-      const c = cloud || ice ? [0.92, 0.94, 0.97] : land ? [0.32, 0.45, 0.24] : [0.09, 0.24, 0.52];
-      ec.push(...c);
-    }
-    earthGeo.setAttribute("color", new THREE.Float32BufferAttribute(ec, 3));
-    const earth = new THREE.Mesh(earthGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, fog: false }));
+    // M17: Earth with a generated surface texture (oceans, continents, ice, clouds) and an atmosphere rim; the
+    // Moon (from the Earth site) or Phobos (from Mars) with a generated surface.
+    const earthTex = colourTexture(earthData(), 256, 128), moonTex = colourTexture(moonData(), 128, 64);
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshStandardMaterial({ map: earthTex, roughness: 0.75, metalness: 0, fog: false }));
     earth.name = "earth";
+    earth.add(new THREE.Mesh(new THREE.SphereGeometry(1.035, 48, 24), new THREE.MeshBasicMaterial({ color: "#6fb3ff", transparent: true, opacity: 0.28, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })));
     scene.add(earth);
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshStandardMaterial({ map: moonTex, roughness: 1, metalness: 0, fog: false }));
+    moon.name = "moon"; moon.visible = false;
+    scene.add(moon);
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
     camera.add(lamp);
     scene.add(camera);
@@ -252,7 +270,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     controls.minDistance = 1;
     const materials = makeMaterialSet();
     const leafMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.35, metalness: 0.6 });
-    const t = { renderer, scene, camera, controls, sun, hemi, lamp, pool, grid, ground, stars, sky, sunDisc, earth, pmrem, envTex: null as THREE.Texture | null, materials, leafMat, shadowDirty: true, panels: [] as { x: number; y: number; z: number; floorId: string; zoneId: string }[], floors: new Map<string, FloorObjects>(), chain: null as THREE.Line | null, outline: null as THREE.LineSegments | null, composer: null as EffectComposer | null, clip: [] as THREE.Plane[], render: () => {} };
+    const t = { renderer, scene, camera, controls, sun, hemi, lamp, pool, grid, ground, rockField, dust, moon, stars, sky, sunDisc, earth, pmrem, envTex: null as THREE.Texture | null, materials, leafMat, shadowDirty: true, panels: [] as { x: number; y: number; z: number; floorId: string; zoneId: string }[], floors: new Map<string, FloorObjects>(), chain: null as THREE.Line | null, outline: null as THREE.LineSegments | null, composer: null as EffectComposer | null, clip: [] as THREE.Plane[], render: () => {} };
     t.render = () => {
       const v = view.current, spec = modeSpec(v.mode);
       const lay = v.walking ? { ...v.layers, roof: true, ceilings: true } : v.layers;
@@ -313,7 +331,9 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       for (const fo of t.floors.values()) { fo.structure?.dispose(); fo.overlays?.dispose(); fo.leaves?.geometry.dispose(); }
       imm.current?.dispose(); imm.current = null;
       materials.dispose(); leafMat.dispose();
-      ground.geometry.dispose(); (ground.material as THREE.Material).dispose(); starGeo.dispose(); (stars.material as THREE.Material).dispose();
+      ground.geometry.dispose(); (ground.material as THREE.Material).dispose(); starGeo.dispose(); (stars.material as THREE.Material).dispose(); brightGeo.dispose();
+      rockGeo.dispose(); (rockField.material as THREE.Material).dispose(); dustGeo.dispose(); (dust.material as THREE.Material).dispose(); earthTex.dispose(); moonTex.dispose();
+      [moon, ...earth.children].forEach((m) => { (m as THREE.Mesh).geometry.dispose(); ((m as THREE.Mesh).material as THREE.Material).dispose(); });
       if (t.chain) disposeObject(t.chain);
       if (t.outline) disposeObject(t.outline);
       t.composer?.dispose();
@@ -483,6 +503,12 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     if (t.scene.fog) (t.scene.fog as THREE.Fog).color.set(S.fog).multiplyScalar(surroundings === "earth" ? 0.06 + 0.94 * sunAt(hour).daylight : 1); // M16: Earth's haze follows its sky
     t.ground.visible = !!S.ground;
     if (S.ground) (t.ground.material as THREE.MeshStandardMaterial).color.set(S.ground);
+    const kind = surroundings === "mars" ? "sand" : surroundings === "earth" ? "grass" : "regolith";
+    setSurface(t.ground.material as THREE.Material, kind);
+    setSurface(t.rockField.material as THREE.Material, surroundings === "earth" ? "regolith" : kind, 1.5);
+    (t.rockField.material as THREE.MeshStandardMaterial).color.set(surroundings === "mars" ? "#7a4a32" : surroundings === "earth" ? "#8b8478" : "#77797e");
+    t.rockField.visible = !!S.ground;
+    t.dust.visible = surroundings === "mars";
     t.grid.visible = S.grid;
     t.stars.visible = S.stars;
     placeSun();
@@ -506,6 +532,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     }
     t.sky.geometry.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     t.earth.visible = !!K.earth;
+    t.moon.visible = !!MOONS[surroundings];
   }
   // Reflection map from the current sky, sun and two soft overhead "interior light" panels (replaces the
   // generic room environment), so glass and metal reflect the actual surroundings. Regenerated on change.
@@ -546,6 +573,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     t.sunDisc.visible = d.y > -0.02;
     const K = SKY[surroundings].earth;
     if (K) { const ed = far * (surroundings === "orbit" ? 1.1 : 0.95); t.earth.position.set(K.dir[0] * ed, bottom + K.dir[1] * ed, K.dir[2] * ed); t.earth.scale.setScalar(ed * K.size); }
+    const Mn = MOONS[surroundings];
+    if (Mn) { const md = far * 0.95; t.moon.position.set(Mn.dir[0] * md, bottom + Mn.dir[1] * md, Mn.dir[2] * md); t.moon.scale.set(md * Mn.size, md * Mn.size * Mn.squash, md * Mn.size); (t.moon.material as THREE.MeshStandardMaterial).color.set(Mn.color); }
   }
   // MISSION MARKERS (M13): fire (orange beacon with a flickering light), failed equipment (red beacon over the
   // room that holds it), hull breach (red beacon on the hull). Rebuilt only when the marker list changes.
@@ -587,15 +616,18 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   // M16 IMMERSIVE LAYER: equipment, airlocks, crew figures and effects follow the live input; one animation loop
   // (≈ 30 frames/s) while the view is shown, animations are on and no walkthrough runs (it animates itself).
   const sunNow = sunAt(hour).dir;
+  // M16/M17: the walk world (airlocks walkable, units solid); also routes crew figures around obstacles.
+  const walkWorld = useMemo(() => extendWorld(navWorld(scenario, storeys), scenario, equipmentUnits(scenario)), [scenario, storeys]);
   const storeysKey = storeys.map((x) => x.floor.id).join(",");
   useEffect(() => {
     const t = three.current, I = imm.current;
     if (!t || !I) return;
     const input = immersive ?? { spatial: false, inMission: false, generationKW: 0, batteryFrac: 0, repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null };
     I.selected = crewSel;
-    I.setData({ ...input, scenario, ls: immersive ? life.state : null, wallHeight: walls.wallHeight, sunDir: { x: sunNow.x, y: sunNow.y } }, storeysKey);
+    I.setNav(walkWorld);
+    I.setData({ ...input, scenario, ls: immersive ? life.state : null, wallHeight: walls.wallHeight, sunDir: { x: sunNow.x, y: sunNow.y }, surroundings, overall: life.status }, storeysKey);
     t.render();
-  }, [immersive, life.state, storeys, hour, walls.wallHeight, crewSel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [immersive, life.state, life.status, storeys, hour, walls.wallHeight, crewSel, surroundings, walkWorld]); // eslint-disable-line react-hooks/exhaustive-deps
   const followRef = useRef<string | null>(null);
   followRef.current = follow ? crewSel : null;
   const followStep = () => {
@@ -609,7 +641,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     let raf = 0, last = performance.now(), acc = 0;
     const tick = (now: number) => {
       acc += Math.min((now - last) / 1000, 0.1); last = now;
-      if (acc >= 1 / 30) { imm.current?.animate(acc); followStep(); three.current?.render(); acc = 0; }
+      if (acc >= 1 / 30) { imm.current?.animate(acc); stepAmbient(acc); followStep(); three.current?.render(); acc = 0; }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -726,8 +758,37 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     g.computeVertexNormals();
     t.ground.geometry.dispose();
     t.ground.geometry = g;
+    // Boulders sit on the terrain (half buried), deterministic per place and building size.
+    const field = rocks(surroundings, 31, R2 * 0.9, pad, list), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    field.forEach((rk, i) => {
+      const y = terrainHeight(surroundings, rk.x, rk.z, pad, list);
+      m.compose(new THREE.Vector3(rk.x, y + rk.s * rk.flat * 0.35, rk.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rk.ry), new THREE.Vector3(rk.s, rk.s * rk.flat, rk.s * 1.2));
+      t.rockField.setMatrixAt(i, m);
+    });
+    t.rockField.count = field.length; t.rockField.instanceMatrix.needsUpdate = true; t.rockField.computeBoundingSphere();
+    t.rockField.position.y = t.ground.position.y;
+    // Dust volume around the habitat (Mars).
+    const dp = t.dust.geometry.attributes.position as THREE.BufferAttribute, rnd = prng(41);
+    for (let i = 0; i < dp.count; i++) dp.setXYZ(i, (rnd() - 0.5) * r * 3, rnd() * 4, (rnd() - 0.5) * r * 3);
+    dp.needsUpdate = true; t.dust.userData.r = r * 1.5;
   }
   useEffect(() => { if (visible) three.current?.render(); else setMotion(null); }, [visible]);
+  // Subtle environmental animation (M17): Earth turns slowly; Martian dust drifts on the wind and wraps around.
+  function stepAmbient(dt: number) {
+    const t = three.current;
+    if (!t) return;
+    t.earth.rotation.y += dt * 0.01;
+    if (!t.dust.visible) return;
+    const a = t.dust.geometry.attributes.position as THREE.BufferAttribute, R = (t.dust.userData.r as number) ?? 20;
+    for (let i = 0; i < a.count; i++) {
+      let x = a.getX(i) + dt * (0.9 + (i % 7) * 0.08), y = a.getY(i) + Math.sin(i + x * 0.7) * dt * 0.15;
+      if (x > R) x -= 2 * R;
+      if (y < 0 || y > 4) y = (i % 40) / 10;
+      a.setXY(i, x, y);
+    }
+    a.needsUpdate = true;
+    t.dust.position.y = t.ground.position.y;
+  }
 
   // Selected furniture: outline its bounds (in its storey's group); dropped when the selection moves elsewhere.
   useEffect(() => { if (item?.zoneId && item.zoneId !== selectedId) setItem(null); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -778,7 +839,10 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       for (const d of st.structure.doors) {
         const k = leafKey(st.floor.id, d), cur = openness.current.get(k) ?? 1;
         const a = astro.current, here = a && a.floorId === st.floor.id ? a : null;
-        const next = stepDoor(cur, doorTarget(d, here, doorModeRef.current, isolatedRef.current.has(d.zoneId) ? "closed" : doorOverride.current.get(k)), dt);
+        const ov = isolatedRef.current.has(d.zoneId) ? "closed" : doorOverride.current.get(k);
+        // M17: in automatic mode a door also opens for a crew figure walking through it.
+        const target = Math.max(doorTarget(d, here, doorModeRef.current, ov), ...(here ? (imm.current?.crewOn(st.floor.id) ?? []).map((c) => doorTarget(d, c, doorModeRef.current, ov)) : []));
+        const next = stepDoor(cur, target, dt);
         if (next !== cur) { openness.current.set(k, next); changed = true; moving = true; }
       }
       if (changed && fo) placeLeaves(st, fo);
@@ -833,7 +897,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     // Walking starts on the edited storey (beside the exit or a stair landing) and can change storey by
     // stair, ladder or lift; route following runs along the whole cross-storey route.
     const sts = storeysRef.current, start = sts.find((x) => x.floor.id === floorId) ?? sts[0];
-    const world: NavWorld = extendWorld(navWorld(scenario, sts), scenario, equipmentUnits(scenario)); // M16: airlocks walkable, units solid
+    const world: NavWorld = walkWorld; // M16: airlocks walkable, units solid
     const unitNear = (p: { floorId: string; x: number; z: number }) => { let best: { id: string; kind: UnitKind; label: string } | null = null, bd = 1.7; for (const u of imm.current?.unitsOn(p.floorId) ?? []) { const dd = Math.hypot(u.x - p.x, u.z - p.z); if (dd < bd) { bd = dd; best = u; } } return best; };
     const eyeOf = (id: string) => Math.min(WALK.eye, (sts.find((x) => x.floor.id === id)?.structure.wallHeight ?? 2.4) - 0.25);
     const leavesOf = (id: string) => sts.find((x) => x.floor.id === id)?.structure.doors ?? [];
@@ -850,7 +914,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     astro.current = motion.kind === "walk" ? a : null;
     let ride: { tr: Transfer; d: number; length: number } | null = null;
     const pts = motion.kind === "route" ? chainPoints(scenario, routeOf(motion.zoneId) ?? [], (id) => sts.find((x) => x.floor.id === id)?.floor.elevation ?? 0).map((p) => ({ ...p, y: p.y - VIEW3D.routeLift })) : [];
-    let d = 0, last = performance.now(), raf = 0, hudAt = 0;
+    let d = 0, last = performance.now(), raf = 0, hudAt = 0, boom: number = BOOM.length, thirdWas = false;
     const pathLen = (p: { x: number; y: number; z: number }[]) => p.slice(1).reduce((m, q, i) => m + Math.hypot(q.x - p[i].x, q.y - p[i].y, q.z - p[i].z), 0);
     const startRide = (dir: 1 | -1) => {
       const tr = transfer(world, a, dir, simAtStart.liftsWork);
@@ -916,15 +980,24 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       avatar.group.visible = third;
       if (third) {
         const feet = camY - eyeOf(a.floorId) - headBob(a.walked, gravityRef.current);
-        avatar.pose(a.x, feet, a.z, a.yaw, swing(a.walked, gait.stride, Math.hypot(a.vx, a.vz) > 0.1));
+        avatar.pose(a.x, feet, a.z, a.yaw, swing(a.walked, gait.stride, Math.hypot(a.vx, a.vz) > 0.1), crouch ? "crouch" : "stand", now / 1000);
         const fwd = { x: -Math.sin(a.yaw), z: -Math.cos(a.yaw) };
-        t.camera.position.set(a.x - fwd.x * 2.6, feet + 2.2, a.z - fwd.z * 2.6);
+        // M17: the boom shortens at once when a wall is behind the astronaut and eases back out; the camera
+        // follows with damping (no clipping into walls in small rooms).
+        const fl = world.floors.get(a.floorId), back = { x: -fwd.x, z: -fwd.z };
+        const want = fl ? boomLength(fl.index, a, back, BOOM.length) : BOOM.length;
+        boom = want < boom ? want : boom + (want - boom) * Math.min(1, dt * 3);
+        const goal = new THREE.Vector3(a.x + back.x * boom, feet + Math.min(BOOM.height, eyeOf(a.floorId) + 0.5), a.z + back.z * boom);
+        if (!thirdWas) t.camera.position.copy(goal); else t.camera.position.lerp(goal, Math.min(1, dt * 12));
+        thirdWas = true;
         t.camera.lookAt(a.x, feet + 1.4, a.z);
       } else {
+        thirdWas = false;
         t.camera.position.set(a.x, camY, a.z);
         t.camera.rotation.set(pitch, a.yaw, 0, "YXZ");
       }
       imm.current?.animate(dt);
+      stepAmbient(dt);
       t.render();
       raf = requestAnimationFrame(frame);
     };
@@ -1098,6 +1171,13 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
                 {simNow.message && <p className="hint">{simNow.message}</p>}
                 <label>Local time {String(Math.floor(hour)).padStart(2, "0")}:{hour % 1 ? "30" : "00"} (sun) <input type="range" min={0} max={23.5} step={0.5} value={hour} onChange={(e) => setHour(Number(e.target.value))} disabled={effLighting !== "day"} /></label>
                 <label>Doors <select value={doorMode} disabled={!!simNow.doorMode} onChange={(e) => { doorOverride.current.clear(); setDoorMode(e.target.value as DoorMode); }}><option value="auto">Automatic (open on approach)</option><option value="open">All open</option><option value="closed">All closed</option></select></label>
+              </fieldset>
+              <fieldset><legend>Room lights ({floorName})</legend>
+                <div className="view3d-roomlights">
+                  {roomsHere.map((z) => <label key={z.id}><input type="checkbox" checked={!roomsOff.includes(z.id)} onChange={() => setRoomsOff((r) => (r.includes(z.id) ? r.filter((x) => x !== z.id) : [...r, z.id]))} /> {z.name}</label>)}
+                </div>
+                <div className="view3d-row"><button type="button" onClick={() => setRoomsOff((r) => r.filter((x) => !roomsHere.some((z) => z.id === x)))}>All on</button><button type="button" onClick={() => setRoomsOff((r) => [...new Set([...r, ...roomsHere.map((z) => z.id)])])}>All off</button></div>
+                <p className="hint">Display only (G toggles the room you stand in). Emergency lighting overrides colours.</p>
               </fieldset>
               <fieldset><legend>Rendering</legend>
                 <label>Quality <select value={quality} onChange={(e) => setQuality(e.target.value as Quality)}><option value="low">Low (no shadows)</option><option value="medium">Medium (shadows)</option><option value="high">High (shadows + ambient occlusion)</option></select></label>

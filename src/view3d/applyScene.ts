@@ -3,6 +3,7 @@ import type { Box } from "./coords";
 import type { LayerKey, Overlay } from "./modes";
 import { COLORS, type SceneModel } from "./sceneModel";
 import type { Layer, Mat, Part, Structure } from "./structure";
+import { withDetail } from "./materials";
 
 // THREE.JS ADAPTER (ORBITAL M8, advanced 3D). Two independent builds:
 // - applyStructure: architecture parts → one InstancedMesh per (layer, material[, hull side]) with
@@ -59,23 +60,26 @@ const disposeAll = (group: THREE.Object3D) => group.traverse((o) => {
 
 // Physically based look per material class (restrained: matte walls, brushed metal, clear glass).
 // Lights and exit signs are unlit so they read as glowing; they still take per-instance colours.
+// M17: every lit class carries procedural surface detail (materials.ts: normal, albedo and roughness variation,
+// world-space triplanar, so instanced boxes of any size get the same real-world texel size).
 export function makeMaterials(): Record<Mat, THREE.Material> {
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ color: "#ffffff", ...p });
   return {
-    slab: std({ roughness: 0.95, metalness: 0 }),
-    floor: std({ roughness: 0.65, metalness: 0.05 }),
+    slab: withDetail(std({ roughness: 0.95, metalness: 0 }), "slab"),
+    floor: withDetail(std({ roughness: 0.6, metalness: 0.15 }), "floor"),
     // M12: coated hull panels and soft-sheen fabrics (physically based, still one material per class).
-    hull: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.45, metalness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
-    wall: std({ roughness: 0.85, metalness: 0 }),
-    trim: std({ roughness: 0.4, metalness: 0.5 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false, clearcoat: 1, envMapIntensity: 1.5 }),
-    metal: std({ roughness: 0.32, metalness: 0.85 }),
-    fabric: new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.95, metalness: 0, sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color("#ffffff") }),
-    plastic: std({ roughness: 0.5, metalness: 0 }),
+    hull: withDetail(new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.25, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.3, sheenRoughness: 0.6, sheenColor: new THREE.Color("#ffffff") }), "hull"),
+    wall: withDetail(std({ roughness: 0.8, metalness: 0.02 }), "panel"),
+    trim: withDetail(std({ roughness: 0.35, metalness: 0.75 }), "brushed"),
+    // M17: thicker-looking glazing: index of refraction, a faint blue-green edge tint, strong reflections.
+    glass: new THREE.MeshPhysicalMaterial({ color: "#e6f4ff", roughness: 0.03, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.52, reflectivity: 0.6, specularIntensity: 1, envMapIntensity: 1.8 }),
+    metal: withDetail(std({ roughness: 0.3, metalness: 0.9 }), "brushed"),
+    fabric: withDetail(new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.95, metalness: 0, sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color("#ffffff") }), "fabric"),
+    plastic: withDetail(std({ roughness: 0.45, metalness: 0 }), "plastic"),
     plant: std({ roughness: 0.8, metalness: 0, emissive: new THREE.Color("#0b3d1c") }),
     light: new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }),
     exit: new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }),
-    emergency: std({ roughness: 0.5, metalness: 0.1, emissive: new THREE.Color("#3a0606") }),
+    emergency: withDetail(std({ roughness: 0.5, metalness: 0.1, emissive: new THREE.Color("#3a0606") }), "plastic"),
   };
 }
 
@@ -88,7 +92,8 @@ const PICKABLE = new Set<Layer>(["floor", "walls", "doors", "ceilings", "furnitu
 // between all storeys, so 10 storeys use 15 materials instead of 150; modes fade every storey together.
 export type MaterialSet = { materials: Record<Mat, THREE.Material>; roof: THREE.Material; ceiling: THREE.Material; dispose: () => void };
 export function makeMaterialSet(): MaterialSet {
-  const materials = makeMaterials(), roof = materials.hull.clone(), ceiling = materials.wall.clone();
+  // (Clones do not keep the shader patch, so the faded roof and ceiling copies get their own detail.)
+  const materials = makeMaterials(), roof = withDetail(materials.hull.clone() as THREE.MeshPhysicalMaterial, "hull"), ceiling = withDetail(materials.wall.clone() as THREE.MeshStandardMaterial, "panel");
   return { materials, roof, ceiling, dispose: () => [...Object.values(materials), roof, ceiling].forEach((m) => m.dispose()) };
 }
 
