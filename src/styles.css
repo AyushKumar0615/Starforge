@@ -431,3 +431,9 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .m-percrew { margin: 6px 0; font-size: 12px; }
 .air-metric select { font-size: 12px; padding: 1px 4px; margin-left: 4px; }
 .m-panel table { width: 100%; }
+/* M18: 3D simulation layer toggles and the experiment watch table */
+.air-layers { display: inline-block; margin-left: 6px; }
+.air-layers summary { cursor: pointer; }
+.air-layers fieldset { display: flex; flex-wrap: wrap; gap: 2px 10px; border: 0; margin: 0; padding: 4px 0 0; }
+.m-watch { margin: 4px 0; }
+.m-watch td:first-child { white-space: normal; }

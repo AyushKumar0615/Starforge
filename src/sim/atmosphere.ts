@@ -1,7 +1,7 @@
 import { allZones, floorsOf, GROUND_ID, servedFloors } from "../domain/building";
-import { doorSegment } from "../domain/egress";
+import { doorSegment, exitWall } from "../domain/egress";
 import type { HabitatScenario, ZoneType } from "../domain/types";
-import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
+import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
 
 // SPATIAL LIFE SUPPORT (M15, pure, deterministic). A ZONAL model: every room is a well-mixed node, plus one
 // circulation node ("hall") per storey for the floor space outside rooms. Nodes are linked through each room's
@@ -23,20 +23,53 @@ export const ATMOS = {
   hallMinShare: 0.1, // a storey's hall is at least 10 % of its volume
   overheatC: 45, overheatS: 1800, // equipment in a room above 45 °C for 30 min fails (cascade, M15)
 };
+// M18 PHYSICS (prototype assumptions, see docs/M18_PHYSICS.md). Active only for missions created with
+// ops.physics (older missions replay on the M15 model unchanged).
+//  - Hull breach: compressible orifice flow (choked below the critical pressure ratio) through a hole of
+//    `breachCm2`, towards the outside pressure; replaces M15's fixed 5 %/h loss.
+//  - Airlocks: one node per exterior exit (sealed pressure hatches: no leak when shut); the inner hatch is a
+//    link to the room or circulation at the exit, the outer hatch an orifice to the outside.
+//  - Equipment heat in the room that holds it; with thermal control running, cold plates take `coldPlate` of
+//    it straight into the coolant loop. Air-side thermal control reaches the other rooms only through the
+//    ventilation ducts (fans running); without fans it acts in its own room only.
+//  - Per-room ventilation units: a room's duct can be switched off on its own (air.ventOff).
+export const PHYS = {
+  gamma: 1.4, airJPerKgK: 287, dischargeCoeff: 0.6, // ideal air; sharp-edged orifice
+  breachCm2: 2, // default hole for a scripted breach (≈ 16 mm diameter)
+  hatchM2: 0.8, // outer airlock hatch opening
+  coldPlate: 0.8, // share of equipment heat removed by cold plates while thermal control runs
+  ambientKPa: { lunar: 0, orbit: 0, mars: 0.6, earth: 101.3 } as Record<Environment, number>, // outside pressure (Mars: mean surface, illustrative)
+};
+// Airlock module dimensions (M16 3D model and M18 airlock volume share them).
+export const AIRLOCK = { depth: 2.2, wall: 0.15, height: 2.4 };
+const SYSTEMS_HEAT: SystemKey[] = ["o2Generator", "scrubber", "fans", "recycler"];
+const SYSTEM_KW: Record<SystemKey, number> = { o2Generator: LS.o2GenPowerKW, scrubber: LS.scrubberPowerKW, fans: LS.fansPowerKW, recycler: LS.recyclerPowerKW, thermal: 0 }; // thermal: its power is the heat it moves
+
+// Mass fraction of a node's gas leaving per second through an orifice of `m2` (Cd·A·flux/(ρ·V)); 0 at or below
+// the outside pressure. Choked (sonic) when outside/inside < the critical ratio, else subsonic.
+export function orificeRate(m2: number, v: number, kPaIn: number, kPaOut: number, tempC: number): number {
+  if (kPaIn <= kPaOut || kPaIn <= 0) return 0;
+  const g = PHYS.gamma, RT = PHYS.airJPerKgK * (tempC + 273.15), pr = kPaOut / kPaIn, crit = (2 / (g + 1)) ** (g / (g - 1));
+  const flux = pr <= crit ? Math.sqrt(g * RT) * (2 / (g + 1)) ** ((g + 1) / (2 * (g - 1))) : Math.sqrt(((2 * g) / (g - 1)) * RT * (pr ** (2 / g) - pr ** ((g + 1) / g)));
+  return (PHYS.dischargeCoeff * m2 * flux) / v;
+}
+
 // Which kind of room holds the equipment for a system (furniture.ts: life-support units in storage, racks in work rooms).
 export const SYSTEM_ROOM: Record<SystemKey, ZoneType> = { o2Generator: "storage", scrubber: "storage", recycler: "storage", thermal: "storage", fans: "work" };
 
-export type AirNode = { kind: "room" | "hall"; zoneId: string | null; floorId: string; name: string; v: number; x: number; y: number };
+export type AirNode = { kind: "room" | "hall" | "airlock"; zoneId: string | null; floorId: string; name: string; v: number; x: number; y: number; exitId?: string };
 // `ref` identifies what closes the link (a zone id: that room's door and dampers; a connection id: its hatches).
-export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft"; name: string; duct: boolean; doorOpen: boolean; at: { floorId: string; x: number; y: number }[] };
+export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; at: { floorId: string; x: number; y: number }[] };
 export type Network = {
   nodes: AirNode[]; links: AirLink[]; room: Map<string, number>; hall: Map<string, number>; volumeM3: number; equipment: Record<SystemKey, number>; refs: Map<string, number[]>;
   nodeRefs: string[][]; rooms: number[]; equipmentNodes: number[]; byType: Partial<Record<ZoneType, number[]>>; // lookups precomputed for the per-step code
+  physics?: boolean; airlocks?: number[]; // M18: airlock nodes (appended after every room and hall, so M15 indices are unchanged)
 };
 
-const cache = new WeakMap<HabitatScenario, Network>();
-export function buildNetwork(s: HabitatScenario): Network {
-  const hit = cache.get(s);
+const cache = new WeakMap<HabitatScenario, Network>(), cacheM18 = new WeakMap<HabitatScenario, Network>();
+// `physics` (M18) adds the airlock nodes and selects the M18 physics in zonalFor.
+export function buildNetwork(s: HabitatScenario, physics = false): Network {
+  const hit = (physics ? cacheM18 : cache).get(s);
   if (hit) return hit;
   const nodes: AirNode[] = [], links: AirLink[] = [], room = new Map<string, number>(), hall = new Map<string, number>(), refs = new Map<string, number[]>();
   const addLink = (l: AirLink) => { refs.set(l.ref, [...(refs.get(l.ref) ?? []), links.length]); links.push(l); };
@@ -61,22 +94,35 @@ export function buildNetwork(s: HabitatScenario): Network {
     for (let i = 0; i + 1 < fs.length; i++)
       addLink({ a: hall.get(fs[i].id)!, b: hall.get(fs[i + 1].id)!, ref: c.id, kind: c.kind === "shaft" ? "shaft" : "stair", name: c.name, duct: c.kind === "shaft", doorOpen: c.kind !== "shaft", at: [at(fs[i].id), at(fs[i + 1].id)] });
   }
+  const N0 = nodes.length, airlockNodes: number[] = [];
+  if (physics) for (const e of s.exits) {
+    // Inside end: the ground-floor room whose wall holds the exit, else the ground circulation.
+    const z = s.zones.find((q) => e.position.x >= q.rect.x - 0.05 && e.position.x <= q.rect.x + q.rect.width + 0.05 && e.position.y >= q.rect.y - 0.05 && e.position.y <= q.rect.y + q.rect.length + 0.05);
+    const side = exitWall(e, s.habitat.width, s.habitat.length), d = AIRLOCK.depth / 2;
+    const o = { west: [-d, 0], east: [d, 0], north: [0, -d], south: [0, d] }[side];
+    airlockNodes.push(nodes.length);
+    nodes.push({ kind: "airlock", zoneId: null, floorId: GROUND_ID, name: `Airlock ${airlockNodes.length}`, v: Math.max(2, e.width + 1) * AIRLOCK.depth * AIRLOCK.height, x: e.position.x + o[0], y: e.position.y + o[1], exitId: e.id });
+    addLink({ a: nodes.length - 1, b: z ? room.get(z.id)! : hall.get(GROUND_ID)!, ref: `airlock:${e.id}`, kind: "airlock", name: `Airlock ${airlockNodes.length} inner hatch`, duct: false, doorOpen: true, at: [{ floorId: GROUND_ID, x: e.position.x, y: e.position.y }] });
+  }
   const zones = allZones(s), g = hall.get(GROUND_ID)!;
   const equipment = Object.fromEntries((Object.keys(SYSTEM_ROOM) as SystemKey[]).map((k) => { const z = zones.find((q) => q.type === SYSTEM_ROOM[k]); return [k, z ? room.get(z.id)! : g]; })) as Record<SystemKey, number>;
-  const nodeRefs = nodes.map((_, i) => links.filter((l) => l.a === i || l.b === i).map((l) => l.ref));
+  const nodeRefs = nodes.map((_, i) => links.filter((l) => (l.a === i || l.b === i) && l.kind !== "airlock").map((l) => l.ref)); // airlock hatches are not part of a room's isolation
   const rooms = zones.map((z) => room.get(z.id)!), byType: Network["byType"] = {};
   for (const z of zones) (byType[z.type] ??= []).push(room.get(z.id)!);
-  const net: Network = { nodes, links, room, hall, volumeM3: nodes.reduce((t, n) => t + n.v, 0), equipment, refs, nodeRefs, rooms, byType, equipmentNodes: [...new Set(Object.values(equipment))] };
-  cache.set(s, net);
+  // Habitat volume: pressurised living space (airlocks excluded: their air counts once it is back inside).
+  const net: Network = { nodes, links, room, hall, volumeM3: nodes.slice(0, N0).reduce((t, n) => t + n.v, 0), equipment, refs, nodeRefs, rooms, byType, equipmentNodes: [...new Set(Object.values(equipment))], ...(physics ? { physics, airlocks: airlockNodes } : {}) };
+  (physics ? cacheM18 : cache).set(s, net);
   return net;
 }
 
 // Uniform start at the lumped initial state (same partial pressures and temperature in every node).
 export function initialAir(net: Network, ls: LsState, totalV: number): Air {
   const per = (n: number) => net.nodes.map((x) => (n * x.v) / totalV);
-  return { o2: per(ls.n.o2), co2: per(ls.n.co2), n2: per(ls.n.n2), temp: net.nodes.map(() => ls.tempC), tox: net.nodes.map(() => 0), closed: [], breachAt: null, leakAt: null, hotS: net.nodes.map(() => 0) };
+  return { o2: per(ls.n.o2), co2: per(ls.n.co2), n2: per(ls.n.n2), temp: net.nodes.map(() => ls.tempC), tox: net.nodes.map(() => 0), closed: [], breachAt: null, leakAt: null, hotS: net.nodes.map(() => 0), ...(net.physics ? { locks: {} } : {}) };
 }
-export const copyAir = (a: Air): Air => ({ o2: [...a.o2], co2: [...a.co2], n2: [...a.n2], temp: [...a.temp], tox: [...a.tox], closed: a.closed, breachAt: a.breachAt, leakAt: a.leakAt, hotS: [...a.hotS] });
+export const copyAir = (a: Air): Air => ({ ...a, o2: [...a.o2], co2: [...a.co2], n2: [...a.n2], temp: [...a.temp], tox: [...a.tox], hotS: [...a.hotS] });
+// M18: an airlock hatch (absent = shut).
+export const hatchOpen = (air: Air, exitId: string, h: "inner" | "outer") => !!air.locks?.[exitId]?.[h];
 
 const kPa = (n: number, t: number, v: number) => (n * R * (t + 273.15)) / v / 1000;
 export type NodeValues = { o2: number; co2: number; total: number; temp: number; tox: number };
@@ -87,6 +133,8 @@ export function nodeValues(air: Air, net: Network, i: number): NodeValues {
 }
 // A node is isolated when every link to it is closed (rooms: their door; halls are never isolated).
 export const isIsolated = (air: Air, net: Network, i: number) => net.nodes[i].kind === "room" && (!air.closed.length ? false : net.nodeRefs[i].every((r) => air.closed.includes(r)));
+// Where people live: rooms and circulation (not airlocks).
+export const habitable = (net: Network, i: number) => net.nodes[i].kind !== "airlock";
 
 const L = LIMITS_LS;
 export function nodeStatus(v: NodeValues): { status: Status; o2: Status; co2: Status; pressure: Status; temp: Status; tox: Status } {
@@ -111,9 +159,10 @@ export function nodeReadings(air: Air, net: Network, i: number) {
 // airflow visuals (M16), so both show the same numbers.
 export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q: number; dp: number } {
   const l = net.links[k], a = l.a, b = l.b, na = net.nodes[a], nb = net.nodes[b];
+  if (l.kind === "airlock" && !hatchOpen(air, net.nodes[a].exitId!, "inner")) return { q: 0, dp: 0 }; // M18: a shut pressure hatch is sealed
   let q = ATMOS.leakM3s, dp = 0;
   if (!air.closed.length || !air.closed.includes(l.ref)) {
-    if (l.duct && fans) q += ATMOS.fanM3s;
+    if (l.duct && fans && !air.ventOff?.includes(l.ref)) q += ATMOS.fanM3s; // M18: a room's own ventilation unit can be off
     if (l.doorOpen) {
       dp = kPa(air.o2[a] + air.co2[a] + air.n2[a], air.temp[a], na.v) - kPa(air.o2[b] + air.co2[b] + air.n2[b], air.temp[b], nb.v);
       q += (l.kind === "stair" ? ATMOS.stairM3s : ATMOS.doorM3s) + ATMOS.bulkM3s * Math.min(1, Math.abs(dp) / ATMOS.bulkAtKPa);
@@ -127,13 +176,15 @@ const zonals = new WeakMap<Network, Zonal>();
 export function zonalFor(net: Network): Zonal {
   const hit = zonals.get(net);
   if (hit) return hit;
-  const N = net.nodes.length, V = net.volumeM3, C = net.nodes.map((n) => LS.thermalMassKJPerKM3 * 1000 * n.v);
+  const N = net.nodes.length, V = net.volumeM3, C = net.nodes.map((n) => LS.thermalMassKJPerKM3 * 1000 * n.v), m18 = !!net.physics;
+  const share = net.nodes.map((n) => (n.kind === "airlock" ? 0 : n.v / V)); // hull, lighting and default crew shares (airlocks: none)
   const vr = net.links.map((l) => (net.nodes[l.a].v * net.nodes[l.b].v) / (net.nodes[l.a].v + net.nodes[l.b].v));
   const cr = net.links.map((l) => (C[l.a] * C[l.b]) / (C[l.a] + C[l.b]));
   const z: Zonal = {
     volumeM3: V,
     gas(s, h, env, dt, ctx) {
-      const air = copyAir(s.air!), day = dt / 86400, crewAt = h.crewAt ?? net.nodes.map((n) => (h.crew * n.v) / V);
+      let o2Kg = 0, co2Kg = 0;
+      const air = copyAir(s.air!), day = dt / 86400, crewAt = h.crewAt ?? net.nodes.map((n, i) => (share[i] ? (h.crew * n.v) / V : 0));
       // Crew metabolism where each person is.
       for (let i = 0; i < N; i++) if (crewAt[i]) { air.o2[i] = Math.max(0, air.o2[i] - (crewAt[i] * LS.o2PerCrewKgDay * day) / M.o2); air.co2[i] += (crewAt[i] * LS.co2PerCrewKgDay * day) / M.co2; }
       // O2 generator fills its room towards the target, up to capacity; uses water.
@@ -143,12 +194,13 @@ export function zonalFor(net: Network): Zonal {
         const p = nodeValues(air, net, g);
         const kg = Math.min(h.crew * LS.o2GenCapacityPerCrewKgDay * day, Math.max(0, molesAt(LS.o2TargetKPa - p.o2, air.temp[g], net.nodes[g].v)) * M.o2, spare / LS.waterPerKgO2);
         air.o2[g] += kg / M.o2; s.waterKg -= kg * LS.waterPerKgO2;
+        o2Kg = kg;
       }
       // CO2 scrubber removes in proportion to its room's ppCO2 (saturating); its filter cleans that room's air.
       if (isRunning(s, "scrubber")) {
         const p = nodeValues(air, net, sc);
         const kg = Math.min(h.crew * LS.scrubberCapacityPerCrewKgDay * day * Math.min(1, p.co2 / LS.scrubberHalfKPa), air.co2[sc] * M.co2);
-        air.co2[sc] -= kg / M.co2;
+        air.co2[sc] -= kg / M.co2; co2Kg = kg;
         if (isRunning(s, "fans")) air.tox[sc] *= Math.exp((-ATMOS.filterM3s * dt) / net.nodes[sc].v);
       }
       // Emergency O2 release into the ground-floor circulation (the distribution manifold).
@@ -158,20 +210,38 @@ export function zonalFor(net: Network): Zonal {
         s.reserveO2Kg -= kg; air.o2[gh] += kg / M.o2;
         if (kg <= 1e-9) s.events = { ...s.events, releasing: false };
       }
-      // Hull breach in one room: its air escapes at the lumped rate scaled to that room (same total loss when uniform).
+      // Hull breach in one room. M15: its air escapes at the lumped rate scaled to that room (same total loss when uniform).
+      // M18: the hole vents towards the outside pressure (orifice flow); M15: a fixed fraction per hour.
+      const vent = (i: number, m2: number) => {
+        const p = nodeValues(air, net, i).total, out = Math.min(p, PHYS.ambientKPa[env]), f = Math.exp(-orificeRate(m2, net.nodes[i].v, p, out, air.temp[i]) * dt);
+        const k = p > 0 ? (out + (p - out) * f) / p : 1; // never below the outside pressure (outside gas flowing in is not modelled)
+        air.o2[i] *= k; air.co2[i] *= k; air.n2[i] *= k; air.tox[i] *= k;
+      };
       if (s.events.breach && air.breachAt !== null) {
-        const b = air.breachAt, f = Math.exp((-LS.breachFractionPerHour * (V / net.nodes[b].v) * dt) / 3600);
-        air.o2[b] *= f; air.co2[b] *= f; air.n2[b] *= f; air.tox[b] *= f;
+        const b = air.breachAt;
+        if (m18) vent(b, (air.breachCm2 ?? PHYS.breachCm2) / 1e4);
+        else { const f = Math.exp((-LS.breachFractionPerHour * (V / net.nodes[b].v) * dt) / 3600); air.o2[b] *= f; air.co2[b] *= f; air.n2[b] *= f; air.tox[b] *= f; }
       }
+      if (m18) for (const i of net.airlocks!) if (hatchOpen(air, net.nodes[i].exitId!, "outer")) vent(i, PHYS.hatchM2);
       // Heat per node: crew, equipment and hull shares by volume, ducted thermal control towards the set point.
       const out = outsideTempC(env, hourOf(s)), tcap = thermalCapacityW(h), therm = isRunning(s, "thermal");
-      let ctrlW = 0;
+      // M18: running equipment heats its own room (cold plates take most of it while thermal control runs);
+      // the rest of the load (base, lighting) is spread by volume. Air-side control needs the ducts (fans).
+      const local = m18 ? net.nodes.map(() => 0) : null;
+      let spread = ctx.equipmentW, coldW = 0;
+      if (m18) for (const k of SYSTEMS_HEAT) if (isRunning(s, k)) {
+        const w = SYSTEM_KW[k] * 1000, cold = therm ? w * PHYS.coldPlate : 0;
+        spread -= w; local![net.equipment[k]] += w - cold; coldW += cold;
+      }
+      const ducted = !m18 || isRunning(s, "fans"), tn = net.equipment.thermal;
+      const noDuct = air.ventOff?.length ? net.nodes.map((n) => !!n.zoneId && air.ventOff!.includes(n.zoneId)) : null; // M18: a room whose unit is off gets no ducted air
+      let ctrlW = -coldW;
       for (let i = 0; i < N; i++) {
-        const share = net.nodes[i].v / V;
-        const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * share * (out - air.temp[i]);
-        const ctrl = therm ? Math.max(-tcap * share, Math.min(tcap * share, -LS.thermalGainWPerK * share * (air.temp[i] - s.setpointC))) : 0;
+        const sh = share[i], reach = ducted && !noDuct?.[i] ? sh : i === tn ? share[tn] : 0;
+        const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * sh * (out - air.temp[i]);
+        const ctrl = therm && reach ? Math.max(-tcap * reach, Math.min(tcap * reach, -LS.thermalGainWPerK * reach * (air.temp[i] - s.setpointC))) : 0;
         ctrlW += ctrl;
-        air.temp[i] += ((crewAt[i] * LS.heatPerCrewW + ctx.equipmentW * share + hull + ctrl) * dt) / C[i];
+        air.temp[i] += ((crewAt[i] * LS.heatPerCrewW + Math.max(0, spread) * sh + (local ? local[i] : 0) + hull + ctrl) * dt) / C[i];
         if (air.tox[i]) air.tox[i] *= Math.exp((-ATMOS.depositionPerH * dt) / 3600);
       }
       s.lastThermalW = ctrlW;
@@ -187,13 +257,14 @@ export function zonalFor(net: Network): Zonal {
       }
       // Habitat totals for the lumped readers (power, water, rates, history).
       let o2 = 0, co2 = 0, n2 = 0, heat = 0, cap = 0;
-      for (let i = 0; i < N; i++) { o2 += air.o2[i]; co2 += air.co2[i]; n2 += air.n2[i]; heat += air.temp[i] * C[i]; cap += C[i]; }
+      for (let i = 0; i < N; i++) { if (!share[i]) continue; o2 += air.o2[i]; co2 += air.co2[i]; n2 += air.n2[i]; heat += air.temp[i] * C[i]; cap += C[i]; }
       s.n = { o2, co2, n2 }; s.tempC = heat / cap; s.air = air;
+      if (m18) s.out = { o2KgH: (o2Kg * 3600) / dt, co2KgH: (co2Kg * 3600) / dt, coldW }; // what the equipment actually did this step
     },
     worst(s) {
       const air = s.air!, w: ZonalWorst = { o2: Infinity, co2: -Infinity, total: Infinity, temp: 22.5, tox: 0, where: { o2: "", co2: "", pressure: "", temp: "", tox: "" } };
       for (let i = 0; i < N; i++) {
-        if (isIsolated(air, net, i)) continue; // sealed-off rooms are reported separately (rooms table), not as habitable space
+        if (isIsolated(air, net, i) || !share[i]) continue; // sealed-off rooms are reported separately (rooms table), not as habitable space
         const v = nodeValues(air, net, i), nm = net.nodes[i].name;
         if (v.o2 < w.o2) { w.o2 = v.o2; w.where.o2 = nm; }
         if (v.co2 > w.co2) { w.co2 = v.co2; w.where.co2 = nm; }

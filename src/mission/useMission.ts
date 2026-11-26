@@ -4,7 +4,7 @@ import type { HabitatScenario } from "../domain/types";
 import { newId } from "../scenarioOps";
 import { hoursToUnsafe, overall, ratesPerHour, readings } from "../sim/lifeSupport";
 import { adviseSteps, forecast, type Advice } from "./advisor";
-import { advanceMission, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
+import { advanceMission, airFlows, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
 import { ForecastClient, type ForecastResult } from "./forecastClient";
 import { logistics } from "./logistics";
@@ -101,7 +101,7 @@ export function useMission() {
     if (!active) return null;
     const h = habitatFor(active), ls = active.state.ls;
     const rs = ls ? readings(ls, h, active.destination) : null;
-    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), logistics: logistics(active, active.state) };
+    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), flows: airFlows(active), logistics: logistics(active, active.state) };
   }, [active]);
 
   return {

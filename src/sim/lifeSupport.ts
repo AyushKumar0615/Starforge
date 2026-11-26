@@ -62,10 +62,13 @@ export type LsState = {
   air?: Air; // M15: per-room atmosphere (zonal model only)
   shedOrder?: SystemKey[]; // M15 power priority: load-shedding order (absent = SHED_ORDER)
   waterFloorKg?: number; // M15 water priority: the O2 generator leaves this much water for the crew (zonal model only)
+  out?: { o2KgH: number; co2KgH: number; coldW: number }; // M18: O2 generated, CO2 removed (kg/h) and cold-plate heat (W) in the last step
 };
 // M15 zonal state, indexed like the network's nodes (atmosphere.ts). Gases in mol, contaminants in mg (both
 // amounts, so exchange conserves them), temperatures in °C. `closed` lists isolated door/hatch refs.
-export type Air = { o2: number[]; co2: number[]; n2: number[]; temp: number[]; tox: number[]; closed: string[]; breachAt: number | null; leakAt: number | null; hotS: number[] };
+export type Air = { o2: number[]; co2: number[]; n2: number[]; temp: number[]; tox: number[]; closed: string[]; breachAt: number | null; leakAt: number | null; hotS: number[];
+  // M18 (physics missions): airlock hatches by exit id (absent = shut); room/shaft refs whose ventilation unit is off; breach hole size.
+  locks?: Record<string, { inner: boolean; outer: boolean }>; ventOff?: string[]; breachCm2?: number };
 
 export function habitatOf(s: HabitatScenario): Habitat {
   const fs = floorsOf(s);

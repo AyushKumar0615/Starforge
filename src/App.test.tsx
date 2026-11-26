@@ -124,6 +124,21 @@ describe("Mission tab (M13, server-rendered)", () => {
     expect(html).toMatch(/vs doing nothing/);
     expect(html).toMatch(/Download report \(Markdown\)/);
   });
+  it("M18: a physics mission shows experiments (breach, airlock hatches, power), vent units, a watched room and live equipment output", async () => {
+    const { MissionPanel } = await import("./components/MissionPanel");
+    const { createMission, advanceMission, applyAction, opsStart, missionMarkers, phaseAt, habitatFor, roomStates, airLinks, airFlows } = await import("./mission/mission");
+    const { logistics } = await import("./mission/logistics");
+    const { readings, overall } = await import("./sim/lifeSupport");
+    const { demoBuilding } = await import("./domain/sample");
+    const layout = demoBuilding("2026-01-01T00:00:00.000Z");
+    const m0 = createMission({ id: "p", name: "Physics lab", layout, destination: "lunar", crew: 4, durationDays: 3, emergency: { kind: "none", atHour: 1 }, seed: 1, now: "2026-01-01T00:00:00.000Z", ops: { shifts: "staggered", resupplyDays: 0, failures: false, spares: 4, spatial: true, physics: true } });
+    const s1 = advanceMission(m0, m0.state, opsStart(m0) + 3600);
+    const m = { ...m0, state: applyAction(m0, s1, { type: "vent", ref: layout.zones[0].id }) };
+    const rs = readings(m.state.ls!, habitatFor(m), "lunar");
+    const runner = { missions: [m], notice: undefined, setNotice: () => {}, active: m, view: { phase: phaseAt(m, m.state.t), readings: rs, status: overall(rs), rates: null, forecasts: {}, markers: missionMarkers(m), rooms: roomStates(m), links: airLinks(m), flows: airFlows(m), logistics: logistics(m, m.state) }, running: false, setRunning: () => {}, speed: 3600, setSpeed: () => {}, dirty: false, evacuationS: 40, outlook: null, outlookInfo: null, advice: null, runAdvisor: () => {}, clearAdvice: () => {}, applyAdvice: () => {}, create: () => {}, open: () => {}, close: () => {}, save: () => {}, duplicate: () => {}, restart: () => {}, remove: () => {}, act: () => {} } as unknown as import("./mission/useMission").MissionRunner;
+    const html = renderToString(createElement(MissionPanel, { mission: runner, layout, onOpenLayout: () => {}, onLocate: () => {} }));
+    for (const t of [/Experiments/, />Disable ventilation</, />Disable CO₂ scrubber</, />Disable thermal control</, />Cut power generation</, />Simulate hull breach</, />Open outer</, />Open inner</, />Mark baseline</, /Vent off<\/span>/, />Vent on</, /Airlock 1/, /O₂ made [0-9.]+ kg\/h/, /cold plates [0-9.]+ kW/, /Air through /]) expect(html).toMatch(t);
+  });
   it("M15: a room-level mission shows its rooms (isolate, shelter), logistics with priorities and per-room advice", async () => {
     const { MissionPanel } = await import("./components/MissionPanel");
     const { createMission, advanceMission, opsStart, missionMarkers, phaseAt, habitatFor, roomStates, airLinks } = await import("./mission/mission");

@@ -2,7 +2,7 @@ import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { prng } from "../optimize/prng";
 import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
-import { ATMOS, buildNetwork, copyAir, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
+import { ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { ACTIVITY_FACTOR, ACTIVITY_ROOM, activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, SCHEDULE_MEAN, type Activity, type CrewMember, type Shifts } from "./crew";
 export { SYSTEM_ROOM };
@@ -52,7 +52,7 @@ export type Sample = { t: number; o2: number; co2: number; pressure: number; tem
 export type Repair = { target: RepairTarget; doneAt: number; crewId?: string; workH?: number; doneH?: number }; // M14: crew-hours of work (doneAt = estimate)
 export type Fire = { zoneId: string; floorId: string; active: boolean; outAt: number | null; burnS?: number; damaged?: boolean };
 // M14 operations settings; a mission without `ops` (every M13 mission) runs the M13 model unchanged.
-export type Ops = { shifts: Shifts; resupplyDays: number; failures: boolean; spares: number; autoRepair?: boolean; spatial?: boolean }; // autoRepair: standing order, free crew start repairs themselves; spatial: M15 room-level model
+export type Ops = { shifts: Shifts; resupplyDays: number; failures: boolean; spares: number; autoRepair?: boolean; spatial?: boolean; physics?: boolean }; // autoRepair: standing order, free crew start repairs themselves; spatial: M15 room-level model; physics: M18 (needs spatial)
 // M15 allocation priorities: water for O2 generation or kept for the crew; which systems power protects; food ration.
 export type Alloc = { water: "oxygen" | "crew"; power: "air" | "thermal"; ration: 1 | 0.75 };
 export const DEFAULT_ALLOC: Alloc = { water: "oxygen", power: "air", ration: 1 };
@@ -98,16 +98,18 @@ export const opsStart = (m: Pick<Mission, "destination" | "durationDays">) => ti
 export const progress = (m: Mission) => Math.min(1, m.state.t / missionEnd(m));
 
 export const isSpatial = (m: Pick<Mission, "ops">) => !!m.ops?.spatial;
+// M18: the room network of a mission (with airlocks and M18 physics when the mission was created with them).
+export const netOf = (m: Pick<Mission, "layout" | "ops">) => buildNetwork(m.layout, !!(m.ops?.spatial && m.ops.physics));
 // M15: a spatial mission's habitat volume is its room network's, and the zonal model replaces the lumped air.
 // Cached per layout snapshot (the engine asks every step); callers never mutate the result.
 const habitats = new WeakMap<HabitatScenario, Map<string, Habitat>>();
 export function habitatFor(m: Pick<Mission, "layout" | "crew" | "ops">): Habitat {
-  const key = `${m.crew}:${m.ops?.spatial ? 1 : 0}`;
+  const key = `${m.crew}:${m.ops?.spatial ? 1 : 0}${m.ops?.spatial && m.ops.physics ? "p" : ""}`;
   let byKey = habitats.get(m.layout);
   const hit = byKey?.get(key);
   if (hit) return hit;
   let h: Habitat = { ...habitatOf(m.layout), crew: m.crew };
-  if (m.ops?.spatial) { const net = buildNetwork(m.layout); h = { ...h, volumeM3: net.volumeM3, zonal: zonalFor(net) }; }
+  if (m.ops?.spatial) { const net = netOf(m); h = { ...h, volumeM3: net.volumeM3, zonal: zonalFor(net) }; }
   if (!byKey) habitats.set(m.layout, (byKey = new Map()));
   byKey.set(key, h);
   return h;
@@ -216,7 +218,7 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   if (phase === "complete") return finish(s, h);
   if (phase !== "operations") return s;
 
-  const net = h.zonal ? buildNetwork(m.layout) : null; // M15 spatial model
+  const net = h.zonal ? netOf(m) : null; // M15 spatial model
   if (!s.ls) { s.ls = initialState(h, MISSION.opsStartHour); if (net) s.ls = { ...s.ls, air: initialAir(net, s.ls, h.volumeM3) }; log(s, "event", "info", "Habitat activated: life support running"); }
   let ls: LsState = { ...s.ls, n: { ...s.ls.n }, events: { ...s.ls.events }, failed: [...(s.ls.failed ?? [])], ...(s.ls.air ? { air: copyAir(s.ls.air) } : {}) };
   const opsT = s.t - opsStart(m);
@@ -245,7 +247,7 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
     s.emergency = { triggered: true, at: s.t, recoveredAt: null };
     const target = scenarioTarget(m);
     switch (m.emergency.kind) {
-      case "breach": ls.events.breach = true; if (net && target.zoneId) ls.air!.breachAt = net.room.get(target.zoneId)!; log(s, "alert", "unsafe", net && target.zoneId ? `Hull breach in ${net.nodes[ls.air!.breachAt!].name}: air is leaking` : "Hull breach: cabin air is leaking"); break;
+      case "breach": ls.events.breach = true; if (net && target.zoneId) { ls.air!.breachAt = net.room.get(target.zoneId)!; if (net.physics) ls.air!.breachCm2 = PHYS.breachCm2; } log(s, "alert", "unsafe", net && target.zoneId ? `Hull breach in ${net.nodes[ls.air!.breachAt!].name}: air is leaking` : "Hull breach: cabin air is leaking"); break;
       case "power": ls.events.powerFailure = true; log(s, "alert", "unsafe", "Power failure: no generation, running on battery"); break;
       case "o2": ls.failed = [...ls.failed!, "o2Generator"]; ls.waterKg *= MISSION.o2ScenarioWaterLeft; log(s, "alert", "unsafe", "Oxygen depletion: O₂ generator failed and contaminated water was dumped"); break;
       case "malfunction": ls.failed = [...ls.failed!, target.system!]; log(s, "alert", "caution", `Equipment malfunction: ${SYSTEM_LABEL[target.system!]} has failed`); break;
@@ -399,7 +401,7 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
 // M15: the node a crew member is in (-1: outside at the exit). Repairs happen where the fault is; isolated rooms
 // are avoided (the activity moves to another room of its type, else any open room, else the circulation).
 export function crewNode(m: Pick<Mission, "layout">, s: Pick<MissionState, "stranded" | "evacuated" | "refuge">, c: CrewMember, i: number, a: Activity, ls: LsState | null): number {
-  const net = buildNetwork(m.layout), air = ls?.air, ground = net.hall.get("ground")!;
+  const net = netOf(m), air = ls?.air, ground = net.hall.get("ground")!;
   const stuck = s.stranded?.[c.id];
   if (stuck !== undefined) return stuck;
   if (a === "sheltering" && s.evacuated) return -1;
@@ -426,7 +428,7 @@ function unreachable(layout: HabitatScenario) {
 export const crewRoom = (m: Pick<Mission, "layout" | "ops" | "state">, c: CrewMember, i: number, a: Activity) => m.ops?.spatial ? spatialRoom(m, c, i, a) : roomFor(m.layout, a, i, a === "repair" && c.task ? (c.task in SYSTEM_ROOM ? SYSTEM_ROOM[c.task as SystemKey] : "storage") : null);
 // M15 shape of crewRoom (zoneId "": the storey's circulation).
 function spatialRoom(m: Pick<Mission, "layout" | "state">, c: CrewMember, i: number, a: Activity): { zoneId: string; floorId: string } | null {
-  const n = crewNode(m, m.state, c, i, a, m.state.ls), net = buildNetwork(m.layout);
+  const n = crewNode(m, m.state, c, i, a, m.state.ls), net = netOf(m);
   return n < 0 ? null : { zoneId: net.nodes[n].zoneId ?? "", floorId: net.nodes[n].floorId };
 }
 // M14: per-member fatigue and simulated health. Environmental exposure is shared (one lumped atmosphere);
@@ -506,7 +508,11 @@ export type MissionAction =
   | { type: "toggle"; system: SystemKey } | { type: "setpoint"; c: number } | { type: "release-o2" } | { type: "repressurize" }
   | { type: "repair"; target: RepairTarget; crewId?: string } | { type: "suppress-fire" } | { type: "evacuate" } | { type: "return" }
   // M15 (spatial only): close/reopen a room's door and dampers or a vertical hatch; shelter the crew in a room (null: end); priorities.
-  | { type: "isolate"; ref: string } | { type: "shelter"; zoneId: string | null } | { type: "allocate"; alloc: Partial<Alloc> };
+  | { type: "isolate"; ref: string } | { type: "shelter"; zoneId: string | null } | { type: "allocate"; alloc: Partial<Alloc> }
+  // M18 (room-level missions): switch one room's (or air shaft's) ventilation unit; airlock hatches (physics
+  // missions); controlled experiments: start or seal a hull breach in a room, cut or restore power generation.
+  | { type: "vent"; ref: string } | { type: "airlock"; exitId: string; hatch: "inner" | "outer"; open: boolean }
+  | { type: "experiment"; event: "breach"; on: true; zoneId: string; cm2: number } | { type: "experiment"; event: "breach"; on: false } | { type: "experiment"; event: "power"; on: boolean };
 
 export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evacuationS: number | null = null): MissionState {
   const s: MissionState = { ...s0 };
@@ -543,7 +549,7 @@ export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evac
       // M15: only crew whose room has an egress route reach the exit; the others stay where they are.
       let stuck = "";
       if (m.ops?.spatial && s.crew) {
-        const net = buildNetwork(m.layout), u = unreachable(m.layout), hour = hourOf(ls), stranded: Record<string, number> = {};
+        const net = netOf(m), u = unreachable(m.layout), hour = hourOf(ls), stranded: Record<string, number> = {};
         s.crew.forEach((c, i) => { const n = crewNode(m, s, c, i, activityOf(c, hour, false, !!s.refuge), ls), nd = net.nodes[n]; if (nd && ((nd.zoneId && u.zones.has(nd.zoneId)) || u.floors.has(nd.floorId))) stranded[c.id] = n; });
         s.stranded = stranded; s.refuge = null;
         const names = s.crew.filter((c) => c.id in stranded).map((c) => `${c.name} (${net.nodes[stranded[c.id]].name})`);
@@ -554,7 +560,7 @@ export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evac
     case "return": if (s.evacuated && !s.fire?.active) { s.evacuated = false; if (s.stranded) s.stranded = {}; log(s, "action", "info", "Crew back inside the habitat"); } else return s0; break;
     case "isolate": {
       if (!m.ops?.spatial || !ls.air) return s0;
-      const net = buildNetwork(m.layout), ids = net.refs.get(a.ref);
+      const net = netOf(m), ids = net.refs.get(a.ref);
       if (!ids) return s0;
       const closing = !ls.air.closed.includes(a.ref), name = net.links[ids[0]].name;
       ls.air = { ...ls.air, closed: closing ? [...ls.air.closed, a.ref] : ls.air.closed.filter((x) => x !== a.ref) };
@@ -564,7 +570,7 @@ export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evac
     }
     case "shelter": {
       if (!m.ops?.spatial || s.evacuated || (a.zoneId ?? null) === (s.refuge ?? null)) return s0;
-      const net = buildNetwork(m.layout);
+      const net = netOf(m);
       if (a.zoneId !== null && !net.room.has(a.zoneId)) return s0;
       s.refuge = a.zoneId;
       log(s, "action", "info", a.zoneId ? `Crew sheltering in ${net.nodes[net.room.get(a.zoneId)!].name}` : "Crew back to the normal schedule");
@@ -578,6 +584,49 @@ export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evac
       ls.shedOrder = al.power === "thermal" ? SHED_THERMAL : undefined;
       ls.waterFloorKg = al.water === "crew" ? m.crew * LS.waterPerCrewKgDay * MISSION.spatial.waterFloorDays : undefined;
       log(s, "action", "info", `Priorities: water ${al.water === "crew" ? "kept for the crew (O₂ generation stops below 3 days of water)" : "for O₂ generation first"} · power ${al.power === "thermal" ? "protects temperature" : "protects air"} · food ration ${al.ration * 100} %`);
+      break;
+    }
+    case "vent": {
+      if (!m.ops?.spatial || !ls.air) return s0;
+      const net = netOf(m), ids = net.refs.get(a.ref);
+      if (!ids || !net.links[ids[0]].duct) return s0;
+      const off = !(ls.air.ventOff ?? []).includes(a.ref);
+      ls.air = { ...ls.air, ventOff: off ? [...(ls.air.ventOff ?? []), a.ref] : ls.air.ventOff!.filter((x) => x !== a.ref) };
+      log(s, "action", off ? "caution" : "info", `Ventilation unit ${off ? "off" : "on"}: ${net.links[ids[0]].name}${off ? " (no duct exchange; air moves only through an open door)" : ""}`);
+      break;
+    }
+    case "airlock": {
+      const net = netOf(m), node = net.airlocks?.find((i) => net.nodes[i].exitId === a.exitId);
+      if (!ls.air || node === undefined || hatchOpen(ls.air, a.exitId, a.hatch) === a.open) return s0;
+      const other = a.hatch === "inner" ? "outer" : "inner", name = net.nodes[node].name;
+      // Interlock: never both hatches open (that would vent the habitat through the airlock).
+      if (a.open && hatchOpen(ls.air, a.exitId, other)) { log(s, "action", "caution", `${name}: interlock, close the ${other} hatch first`); break; }
+      const p = nodeValues(ls.air, net, node).total;
+      ls.air = { ...ls.air, locks: { ...ls.air.locks, [a.exitId]: { inner: false, outer: false, ...ls.air.locks?.[a.exitId], [a.hatch]: a.open } } };
+      log(s, "action", "info", `${name}: ${a.hatch} hatch ${a.open ? "opened" : "closed"} (airlock at ${p.toFixed(1)} kPa)`);
+      break;
+    }
+    case "experiment": {
+      if (!m.ops?.spatial || !ls.air) return s0;
+      const net = netOf(m);
+      if (a.event === "power") {
+        if (ls.events.powerFailure === a.on) return s0;
+        ls.events.powerFailure = a.on;
+        if (!a.on) s.repairs = s.repairs.filter((r) => r.target !== "power");
+        log(s, "action", a.on ? "caution" : "info", a.on ? "Experiment: power generation cut (running on battery)" : "Experiment: power generation restored");
+      } else if (a.on) {
+        const n = net.room.get(a.zoneId);
+        if (n === undefined || ls.events.breach || !(a.cm2 > 0 && a.cm2 <= 100)) return s0;
+        ls.events.breach = true;
+        ls.air = { ...ls.air, breachAt: n, breachCm2: a.cm2 };
+        log(s, "alert", "unsafe", `Experiment: hull breach of ${a.cm2} cm² in ${net.nodes[n].name}`);
+      } else {
+        if (!ls.events.breach) return s0;
+        ls.events.breach = false;
+        s.repairs = s.repairs.filter((r) => r.target !== "breach");
+        if (s.crew) { const busy = new Set(s.repairs.map((r) => r.crewId)); s.crew = s.crew.map((c) => (c.task === "breach" && !busy.has(c.id) ? { ...c, task: null } : c)); }
+        log(s, "action", "info", "Experiment: hull breach sealed (patch)");
+      }
       break;
     }
   }
@@ -634,7 +683,7 @@ export function missionMarkers(m: Mission): Marker[] {
 }
 // M15 markers: events in the room where they happen, crew in the node they are in.
 function spatialMarkers(m: Mission): Marker[] {
-  const s = m.state, ls = s.ls!, air = ls.air!, net = buildNetwork(m.layout), out: Marker[] = [];
+  const s = m.state, ls = s.ls!, air = ls.air!, net = netOf(m), out: Marker[] = [];
   const at = (n: number) => ({ floorId: net.nodes[n].floorId, x: net.nodes[n].x, y: net.nodes[n].y });
   if (s.fire?.active) out.push({ kind: "fire", ...at(net.room.get(s.fire.zoneId)!), label: "FIRE" });
   for (const k of ls.failed ?? []) out.push({ kind: "failure", ...at(net.equipment[k]), label: `FAILED: ${SYSTEM_LABEL[k]}` });
@@ -652,16 +701,20 @@ function spatialMarkers(m: Mission): Marker[] {
   return out;
 }
 // M15: per-room conditions for the dashboard and 3D (habitable = not isolated).
-export type RoomState = { node: number; zoneId: string | null; floorId: string; name: string; kind: "room" | "hall"; values: NodeValues; status: Status; worst: string[]; isolated: boolean; crew: number };
+export type RoomState = { node: number; zoneId: string | null; floorId: string; name: string; kind: "room" | "hall" | "airlock"; values: NodeValues; status: Status; worst: string[]; isolated: boolean; crew: number;
+  ventOff?: boolean; exitId?: string; hatches?: { inner: boolean; outer: boolean } }; // M18
 export function roomStates(m: Mission): RoomState[] {
   const s = m.state, air = s.ls?.air;
   if (!m.ops?.spatial || !air || !s.ls) return [];
-  const net = buildNetwork(m.layout), hour = hourOf(s.ls), count = net.nodes.map(() => 0);
+  const net = netOf(m), hour = hourOf(s.ls), count = net.nodes.map(() => 0);
   (s.crew ?? []).forEach((c, i) => { const n = crewNode(m, s, c, i, activityOf(c, hour, s.evacuated, !!s.refuge), s.ls); if (n >= 0) count[n]++; });
   return net.nodes.map((nd, i) => {
     const v = nodeValues(air, net, i), st = nodeStatus(v);
     const worst = (["o2", "co2", "pressure", "temp", "tox"] as const).filter((k) => st[k] === st.status && st.status !== "nominal");
-    return { node: i, zoneId: nd.zoneId, floorId: nd.floorId, name: nd.name, kind: nd.kind, values: v, status: st.status, worst, isolated: isIsolated(air, net, i), crew: count[i] };
+    const r: RoomState = { node: i, zoneId: nd.zoneId, floorId: nd.floorId, name: nd.name, kind: nd.kind, values: v, status: st.status, worst, isolated: isIsolated(air, net, i), crew: count[i] };
+    if (nd.zoneId && air.ventOff?.includes(nd.zoneId)) r.ventOff = true;
+    if (nd.exitId) { r.exitId = nd.exitId; r.hatches = { inner: hatchOpen(air, nd.exitId, "inner"), outer: hatchOpen(air, nd.exitId, "outer") }; }
+    return r;
   });
 }
 // M16: air flowing through every link (same numbers as the step): from node a's centre to node b's centre
@@ -669,17 +722,17 @@ export function roomStates(m: Mission): RoomState[] {
 export function airFlows(m: Mission) {
   const ls = m.state.ls, air = ls?.air;
   if (!m.ops?.spatial || !ls || !air) return [];
-  const net = buildNetwork(m.layout), fans = isRunning(ls, "fans");
+  const net = netOf(m), fans = isRunning(ls, "fans");
   return net.links.map((l, k) => {
     const f = linkFlow(air, net, k, fans), A = net.nodes[l.a], B = net.nodes[l.b];
-    return { ref: l.ref, kind: l.kind, open: !air.closed.includes(l.ref), q: f.q, dir: Math.abs(f.dp) < 0.05 ? 0 : f.dp > 0 ? 1 : -1, a: { floorId: A.floorId, x: A.x, y: A.y }, b: { floorId: B.floorId, x: B.x, y: B.y }, via: l.at };
+    return { ref: l.ref, name: l.name, from: l.a, to: l.b, kind: l.kind, open: l.kind === "airlock" ? hatchOpen(air, A.exitId!, "inner") : !air.closed.includes(l.ref), q: f.q, dir: Math.abs(f.dp) < 0.05 ? 0 : f.dp > 0 ? 1 : -1, a: { floorId: A.floorId, x: A.x, y: A.y }, b: { floorId: B.floorId, x: B.x, y: B.y }, via: l.at };
   });
 }
 // M15: ventilation links for 3D (door and hatch positions, open or isolated, ducted or natural only).
 export function airLinks(m: Mission) {
   const air = m.state.ls?.air;
   if (!m.ops?.spatial || !air) return [];
-  const net = buildNetwork(m.layout), fans = !!m.state.ls && m.state.ls.systems.fans && !m.state.ls.shed.includes("fans") && !(m.state.ls.failed ?? []).includes("fans");
-  return net.links.flatMap((l) => l.at.map((p) => ({ ...p, ref: l.ref, kind: l.kind, open: !air.closed.includes(l.ref), ducted: l.duct && fans })));
+  const net = netOf(m), fans = !!m.state.ls && m.state.ls.systems.fans && !m.state.ls.shed.includes("fans") && !(m.state.ls.failed ?? []).includes("fans");
+  return net.links.flatMap((l) => l.at.map((p) => ({ ...p, ref: l.ref, kind: l.kind, open: l.kind === "airlock" ? hatchOpen(air, net.nodes[l.a].exitId!, "inner") : !air.closed.includes(l.ref), ducted: l.duct && fans && !air.ventOff?.includes(l.ref) })));
 }
 export const missionStatus = (m: Mission): Status => (m.state.ls ? overall(readings(m.state.ls, habitatFor(m), m.destination)) : "nominal");

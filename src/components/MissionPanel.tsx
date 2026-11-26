@@ -43,7 +43,7 @@ function Chart({ data, k, label, unit, lo, hi }: { data: Sample[]; k: keyof Samp
 }
 
 export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocate }: Props) {
-  const [form, setForm] = useState({ name: "Mission 1", destination: "lunar" as Destination, crew: layout.crewSize, durationDays: 30, kind: "breach" as ScenarioKind, atHour: 30, seed: 1, ops: true, shifts: "staggered" as "single" | "staggered", resupplyDays: 0, failures: true, spares: 4, autoRepair: true, spatial: true });
+  const [form, setForm] = useState({ name: "Mission 1", destination: "lunar" as Destination, crew: layout.crewSize, durationDays: 30, kind: "breach" as ScenarioKind, atHour: 30, seed: 1, ops: true, shifts: "staggered" as "single" | "staggered", resupplyDays: 0, failures: true, spares: 4, autoRepair: true, spatial: true, physics: true });
   const [cmp, setCmp] = useState<[string, string]>(["", ""]);
   // The crew default follows the current layout until the user edits it.
   const [crewTouched, setCrewTouched] = useState(false);
@@ -56,7 +56,7 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocat
       {!a ? (
         <>
           <h3>New mission</h3>
-          <form className="m-form" onSubmit={(e) => { e.preventDefault(); M.create({ name: form.name.trim() || "Mission", layout, destination: form.destination, crew: form.crew, durationDays: form.durationDays, emergency: { kind: form.kind, atHour: form.atHour }, seed: form.seed, ops: form.ops ? { shifts: form.shifts, resupplyDays: form.resupplyDays, failures: form.failures, spares: form.spares, autoRepair: form.autoRepair, spatial: form.spatial } : undefined }); }}>
+          <form className="m-form" onSubmit={(e) => { e.preventDefault(); M.create({ name: form.name.trim() || "Mission", layout, destination: form.destination, crew: form.crew, durationDays: form.durationDays, emergency: { kind: form.kind, atHour: form.atHour }, seed: form.seed, ops: form.ops ? { shifts: form.shifts, resupplyDays: form.resupplyDays, failures: form.failures, spares: form.spares, autoRepair: form.autoRepair, spatial: form.spatial, physics: form.spatial && form.physics } : undefined }); }}>
             <label className="field"><span className="field-label">Name</span><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <div className="row2">
               <label className="field"><span className="field-label">Destination</span><select value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value as Destination })}>{(Object.keys(DESTINATION_LABEL) as Destination[]).map((d) => <option key={d} value={d}>{DESTINATION_LABEL[d]} (transit {MISSION.transitDays[d]} d)</option>)}</select></label>
@@ -83,6 +83,7 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocat
                 </div>
                 <label className="toggle"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)</label>
                 <label className="toggle"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere (M15): air, pressure, temperature and contaminants per room, ventilation between rooms, isolation</label>
+                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics (M18): breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments</label>}
                 <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the M13 model (one aggregate crew).</p>
               </> : <p className="hint">M13 model: one aggregate crew, fixed repair times.</p>}
             </fieldset>
@@ -190,6 +191,7 @@ function ActiveMission({ M, layout, onOpenLayout, onLocate }: { M: MissionRunner
           </div>
 
           {(v.rooms ?? []).length > 0 && <Rooms M={M} rooms={v.rooms} canLocate={!snapshotDiffers && !!onLocate} onLocate={onLocate} />}
+          {(v.rooms ?? []).length > 0 && <Experiments M={M} rooms={v.rooms} />}
           <h3>Resources and reserves{a.ops?.spatial ? <span className="hint"> (gas and temperature rows: the worst habitable room)</span> : null}</h3>
           <table className="lib-table ls-table"><tbody>{v.readings!.map((x) => <tr key={x.key} className={`ls-${x.status}`}><td>{x.label}</td><td className="mono">{x.key === "ventilation" ? (x.value ? "On" : "Off") : `${x.value} ${x.unit}`}</td><td><span className={`status-badge small ${BADGE[x.status]}`}>{x.status}</span></td></tr>)}</tbody></table>
           {r && <ul className="ls-rates">
@@ -285,7 +287,7 @@ function Forecast({ M }: { M: MissionRunner }) {
 
 // M15: conditions per room; isolate or reopen a room (its door and dampers) or a vertical hatch; shelter here.
 function Rooms({ M, rooms, canLocate, onLocate }: { M: MissionRunner; rooms: RoomState[]; canLocate: boolean; onLocate?: (zoneId: string) => void }) {
-  const a = M.active!, s = a.state, hatches = [...new Map((M.view!.links ?? []).filter((l) => l.kind !== "door").map((l) => [l.ref, l])).values()];
+  const a = M.active!, s = a.state, hatches = [...new Map((M.view!.links ?? []).filter((l) => l.kind === "stair" || l.kind === "shaft").map((l) => [l.ref, l])).values()];
   const name = (ref: string) => a.layout.building?.connections.find((c) => c.id === ref)?.name ?? ref;
   return (
     <>
@@ -295,11 +297,12 @@ function Rooms({ M, rooms, canLocate, onLocate }: { M: MissionRunner; rooms: Roo
           <thead><tr><th>Room</th><th>O₂ kPa</th><th>CO₂ kPa</th><th>Pressure</th><th>°C</th><th>mg/m³</th><th>Crew</th><th /></tr></thead>
           <tbody>{rooms.map((r) => (
             <tr key={r.node} className={`ls-${r.status}${r.isolated ? " m-isolated" : ""}`}>
-              <td>{r.zoneId && canLocate ? <button className="btn small link" onClick={() => onLocate!(r.zoneId!)}>{r.name}</button> : r.name}{r.isolated && <span className="status-badge small caution">Isolated</span>}{r.status !== "nominal" && <span className={`status-badge small ${BADGE[r.status]}`} title={r.worst.join(", ")}>{r.status}</span>}</td>
+              <td>{r.zoneId && canLocate ? <button className="btn small link" onClick={() => onLocate!(r.zoneId!)}>{r.name}</button> : r.name}{r.isolated && <span className="status-badge small caution">Isolated</span>}{r.ventOff && <span className="status-badge small caution">Vent off</span>}{r.hatches && <span className="hint"> inner {r.hatches.inner ? "open" : "shut"} · outer {r.hatches.outer ? "open" : "shut"}</span>}{r.status !== "nominal" && <span className={`status-badge small ${BADGE[r.status]}`} title={r.worst.join(", ")}>{r.status}</span>}</td>
               <td className="mono">{fmt(r.values.o2, 1)}</td><td className="mono">{fmt(r.values.co2, 2)}</td><td className="mono">{fmt(r.values.total, 0)}</td><td className="mono">{fmt(r.values.temp, 1)}</td><td className="mono">{fmt(r.values.tox, 1)}</td><td>{r.crew || ""}</td>
               <td>{r.zoneId && <span className="row-actions">
                 <button className="btn small" disabled={s.outcome !== "running"} onClick={() => M.act({ type: "isolate", ref: r.zoneId! })}>{r.isolated ? "Reopen" : "Isolate"}</button>
                 {!r.isolated && <button className="btn small" disabled={s.outcome !== "running" || s.evacuated || s.refuge === r.zoneId} onClick={() => M.act({ type: "shelter", zoneId: r.zoneId })} title="Move the crew (except those repairing) into this room">Shelter</button>}
+                <button className="btn small" disabled={s.outcome !== "running"} aria-pressed={!!r.ventOff} onClick={() => M.act({ type: "vent", ref: r.zoneId! })} title="This room's ventilation unit (duct exchange and ducted heating/cooling)">{r.ventOff ? "Vent on" : "Vent off"}</button>
               </span>}</td>
             </tr>
           ))}</tbody>
@@ -307,6 +310,60 @@ function Rooms({ M, rooms, canLocate, onLocate }: { M: MissionRunner; rooms: Roo
       </div>
       {hatches.length > 0 && <div className="m-actions">{hatches.map((h) => <button key={h.ref} className="btn small" disabled={s.outcome !== "running"} onClick={() => M.act({ type: "isolate", ref: h.ref })}>{h.open ? `Close ${name(h.ref)} hatches` : `Open ${name(h.ref)} hatches`}</button>)}</div>}
       <p className="hint">Isolating closes the room's door and ventilation dampers: what is inside stays inside (air, smoke, a leak; a fire there runs out of O₂), and the crew avoid the room. Rooms exchange air through ducts while the fans run and through open doors; status and alerts above use the worst habitable (not isolated) room.</p>
+    </>
+  );
+}
+
+// M18 CONTROLLED EXPERIMENTS: every button is a mission action on the same simulation the dashboard and 3D
+// view show. A watched room is compared with a baseline taken when an experiment starts (or on demand), so the
+// effect is observed in the simulation, not predicted.
+const BREACH_SIZES = [0.5, 2, 10]; // cm² (prototype choices: pinhole, ≈ 16 mm, ≈ 36 mm hole)
+function Experiments({ M, rooms }: { M: MissionRunner; rooms: RoomState[] }) {
+  const a = M.active!, s = a.state, ls = s.ls!, running = s.outcome === "running", physics = !!a.ops?.physics;
+  const living = rooms.filter((r) => r.kind === "room");
+  const [watch, setWatch] = useState<number>(() => living[0]?.node ?? 0);
+  const [hole, setHole] = useState({ zoneId: living[0]?.zoneId ?? "", cm2: 2 });
+  const [base, setBase] = useState<{ id: string; t: number; what: string; values: RoomState["values"][] } | null>(null);
+  const mark = (what: string) => setBase({ id: a.id, t: s.t, what, values: rooms.map((r) => r.values) });
+  const run = (what: string, x: Parameters<MissionRunner["act"]>[0]) => { mark(what); M.act(x); };
+  const on = (k: (typeof SYSTEMS)[number]) => ls.systems[k];
+  const w = rooms.find((r) => r.node === watch) ?? rooms[0], b = base && base.id === a.id ? base.values[w.node] : null;
+  const flows = (M.view!.flows ?? []).filter((f) => f.from === w.node || f.to === w.node);
+  const d = (k: keyof RoomState["values"], dg: number) => (b ? `${w.values[k] - b[k] >= 0 ? "+" : ""}${fmt(w.values[k] - b[k], dg)}` : "");
+  const sysState = (k: (typeof SYSTEMS)[number]) => (ls.failed ?? []).includes(k) ? "failed" : ls.shed.includes(k) ? "no power (shed)" : ls.systems[k] ? "running" : "off";
+  const airlocks = rooms.filter((r) => r.kind === "airlock");
+  return (
+    <>
+      <h3>Experiments <span className="hint">(same simulation as the dashboard and 3D view{physics ? "" : "; M15 model: create a mission with Room physics for breach sizes and airlocks"})</span></h3>
+      <div className="m-actions" role="group" aria-label="Life-support experiments">
+        <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("fans")} aria-pressed={!on("fans")} onClick={() => run(on("fans") ? "Ventilation off" : "Ventilation on", { type: "toggle", system: "fans" })}>{on("fans") ? "Disable ventilation" : "Restore ventilation"}</button>
+        <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("scrubber")} aria-pressed={!on("scrubber")} onClick={() => run(on("scrubber") ? "CO₂ scrubber off" : "CO₂ scrubber on", { type: "toggle", system: "scrubber" })}>{on("scrubber") ? "Disable CO₂ scrubber" : "Restore CO₂ scrubber"}</button>
+        <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("thermal")} aria-pressed={!on("thermal")} onClick={() => run(on("thermal") ? "Thermal control off" : "Thermal control on", { type: "toggle", system: "thermal" })}>{on("thermal") ? "Disable thermal control" : "Restore thermal control"}</button>
+        <button className="btn small" disabled={!running} aria-pressed={ls.events.powerFailure} onClick={() => run(ls.events.powerFailure ? "Power restored" : "Power cut", { type: "experiment", event: "power", on: !ls.events.powerFailure })}>{ls.events.powerFailure ? "Restore power generation" : "Cut power generation"}</button>
+      </div>
+      {physics && <div className="m-actions">
+        {!ls.events.breach ? <>
+          <label className="toggle">Breach in <select value={hole.zoneId} onChange={(e) => setHole({ ...hole, zoneId: e.target.value })}>{living.map((r) => <option key={r.zoneId!} value={r.zoneId!}>{r.name}</option>)}</select></label>
+          <label className="toggle">hole <select value={hole.cm2} onChange={(e) => setHole({ ...hole, cm2: Number(e.target.value) })}>{BREACH_SIZES.map((c) => <option key={c} value={c}>{c} cm²</option>)}</select></label>
+          <button className="btn small danger" disabled={!running || !hole.zoneId} onClick={() => { setWatch(rooms.find((r) => r.zoneId === hole.zoneId)?.node ?? watch); run(`Breach ${hole.cm2} cm²`, { type: "experiment", event: "breach", on: true, zoneId: hole.zoneId, cm2: hole.cm2 }); }}>Simulate hull breach</button>
+        </> : <button className="btn small" disabled={!running} onClick={() => run("Breach sealed", { type: "experiment", event: "breach", on: false })}>Seal breach now (patch)</button>}
+        {airlocks.map((r) => <span key={r.node} className="row-actions">{r.name} ({fmt(r.values.total, 1)} kPa):
+          {(["inner", "outer"] as const).map((h) => <button key={h} className="btn small" disabled={!running || (!r.hatches![h] && r.hatches![h === "inner" ? "outer" : "inner"])} title={!r.hatches![h] && r.hatches![h === "inner" ? "outer" : "inner"] ? "Interlock: close the other hatch first" : ""} onClick={() => { setWatch(r.node); run(`${r.name} ${h} hatch ${r.hatches![h] ? "closed" : "opened"}`, { type: "airlock", exitId: r.exitId!, hatch: h, open: !r.hatches![h] }); }}>{r.hatches![h] ? `Close ${h}` : `Open ${h}`}</button>)}
+        </span>)}
+      </div>}
+      <div className="m-actions">
+        <label className="toggle">Watch <select value={w.node} onChange={(e) => setWatch(Number(e.target.value))}>{rooms.map((r) => <option key={r.node} value={r.node}>{r.name}</option>)}</select></label>
+        <button className="btn small" onClick={() => mark("Baseline")}>Mark baseline</button>
+      </div>
+      <table className="lib-table m-watch" aria-label={`Watched room ${w.name}`}>
+        <thead><tr><th /><th>Pressure kPa</th><th>O₂ kPa</th><th>CO₂ kPa</th><th>°C</th></tr></thead>
+        <tbody>
+          <tr className={`ls-${w.status}`}><td>Now</td><td className="mono">{fmt(w.values.total, 1)}</td><td className="mono">{fmt(w.values.o2, 2)}</td><td className="mono">{fmt(w.values.co2, 3)}</td><td className="mono">{fmt(w.values.temp, 1)}</td></tr>
+          {b && <tr><td>Change since “{base!.what}” at {missionClock(base!.t)}</td><td className="mono">{d("total", 1)}</td><td className="mono">{d("o2", 2)}</td><td className="mono">{d("co2", 3)}</td><td className="mono">{d("temp", 1)}</td></tr>}
+        </tbody>
+      </table>
+      <p className="hint">Air through {w.name}'s openings now: {flows.length ? flows.map((f) => `${f.name} ${(f.q * 1000).toFixed(0)} L/s${f.dir ? ((f.dir > 0) === (f.from === w.node) ? " out" : " in") : " mixing"}${f.open ? "" : " (shut)"}`).join("; ") : "none"}.</p>
+      <p className="hint">Equipment (simulation state{ls.out ? ", output in the last step" : ""}): {SYSTEMS.map((k) => `${SYSTEM_LABEL[k]} ${sysState(k)}`).join(" · ")}{ls.out ? ` · O₂ made ${ls.out.o2KgH.toFixed(3)} kg/h · CO₂ removed ${ls.out.co2KgH.toFixed(3)} kg/h · cold plates ${(ls.out.coldW / 1000).toFixed(1)} kW` : ""}.</p>
     </>
   );
 }

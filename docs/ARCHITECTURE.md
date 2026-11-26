@@ -87,6 +87,9 @@ Keep dependencies minimal. React, TypeScript, Vite, Tailwind, and Vitest are suf
 
 The MVP uses a flatter structure than §2 because the app is small: `src/domain/` (pure logic and tests), `src/storage.ts`, `src/scenarioOps.ts`, `src/zoneMeta.ts`, `src/components/`, and `src/App.tsx`. State is plain React state in `App.tsx`; there is no router or state library. Screen-to-metre conversion happens in one place: `toMetres` in `src/components/HabitatCanvas.tsx`.
 
+### Simulation layers (M12–M18)
+`src/sim/lifeSupport.ts` (lumped M12 model and the step shell: power, water, shedding) → `src/sim/atmosphere.ts` (M15 zonal room network; M18 physics: orifice breach, airlocks, located equipment heat, ducted thermal control, per-room ventilation units, selected per mission by `ops.physics`) → `src/mission/mission.ts` (missions, emergencies, crew, actions including M18 experiments) → views: `MissionPanel` (dashboard and Experiments), `immersiveInput.ts` / `Habitat3DView` (3D layers). One mission state feeds all of them; there is no second simulation engine. See docs/M18_PHYSICS.md.
+
 ## 9. Evacuation engine (2.0)
 
 `src/domain/egress.ts` is pure and has no React. `analyseEgress(scenario)` returns:

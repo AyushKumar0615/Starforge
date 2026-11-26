@@ -32,7 +32,7 @@ export function missionProblems(v: unknown): string[] {
   // M14 operations (optional; M13 records have none).
   if (v.ops !== undefined) {
     const o = v.ops;
-    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean") || (o.spatial !== undefined && typeof o.spatial !== "boolean")) p.push("invalid operations settings");
+    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean") || (o.spatial !== undefined && typeof o.spatial !== "boolean") || (o.physics !== undefined && typeof o.physics !== "boolean")) p.push("invalid operations settings");
     if (!Array.isArray(v.plan) || !v.plan.every((f: any) => obj(f) && num(f.atHour) && SYSTEMS.includes(f.system))) p.push("invalid failure plan");
     const crewOk = Array.isArray(s.crew) && s.crew.length === v.crew && s.crew.every((c: any) => obj(c) && str(c.id, 200) && str(c.name) && num(c.health) && num(c.fatigue) && (c.group === 0 || c.group === 1) && (c.task === null || typeof c.task === "string"));
     if (!crewOk || !num(s.foodKg) || !num(s.spares) || !obj(s.stats) || !obj(s.stats.peaks) || !obj(s.stats.crewH)) p.push("invalid crew or supplies state");
@@ -51,7 +51,10 @@ export function missionProblems(v: unknown): string[] {
     else if (ls.air !== undefined) {
       const a = ls.air, n = Array.isArray(a?.o2) ? a.o2.length : -1, arr = (x: unknown) => Array.isArray(x) && x.length === n && x.every(num);
       const idx = (x: unknown) => x === null || (Number.isInteger(x) && (x as number) >= 0 && (x as number) < n);
-      if (!obj(a) || n < 1 || !["o2", "co2", "n2", "temp", "tox", "hotS"].every((k) => arr(a[k])) || !Array.isArray(a.closed) || !a.closed.every((x: unknown) => str(x, 200)) || !idx(a.breachAt) || !idx(a.leakAt)) p.push("invalid room atmosphere state");
+      if (!obj(a) || n < 1 || !["o2", "co2", "n2", "temp", "tox", "hotS"].every((k) => arr(a[k])) || !Array.isArray(a.closed) || !a.closed.every((x: unknown) => str(x, 200)) || !idx(a.breachAt) || !idx(a.leakAt)
+        // M18 (optional): airlock hatches, ventilation units switched off, breach hole size.
+        || (a.locks !== undefined && !(obj(a.locks) && Object.values(a.locks).every((h: any) => obj(h) && typeof h.inner === "boolean" && typeof h.outer === "boolean")))
+        || (a.ventOff !== undefined && !(Array.isArray(a.ventOff) && a.ventOff.every((x: unknown) => str(x, 200)))) || (a.breachCm2 !== undefined && !(num(a.breachCm2) && a.breachCm2 > 0))) p.push("invalid room atmosphere state");
     }
   }
   return p;

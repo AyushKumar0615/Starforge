@@ -585,3 +585,7 @@ Checklist Q.7 with a large layout and a running mission at high speed: no visibl
 
 ### Manual QA still required
 Checklist Q.6: crouch-walk in third person (C, then T): legs step, no gliding; against a closed door the camera stays on your side.
+
+## M18: physics and environmental intelligence (2026-11-26)
+
+See [M18_TEST_PLAN.md](M18_TEST_PLAN.md) (automated tests and manual checks) and [M18_RESULTS.md](M18_RESULTS.md) (measurements). 21 new tests (20 in `src/sim/m18.test.ts`, 1 server-render test); the full suite has 501 tests.

@@ -3,7 +3,7 @@ import { doorSegment, exitWall } from "../domain/egress";
 import { overlaps } from "../domain/geometry";
 import type { HabitatScenario, Rect, Side, VerticalConnection } from "../domain/types";
 import type { Activity, Role } from "../mission/crew";
-import { buildNetwork } from "../sim/atmosphere";
+import { AIRLOCK, buildNetwork } from "../sim/atmosphere";
 import { isRunning, type LsState, type SystemKey } from "../sim/lifeSupport";
 import { toScene } from "./coords";
 import { stairPlan } from "./stairs";
@@ -123,7 +123,7 @@ export const spinning = (kind: UnitKind, ls: LsState) => (kind === "fans" || kin
 export const solarTilt = (sunDirX: number, sunDirY: number) => Math.atan2(sunDirX, Math.max(0.05, sunDirY));
 
 // AIRLOCKS: a vestibule outside the hull at every exterior exit (ground floor), with an outer hatch.
-export const AIRLOCK = { depth: 2.2, wall: 0.15, height: 2.4 };
+export { AIRLOCK }; // M18: shared with the airlock volume in the simulation
 export type Airlock = { exitId: string; side: Side; rect: Rect; walls: Rect[]; hatch: Rect };
 export function airlocks(s: HabitatScenario): Airlock[] {
   const W = s.habitat.width, L = s.habitat.length, T = HULL.thickness, D = AIRLOCK.depth, t = AIRLOCK.wall;

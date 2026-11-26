@@ -29,3 +29,13 @@ export function airColor(m: AirMetric, v: NodeValues, status: "nominal" | "cauti
   const b = badness(m, v);
   return hex(b <= 1 ? mix(GOOD, WARN, b) : mix(WARN, BAD, b - 1));
 }
+
+// M18 LAYER CONTROLS: which simulation visuals the 3D view draws (the room tint has its own metric picker).
+// Every layer shows simulation state as it is; switching one off only hides it.
+export type SimLayer = "airflow" | "vents" | "hazards" | "haze" | "equipment";
+export const SIM_LAYERS: SimLayer[] = ["airflow", "vents", "hazards", "haze", "equipment"];
+export const SIM_LAYER_LABEL: Record<SimLayer, string> = { airflow: "Airflow", vents: "Vents & hatches", hazards: "Breach & leak", haze: "Smoke & low pressure", equipment: "Equipment faults" };
+export type SimLayers = Record<SimLayer, boolean>;
+export const ALL_SIM_LAYERS: SimLayers = { airflow: true, vents: true, hazards: true, haze: true, equipment: true };
+// The layer a mission marker belongs to (crew and fire are always drawn).
+export const markerLayer = (kind: string): SimLayer | null => (kind === "failure" ? "equipment" : kind === "breach" || kind === "leak" ? "hazards" : null);

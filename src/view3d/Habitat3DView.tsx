@@ -10,7 +10,7 @@ import { applyOverlayVisibility, applySceneModel, applyStructure, makeMaterialSe
 import { cameraPreset, PRESET_LABELS, type PresetName } from "./cameraPresets";
 import { cutawaySides, MODE_HELP, MODE_LABELS, modeSpec, OVERLAYS, sectionPlane, VIEW_MODES, visibleLayers, type LayerKey, type ViewMode } from "./modes";
 import { toScene, VIEW3D } from "./coords";
-import { AIR_METRIC_LABEL, AIR_METRICS, airColor, type AirMetric } from "./atmosphereView";
+import { AIR_METRIC_LABEL, AIR_METRICS, airColor, ALL_SIM_LAYERS, markerLayer, SIM_LAYER_LABEL, SIM_LAYERS, type AirMetric, type SimLayers } from "./atmosphereView";
 import type { NodeValues } from "../sim/atmosphere";
 import { doorColliders, doorTargetWith, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
 import { groundShades, LIGHTING, LIGHTING_LABEL, milkyWay, starColours, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
@@ -24,7 +24,7 @@ import { prng } from "../optimize/prng";
 import { EQUIPMENT, equipmentOf, nearestEquipment, statusColor, zoneOfItem, type EquipmentAction } from "./equipment";
 import { Immersive } from "./immersiveScene";
 import { BOOM, boomCamera, boomLength, stepBoom } from "./crewNav";
-import { equipmentUnits, extendWorld, unitCommand, unitStatus, type UnitKind } from "./immersive";
+import { airlocks, equipmentUnits, extendWorld, unitCommand, unitStatus, type UnitKind } from "./immersive";
 import type { ImmersiveInput } from "./immersiveInput";
 import type { MissionAction } from "../mission/mission";
 import { nodeStatus } from "../sim/atmosphere";
@@ -64,8 +64,8 @@ type Props = {
   // M13: the open mission (null = none): status strip, event markers (fire, failed equipment, breach).
   mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach" | "crew" | "leak"; floorId: string; x: number; y: number; label: string; health?: number }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number;
     // M15 (spatial missions): per-room conditions and ventilation links (door/hatch points, open or isolated).
-    rooms?: { zoneId: string | null; floorId: string; name: string; values: NodeValues; status: "nominal" | "caution" | "unsafe"; isolated: boolean }[];
-    links?: { floorId: string; x: number; y: number; kind: "door" | "stair" | "shaft"; open: boolean; ducted: boolean }[] } | null;
+    rooms?: { zoneId: string | null; floorId: string; name: string; values: NodeValues; status: "nominal" | "caution" | "unsafe"; isolated: boolean; kind?: "room" | "hall" | "airlock"; exitId?: string }[];
+    links?: { floorId: string; x: number; y: number; kind: "door" | "stair" | "shaft" | "airlock"; open: boolean; ducted: boolean }[] } | null;
   // M16: the immersive layer's live input (mission or sandbox) and the commands it can send (V at a unit,
   // I at a door, buttons on a selected unit) to the same simulation.
   immersive?: ImmersiveInput | null;
@@ -113,6 +113,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const [lampOn, setLampOn] = useState(true);
   const [sim, setSim] = useState<SimMode>("normal");
   const [airMetric, setAirMetric] = useState<AirMetric | "off">("status"); // M15 room atmosphere overlay
+  const [simLayers, setSimLayers] = useState<SimLayers>(ALL_SIM_LAYERS); // M18 layer controls
   const hour = env.hour, setHour = (v: number) => onEnv({ hour: v });
   const [helmet, setHelmet] = useState(true);
   // M16 immersive layer: animation (off with "reduce motion"), selected crew member (Follow) or equipment unit.
@@ -580,7 +581,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   // room that holds it), hull breach (red beacon on the hull). Rebuilt only when the marker list changes.
   const fireZoneRef = useRef<string | null>(null);
   fireZoneRef.current = mission?.fireZoneId ?? null;
-  const markerKey = JSON.stringify(mission?.markers ?? []);
+  const markerKey = JSON.stringify((mission?.markers ?? []).filter((m) => { const l = markerLayer(m.kind); return !l || simLayers[l]; }));
   const markerObjs = useRef<THREE.Object3D[]>([]);
   useEffect(() => {
     const t = three.current;
@@ -588,6 +589,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     for (const o of markerObjs.current) { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
     markerObjs.current = [];
     for (const mk of mission?.markers ?? []) {
+      const ml = markerLayer(mk.kind);
+      if (ml && !simLayers[ml]) continue; // M18: hidden layer
       if (immersiveOn && (mk.kind === "crew" || mk.kind === "fire")) continue; // M16: drawn as figures and flames
       const fo = t.floors.get(mk.floorId);
       if (!fo) continue;
@@ -625,9 +628,10 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const input = immersive ?? { spatial: false, inMission: false, generationKW: 0, batteryFrac: 0, repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null };
     I.selected = crewSel;
     I.setNav(walkWorld);
-    I.setData({ ...input, scenario, ls: immersive ? life.state : null, wallHeight: walls.wallHeight, sunDir: { x: sunNow.x, y: sunNow.y }, surroundings, overall: life.status }, storeysKey);
+    // M18 layers: hidden visuals get empty input (the simulation itself is untouched).
+    I.setData({ ...input, flows: simLayers.airflow ? input.flows : [], breach: simLayers.hazards ? input.breach : null, fx: simLayers.haze, scenario, ls: immersive ? life.state : null, wallHeight: walls.wallHeight, sunDir: { x: sunNow.x, y: sunNow.y }, surroundings, overall: life.status }, storeysKey);
     t.render();
-  }, [immersive, life.state, life.status, storeys, hour, walls.wallHeight, crewSel, surroundings, walkWorld]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [immersive, life.state, life.status, storeys, hour, walls.wallHeight, crewSel, surroundings, walkWorld, simLayers]); // eslint-disable-line react-hooks/exhaustive-deps
   const followRef = useRef<string | null>(null);
   followRef.current = follow ? crewSel : null;
   const followStep = () => {
@@ -657,30 +661,31 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   // a small post at every door/hatch link (green: ducted and open, blue: open without fans, red: isolated).
   // Rebuilt only when a colour or link state changes (colours are quantised), so a running mission redraws rarely.
   const roomZones = useMemo(() => new Map(allZones(scenario).map((z) => [z.id, z.rect])), [scenario]);
-  const airKey = airMetric === "off" || !mission?.rooms ? "" : JSON.stringify([mission.rooms.map((r) => r.zoneId ? airColor(airMetric, r.values, r.status) + (r.isolated ? "i" : "") : ""), mission.links?.map((l) => `${l.open ? 1 : 0}${l.ducted ? 1 : 0}`)]);
+  const airKey = !mission?.rooms || (airMetric === "off" && !simLayers.vents) ? "" : JSON.stringify([airMetric, simLayers.vents, mission.rooms.map((r) => airMetric !== "off" && (r.zoneId || r.exitId) ? airColor(airMetric, r.values, r.status) + (r.isolated ? "i" : "") : ""), simLayers.vents && mission.links?.map((l) => `${l.open ? 1 : 0}${l.ducted ? 1 : 0}`)]);
+  const airlockRects = useMemo(() => new Map(airlocks(scenario).map((a) => [a.exitId, a.rect])), [scenario]);
   const airObjs = useRef<THREE.Object3D[]>([]);
   useEffect(() => {
     const t = three.current;
     if (!t) return;
     for (const o of airObjs.current) { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
     airObjs.current = [];
-    if (!airKey || airMetric === "off") { t.render(); return; }
+    if (!airKey) { t.render(); return; }
     const byFloor = new Map<string, THREE.Group>();
     const groupOn = (fid: string) => { let g = byFloor.get(fid); const fo = t.floors.get(fid); if (!g && fo) { g = new THREE.Group(); g.name = "mission-air"; fo.group.add(g); byFloor.set(fid, g); airObjs.current.push(g); } return g; };
-    for (const r of mission!.rooms!) {
-      const rect = r.zoneId ? roomZones.get(r.zoneId) : null, g = groupOn(r.floorId);
+    for (const r of airMetric === "off" ? [] : mission!.rooms!) {
+      const rect = r.zoneId ? roomZones.get(r.zoneId) : r.exitId ? airlockRects.get(r.exitId) : null, g = groupOn(r.floorId); // M18: airlocks too
       if (!rect || !g) continue;
       const c = toScene(scenario.habitat, { x: rect.x + rect.width / 2, y: rect.y + rect.length / 2 }, VIEW3D.cellLift * 4);
-      const tint = new THREE.Mesh(new THREE.PlaneGeometry(rect.width * 0.96, rect.length * 0.96), new THREE.MeshBasicMaterial({ color: airColor(airMetric, r.values, r.status), transparent: true, opacity: r.isolated ? 0.25 : 0.4, depthWrite: false, toneMapped: false }));
+      const tint = new THREE.Mesh(new THREE.PlaneGeometry(rect.width * 0.96, rect.length * 0.96), new THREE.MeshBasicMaterial({ color: airColor(airMetric as AirMetric, r.values, r.status), transparent: true, opacity: r.isolated ? 0.25 : 0.4, depthWrite: false, toneMapped: false }));
       tint.rotation.x = -Math.PI / 2; tint.position.set(c.x, c.y, c.z); tint.name = `air:${r.name}`;
       g.add(tint);
     }
-    for (const l of mission!.links ?? []) {
+    for (const l of simLayers.vents ? mission!.links ?? [] : []) {
       const g = groupOn(l.floorId);
       if (!g) continue;
       const p = toScene(scenario.habitat, { x: l.x, y: l.y });
-      const post = new THREE.Mesh(l.kind === "door" ? new THREE.BoxGeometry(0.12, 0.5, 0.12) : new THREE.TorusGeometry(0.35, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: !l.open ? "#e04040" : l.ducted ? "#3fb68b" : "#4a90d9", toneMapped: false }));
-      if (l.kind === "door") post.position.set(p.x, 2.25, p.z); else { post.rotation.x = -Math.PI / 2; post.position.set(p.x, 0.08, p.z); }
+      const post = new THREE.Mesh(l.kind === "door" || l.kind === "airlock" ? new THREE.BoxGeometry(0.12, 0.5, 0.12) : new THREE.TorusGeometry(0.35, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: !l.open ? "#e04040" : l.ducted ? "#3fb68b" : "#4a90d9", toneMapped: false }));
+      if (l.kind === "door" || l.kind === "airlock") post.position.set(p.x, 2.25, p.z); else { post.rotation.x = -Math.PI / 2; post.position.set(p.x, 0.08, p.z); }
       post.name = `vent:${l.kind}:${l.open ? "open" : "closed"}`;
       g.add(post);
     }
@@ -1128,6 +1133,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
             <b>{mission.name}</b> · {mission.phase} · <span className="mono">{mission.clock}</span> · crew health {mission.health.toFixed(0)} % (simulated){mission.evacuated ? " · crew evacuated" : ""}
             {mission.markers.some((m) => m.kind !== "crew") && <> · <b className="ls-unsafe">{mission.markers.filter((m) => m.kind !== "crew").map((m) => m.label).join(" · ")}</b></>}
             {mission.rooms && <label className="air-metric"> · Rooms <select value={airMetric} onChange={(e) => setAirMetric(e.target.value as AirMetric | "off")} aria-label="Room atmosphere overlay">{AIR_METRICS.map((k) => <option key={k} value={k}>{AIR_METRIC_LABEL[k]}</option>)}<option value="off">Off</option></select></label>}
+            {mission.rooms && <details className="air-layers"><summary>Layers</summary><fieldset aria-label="Simulation layers">{SIM_LAYERS.map((k) => <label key={k} className="toggle"><input type="checkbox" checked={simLayers[k]} onChange={(e) => setSimLayers((x) => ({ ...x, [k]: e.target.checked }))} /> {SIM_LAYER_LABEL[k]}</label>)}</fieldset></details>}
           </div>
         )}
         {crewSel && (() => { const c = imm.current?.crewInfo(crewSel); return c ? <div className="view3d-label" aria-live="polite"><b>{c.name}</b> · {c.activity}{c.room ? ` · ${c.room}` : c.outside ? " · airlock" : ""} · health {c.health} % · fatigue {c.fatigue} (simulated) <button className={`btn small${follow ? " active" : ""}`} aria-pressed={follow} onClick={() => setFollow((f) => !f)}>{follow ? "Following" : "Follow"}</button></div> : null; })()}

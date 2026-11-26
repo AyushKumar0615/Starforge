@@ -232,3 +232,15 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 9. **Planets:** Moon: regolith ground with grain, craters and boulders, Earth in the sky; Mars: sand ripples, red boulders, drifting dust, Phobos; Earth site: grass, a few rocks, the Moon; orbit: textured Earth below with a blue rim, coloured stars and a Milky Way band.
 10. **Performance:** on the MacBook Air, Medium stays smooth with the three-deck fire mission; if not, Low is usable.
 11. **Mobile:** the 3D panel (with the room light list) fits a phone screen and scrolls.
+
+## R. Physics and experiments (M18)
+
+1. New mission: "Room physics (M18)" is ticked by default under Room-level atmosphere; unticked → M15 model (no airlock row, no breach size or airlock controls).
+2. Experiments at 10 min/s: ventilation, scrubber, thermal and power buttons each change the watched room in the expected direction; "Change since …" resets on each experiment; the log names it.
+3. Breach: choose room and hole, Simulate hull breach → the watched room's pressure falls, air flows in through its door; Seal breach now stops it; Repressurise recovers (limited by the N₂ reserve).
+4. Airlock: Open outer → airlock 0 kPa (Moon); Open inner is disabled (interlock tooltip); Close outer → Open inner → pressures equalise.
+5. Rooms table: Vent off / Vent on per room with a "Vent off" badge; airlock row shows hatch states.
+6. 3D: Layers dropdown in the mission strip; each checkbox hides only its own visuals; the airlock is tinted by the Rooms picker.
+7. MacBook Air: three-deck physics mission at 1 day/s stays responsive; 3D with all layers on as smooth as M17 on Medium.
+8. Narrow screens / mobile: experiment controls wrap; the Layers dropdown fits and is tappable.
+9. An M15 mission saved before M18 opens and continues unchanged.

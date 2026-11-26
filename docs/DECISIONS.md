@@ -272,3 +272,9 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 **Decision:** route crew figures on a coarser 0.2 m grid with a larger clearance on large storeys, falling back to the 0.1 m grid when a door is too narrow; reuse search buffers per grid; cache routes; use a weighted heuristic and a search cap; compute routes in the animation frame under a 4 ms budget instead of in the simulation update.
 
 **Reason:** the M17 routing froze the UI for 0.3–1.2 s when 40 crew changed rooms on 200–800-room storeys. Crew routing is visual only, so a slightly less direct route is acceptable; clearance from obstacles and door passability are kept and tested.
+
+## D-034 — Physics inside the existing zonal engine (M18)
+
+**Decision:** extend the M15 room network (`atmosphere.ts`) with orifice-flow breaches, airlock nodes with hatches, equipment heat in its room with cold plates, duct-dependent thermal control and per-room ventilation units, selected by a saved `ops.physics` flag; airlock nodes are appended after the rooms; experiments are ordinary mission actions; 3D layers only filter the existing mission inputs.
+
+**Reason:** the brief asks for physical consequences without a duplicate engine or breaking saved missions. Appending nodes keeps room indices, the flag keeps M13–M15 replays identical, and routing every experiment through `applyAction` makes the dashboard, forecast, advisor, saves and 3D see one state. Coefficients remain prototype assumptions.

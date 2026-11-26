@@ -24,7 +24,7 @@ import type { Surroundings } from "./environment";
 // storey visibility and the section plane apply to them as to the architecture.
 
 export type CrewInput = { id: string; name: string; role: Role; activity: Activity; health: number; fatigue: number; outside: boolean; room: string | null; floorId: string; x: number; y: number };
-export type FlowInput = { kind: "door" | "stair" | "shaft"; open: boolean; q: number; dir: number; a: PlanPoint; b: PlanPoint; via: PlanPoint[] };
+export type FlowInput = { kind: "door" | "stair" | "shaft" | "airlock"; open: boolean; q: number; dir: number; a: PlanPoint; b: PlanPoint; via: PlanPoint[] };
 export type ImmersiveData = {
   scenario: HabitatScenario; ls: LsState | null; generationKW: number; batteryFrac: number; sunDir: { x: number; y: number };
   repairs: { target: string; progress: number }[];
@@ -33,6 +33,7 @@ export type ImmersiveData = {
   fire: { zoneId: string; floorId: string; x: number; y: number } | null;
   breach: { floorId: string; x: number; y: number; kPa: number } | null;
   smokeFallback: string | null; // non-room-level missions: the burning room fills with smoke
+  fx?: boolean; // M18 layer: smoke and low-pressure haze (default shown)
   wallHeight: number;
   surroundings?: Surroundings; overall?: Status; // M17: antenna aim; panel screens when there is no room-level data
 };
@@ -315,7 +316,7 @@ export class Immersive {
   // EFFECTS that follow the simulation: smoke and haze per room, flames, breach venting, failure sparks.
   private buildEffects(storeysKey: string) {
     const d = this.data!, s = d.scenario;
-    const roomFx = (d.rooms ?? []).filter((r) => r.zoneId).map((r) => ({ z: r.zoneId!, f: r.floorId, smoke: quantise(smokeOpacity(r.values.tox)), haze: quantise(hazeOpacity(r.values.total)) })).filter((r) => r.smoke || r.haze);
+    const roomFx = (d.fx === false ? [] : d.rooms ?? []).filter((r) => r.zoneId).map((r) => ({ z: r.zoneId!, f: r.floorId, smoke: quantise(smokeOpacity(r.values.tox)), haze: quantise(hazeOpacity(r.values.total)) })).filter((r) => r.smoke || r.haze);
     if (d.smokeFallback) roomFx.push({ z: d.smokeFallback, f: d.fire?.floorId ?? GROUND_ID, smoke: 0.35, haze: 0 });
     const key = storeysKey + JSON.stringify([roomFx, d.fire, d.breach && { ...d.breach, kPa: Math.round(d.breach.kPa / 5) }]);
     if (key === this.fxKey) return;
@@ -364,7 +365,7 @@ export class Immersive {
     for (const f of d.flows) {
       const n = streamDensity(f.q);
       if (!n || !f.open) continue;
-      if (f.kind === "door") {
+      if (f.kind === "door" || f.kind === "airlock") { // M18: an airlock's inner hatch streams like a door
         const door = f.via[0], out = { x: door.x + (door.x - f.a.x) * 0.25, y: door.y + (door.y - f.a.y) * 0.25 };
         let pts = [this.scene(f.a, 1.9), this.scene(door, 1.9), this.scene(out, 1.9)];
         if (f.dir < 0) pts = pts.reverse();

@@ -1,6 +1,6 @@
 import { overall, readings, SYSTEM_LABEL, SYSTEMS } from "../sim/lifeSupport";
-import { buildNetwork, isIsolated, nodeStatus, nodeValues } from "../sim/atmosphere";
-import { advanceMission, applyAction, DEFAULT_ALLOC, habitatFor, MISSION, missionClock, missionEnd, reserves, type Mission, type MissionAction, type MissionState } from "./mission";
+import { isIsolated, nodeStatus, nodeValues } from "../sim/atmosphere";
+import { advanceMission, applyAction, DEFAULT_ALLOC, habitatFor, MISSION, netOf, missionClock, missionEnd, reserves, type Mission, type MissionAction, type MissionState } from "./mission";
 
 // DECISION SUPPORT (M14, pure). Answers "what happens next?" and "which action helps most?" by running the
 // SAME deterministic mission engine ahead from the current state. It is a simulation forecast of a prototype
@@ -112,7 +112,7 @@ export function candidates(m: Mission, s: MissionState): Candidate[] {
 // room whose hazard is gone; shelter the crew in the best room while any habitable room is unsafe; priorities
 // when a reserve runs short.
 function spatialCandidates(m: Mission, s: MissionState): Candidate[] {
-  const ls = s.ls!, air = ls.air!, net = buildNetwork(m.layout), out: Candidate[] = [];
+  const ls = s.ls!, air = ls.air!, net = netOf(m), out: Candidate[] = [];
   const hazard = new Set<number>();
   if (s.fire?.active) hazard.add(net.room.get(s.fire.zoneId)!);
   if (ls.events.breach && air.breachAt !== null) hazard.add(air.breachAt);
@@ -126,7 +126,7 @@ function spatialCandidates(m: Mission, s: MissionState): Candidate[] {
   });
   const rank = { nominal: 0, caution: 1, unsafe: 2 } as const;
   const habitable = net.nodes.map((_, i) => i).filter((i) => net.nodes[i].kind === "room" && !hazard.has(i) && !isIsolated(air, net, i));
-  const anyBad = net.nodes.some((_, i) => !isIsolated(air, net, i) && st[i] !== "nominal");
+  const anyBad = net.nodes.some((n, i) => n.kind !== "airlock" && !isIsolated(air, net, i) && st[i] !== "nominal"); // M18: an emptied airlock is not living space
   if (!s.evacuated && !s.refuge && anyBad) {
     const best = [...habitable].sort((a, b) => rank[st[a]] - rank[st[b]] || nodeValues(air, net, a).tox - nodeValues(air, net, b).tox || nodeValues(air, net, b).total - nodeValues(air, net, a).total)[0];
     if (best !== undefined) out.push({ action: { type: "shelter", zoneId: net.nodes[best].zoneId }, label: `Shelter the crew in ${net.nodes[best].name}` });
