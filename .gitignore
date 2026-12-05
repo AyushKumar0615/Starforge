@@ -9,3 +9,5 @@ coverage/
 
 # Local Claude Code settings (not part of the project)
 .claude/
+CLAUDE.md
+START_HERE_FOR_CLAUDE.md
