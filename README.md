@@ -1,12 +1,165 @@
 # ORBITAL — Intelligent Space Habitat Designer
 
-**StarForge 2026 · Software Track · SW-4: Habitat Layout Creator**
+**StarForge 2026 · Software Track · SW-4: Habitat Layout Creator · Team Vincitore**
+
+> 📄 **StarForge Round 1 presentation:** [ORBITAL_StarForge_2026_Round1.pdf](presentation/ORBITAL_StarForge_2026_Round1.pdf) · editable source: [PPTX](presentation/ORBITAL_StarForge_2026_Round1.pptx) · [presentation notes](presentation/PRESENTATION_NOTES.md)
 
 ORBITAL is an interactive space-habitat planning tool. Users define a mission, choose a habitat footprint, arrange functional zones, and receive deterministic checks for space allocation, adjacency conflicts, noise separation, and emergency egress.
 
 The goal for the 24-hour StarForge hackathon is a polished, reliable prototype with a clear end-to-end demonstration.
 
-## Core workflow
+**Contents:** [Overview](#orbital-overview) · [Screenshots](#screenshots) · [Key features](#key-features) · [Technology stack](#technology-stack) · [Architecture](#system-architecture) · [Run locally](#run-locally) · [Limitations and future scope](#known-limitations-and-future-scope) · [Detailed reference](#detailed-reference)
+
+## ORBITAL overview
+
+ORBITAL is a browser-based design and simulation tool for space-habitat layouts. One layout model feeds three views: a 2D plan editor, an evacuation route model and an interactive 3D habitat with a life-support and mission simulation. Everything runs in the browser, with no server, accounts or paid services.
+
+**Objectives**
+- Let a designer set up a mission (crew size, mission length, habitat size and exit) and place the seven required zone types.
+- Check every layout automatically and explain each result: the measured value, the threshold it was compared with, and a suggested fix.
+- Show how people would leave the habitat in an emergency, and where the routes get narrow.
+- Make layout consequences visible over time: crew activity, life support, emergencies and recovery in a simulated mission.
+- Stay honest: every threshold is a labelled, configurable prototype assumption, never a certification.
+
+## Screenshots
+
+Real screenshots of the running application (local development build).
+
+![2D editor with evacuation routes and the layout audit](docs/images/editor-audit.jpg)
+*2D editor: the built-in demo layout has deliberate faults (an overlap, a blocked exit and a noise conflict), so the audit reports 65 / 100, UNSAFE, with a fix for each finding.*
+
+| 3D view generated from the same plan | Hull-breach experiment in a running mission |
+|---|---|
+| ![3D section of the three-deck demo on the lunar surface](docs/images/3d-section-lunar.jpg) | ![3D view of a hull-breach experiment with crew figures](docs/images/3d-breach-experiment.jpg) |
+| Section view of the three-deck demo on the lunar surface. | Room-level physics mission: breached room, crew figures and live pressure readings. |
+
+## Key features
+
+| Area | What ORBITAL does | Where |
+|---|---|---|
+| **2D habitat editor** | SVG plan in metres with a 0.5 m grid: add, move, resize and delete the 7 zone types (sleep, exercise, hygiene, food, work, medical, storage); doors; keyboard control; undo/redo; multi-storey buildings with stairs, ladders, lifts and shafts. | `src/components/HabitatCanvas.tsx`, `src/domain/building.ts` |
+| **Layout audit and score** | 23 rule checks (bounds, overlap, volume per crew, required zones, sleep and storage scaled by crew size and mission length, neighbour conflicts, noise, egress, accessibility, multi-storey consistency); 0–100 score over 5 weighted categories; safe / caution / unsafe status. | `src/domain/audit.ts`, `src/domain/assumptions.ts` |
+| **Evacuation analysis** | Dijkstra's shortest path on a 0.5 m grid from each zone's door to the exit (across storeys via stairs and ladders); walking times, bottlenecks, an indicative group estimate. | `src/domain/egress.ts`, `src/domain/buildingEgress.ts` |
+| **Layout optimizer** | Deterministic local search proposes moves, door changes, rotations and swaps; safety rules are hard limits; preview before apply. | `src/optimize/` |
+| **Interactive 3D habitat** | Three.js model built from the plan: view modes, walkthrough with collision, procedural materials, equipment, airlocks, lunar / Mars / orbit / Earth-site surroundings. | `src/view3d/` |
+| **Crew simulation** | Individual crew members with roles, a daily schedule, health and fatigue; activity drives O₂ use, CO₂ and heat; crew figures walk between rooms in 3D. | `src/mission/crew.ts`, `src/view3d/immersiveScene.ts` |
+| **Life-support systems** | O₂ generator, CO₂ scrubber, ventilation, thermal control, water recycler, solar power and battery with load shedding; room-level atmosphere (O₂, CO₂, pressure, temperature, contaminants) with airflow between rooms; room physics (breach orifice flow, airlocks, equipment heat). | `src/sim/lifeSupport.ts`, `src/sim/atmosphere.ts` |
+| **Emergency management** | Hull breach, power failure, oxygen depletion, equipment malfunction, fire and chemical leak, with repairs, room isolation, sheltering, evacuation, a 48 h forecast, an advisor and controlled experiments. | `src/mission/mission.ts`, `src/mission/advisor.ts` |
+| **Save and compare** | Versioned local layout library, JSON import/export, side-by-side comparison of two layouts; saved missions and mission reports. | `src/storage.ts`, `src/transfer.ts`, `src/mission/missionStore.ts` |
+
+The full, feature-by-feature status is in [Project status](#project-status-implemented-mvp).
+
+## Technology stack
+
+Verified against `package.json` and the source.
+
+| Layer | Technology | Use in ORBITAL |
+|---|---|---|
+| UI | React 19 (`react`, `react-dom`) | Components and application state (no state library) |
+| Language | TypeScript ~5.7 | Typed domain model; pure functions for rules and engines |
+| Build | Vite 6 with `@vitejs/plugin-react` | Dev server and production build |
+| 2D | SVG | Plan editor with exact metre ↔ pixel mapping |
+| 3D | Three.js 0.187 | 3D habitat, loaded only when the 3D view is first opened (`React.lazy`) |
+| Styling | Plain CSS | `src/styles.css` |
+| Concurrency | Web Workers | Large audits (`src/audit/auditWorker.ts`), optimizer (`src/optimize/worker.ts`), live mission forecast (`src/mission/forecastWorker.ts`) |
+| Persistence | Browser localStorage | Layouts (`orbital.layouts`) and missions (`orbital.missions`), versioned and validated on load |
+| Tests | Vitest 3 | 501 tests: domain logic, simulation, 3D logic and server-rendered UI |
+
+Runtime dependencies: `react`, `react-dom` and `three`. No backend, no external APIs, no paid services.
+
+## System architecture
+
+```mermaid
+flowchart TB
+  subgraph UI["Presentation · React 19"]
+    SP["Scenario panel"]
+    ED["2D plan editor (SVG)"]
+    AR["Audit and routes"]
+    OP["Optimizer panel"]
+    LS["Life-support and mission panels"]
+    V3["3D view (Three.js)"]
+  end
+  ST["Application state · layout model, undo and redo"]
+  subgraph CORE["Domain core · pure TypeScript, unit-tested"]
+    GEO["Geometry"]
+    AUD["Rule engine and assumptions"]
+    EGR["Egress engine (grid Dijkstra)"]
+    BLD["Multi-storey building"]
+    OPT["Optimizer (local search)"]
+    SIM["Life support and zonal atmosphere"]
+    MIS["Mission engine, crew, advisor"]
+  end
+  subgraph WK["Web Workers"]
+    W1["Audit worker"]
+    W2["Optimizer worker"]
+    W3["Forecast worker"]
+  end
+  DB[("localStorage · versioned schema")]
+  IO["JSON import and export"]
+
+  UI -->|"edits and actions"| ST
+  ST -->|"re-analysis after each completed edit"| CORE
+  CORE -->|"findings, routes, simulation state"| UI
+  CORE <--> WK
+  ST <--> DB
+  ST <--> IO
+```
+
+- **One source of truth:** the layout in application state. Every view, including the 3D scene, renders from it and from the analysis results.
+- **Pure domain core:** rules, routing, optimizer and simulation have no UI code, so they are unit-tested and can run in Web Workers. Each worker has an in-page fallback.
+- **Deterministic:** the same layout, seed and actions give the same results.
+- Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Run locally
+
+Requirements: Node.js 18, 20 or 22+ (Vite 6 requirement; developed with Node 22) and npm.
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open the address Vite prints (by default http://localhost:5173). Use **Load demo** for a single-storey layout with deliberate issues, or **Floors… → Load 3-deck demo** for a multi-storey habitat.
+
+```bash
+npm test
+```
+
+```bash
+npm run build
+```
+
+```bash
+npm run preview
+```
+
+`npm run build` type-checks and writes the production build to `dist/`; `npm run preview` serves that build locally.
+
+## Known limitations and future scope
+
+**Limitations**
+- A hackathon prototype: thresholds and scores are team-chosen assumptions, not NASA/ESA requirements, and nothing is certified.
+- Habitat footprints are rectangular.
+- Evacuation times are indicative (one walking speed and a simple group formula), not a crowd simulation.
+- The atmosphere model treats each room as one well-mixed volume (no flow field, humidity or stratification).
+- The optimizer is offered only for single-storey layouts.
+- Data stays in the browser (localStorage); use export to back it up.
+- There are no automated UI interaction tests; see the [manual checklist](docs/UI_REGRESSION_CHECKLIST.md).
+
+**Future scope (proposed, not implemented)**
+- Non-rectangular habitats: cylindrical and multi-module footprints.
+- Editing rule thresholds in the app, saved with each layout (they are currently in `src/domain/assumptions.ts`).
+- An exportable layout audit report (missions already have Markdown/JSON reports).
+- Advisor-planned breach responses and humidity in the atmosphere model, as noted in [docs/M18_RESULTS.md](docs/M18_RESULTS.md).
+
+## Detailed reference
+
+The sections below are the project's running reference, kept from earlier versions of this README.
+
+### Core workflow
 
 1. Create a habitat scenario (crew size, mission duration, footprint).
 2. Place and resize functional zones: sleep, exercise, hygiene, food, work, medical, and storage.
@@ -15,7 +168,7 @@ The goal for the 24-hour StarForge hackathon is a polished, reliable prototype w
 5. View evacuation routes with distances, travel-time estimates, doors and bottlenecks.
 6. Save and compare layouts.
 
-## MVP priorities
+### MVP priorities
 
 - Working 2D layout editor with drag, resize, select, and delete.
 - Configurable mission inputs.
@@ -28,7 +181,10 @@ The goal for the 24-hour StarForge hackathon is a polished, reliable prototype w
 
 3D rendering, generative AI, authentication, cloud collaboration, and external APIs are stretch goals only. Do not sacrifice core reliability for them.
 
-## Recommended stack
+### Originally recommended stack (planning note)
+
+> **As built:** React 19, TypeScript, Vite 6, plain CSS (`src/styles.css`), React state, an SVG 2D editor, Three.js for 3D and Vitest. Tailwind CSS, Zustand and React Testing Library were not adopted. See [Technology stack](#technology-stack).
+
 
 - React + TypeScript + Vite
 - Tailwind CSS for styling
@@ -39,14 +195,16 @@ The goal for the 24-hour StarForge hackathon is a polished, reliable prototype w
 
 Use free, local-first tools. Do not add paid APIs, subscriptions, hosted services, or usage-based services. Do not incur costs or create external accounts.
 
-## Getting started
+### Original setup notes
+
+See [Run locally](#run-locally) for the current instructions.
 
 ```bash
 npm install
 npm run dev
 ```
 
-If the project is not scaffolded yet:
+If the project is not scaffolded yet (historical; the project is scaffolded):
 
 ```bash
 npm create vite@latest . -- --template react-ts
@@ -55,7 +213,7 @@ npm install
 
 Then add the dependencies actually needed. Keep the dependency list small.
 
-## Documentation
+### Documentation
 
 - [Problem statement](docs/PROBLEM_STATEMENT.md)
 - [Product requirements](docs/PROJECT_REQUIREMENTS.md)
@@ -83,11 +241,11 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Realistic 3D and immersive environment (M17)](docs/M17_REALISTIC3D.md)
 - [Physics and environmental intelligence (M18)](docs/M18_PHYSICS.md) · [results](docs/M18_RESULTS.md) · [test plan](docs/M18_TEST_PLAN.md)
 
-## Important engineering disclaimer
+### Important engineering disclaimer
 
 ORBITAL is a hackathon prototype, not a certified spacecraft design, human-factors, fire-safety, or life-support engineering system. All thresholds and scoring weights must be explicitly labelled as prototype assumptions and configurable. Never present a generated score as proof of real-world safety or mission certification.
 
-## Project status (implemented MVP)
+### Project status (implemented MVP)
 
 All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and were checked in the browser (see `docs/TEST_PLAN.md`, "Last verified run").
 
@@ -122,7 +280,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
 | Compare | Tick two saved layouts: score, status, errors, warnings, floor and volume per crew, zones with an exit route, crew and mission. Better values are marked. |
 
-### Rules and prototype thresholds
+#### Rules and prototype thresholds
 
 Every number below is a **team-chosen prototype assumption** in `src/domain/assumptions.ts`, not a NASA/ESA or flight-safety requirement. They are also listed in the app under "Prototype assumptions".
 
@@ -145,7 +303,7 @@ Every number below is a **team-chosen prototype assumption** in `src/domain/assu
 
 **Scoring.** Five categories with fixed maxima: bounds & overlap 25, habitable space 20, neighbour conflicts 15, noise 15, egress 25. Each error costs 15 points and each warning 5 within its category, with a floor of 0. Score = sum of categories. Status is **unsafe** if any error exists, **caution** if any warning exists, otherwise **safe**. The status is a prototype heuristic, never a certification.
 
-### Evacuation model and its limitations
+#### Evacuation model and its limitations
 
 `src/domain/egress.ts` rasterises zones onto a 0.5 m grid. A free cell is **wide** if it lies inside a free 1 m × 1 m block; other free cells are **narrow**. Dijkstra's shortest-path search runs once from the exit cells over the wide cells, then over all free cells. One search from the exit gives every zone's shortest path at once; A* would need a separate search per zone. Each zone's route starts at the free cells just outside its door. If a route exists only in the second search, it is **restricted** (EGR-04). Distances are in metres along the grid path, plus the short legs from the door and to the exit wall. Details and every assumption: [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md#evacuation-engine-orbital-20-phase-1).
 
@@ -159,11 +317,11 @@ Limitations (say these out loud in the demo if asked):
 - **Every narrow cell on a route counts as a bottleneck.** The engine does not model how many people share a corridor.
 - If the exit itself is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
 - Size limits: habitat up to 60 m × 60 m, 200 zones, and 2,000 characters for names and notes. The editor enforces the same limits; the zone palette is disabled at 200 zones.
-- Rectangular, single-level habitat only. Clear height is used only for volume per crew.
+- Rectangular habitat footprint only. Clear height is used only for volume per crew. (Single-level was a 2.0 limit; multi-storey routing via stairs and ladders was added in M9.)
 
-### Other known limitations
+#### Other known limitations
 
-- **No automated UI interaction tests.** Vitest covers the domain logic, and two server-render tests check the app structure. Clicks, keys, preview/apply, undo/redo, tab switching and mobile layout must be checked by hand with [docs/UI_REGRESSION_CHECKLIST.md](docs/UI_REGRESSION_CHECKLIST.md) before UI changes are committed (decision D-020).
+- **No automated UI interaction tests.** Vitest covers the domain logic, and server-render tests in `src/App.test.tsx` check the app structure. Clicks, keys, preview/apply, undo/redo, tab switching and mobile layout must be checked by hand with [docs/UI_REGRESSION_CHECKLIST.md](docs/UI_REGRESSION_CHECKLIST.md) before UI changes are committed (decision D-020).
 
 - Undo/redo covers zone delete, add, move/resize (canvas drag, arrow keys) and applied optimizer suggestions. Edits typed into the inspector or scenario form (including door, lock and trip-table changes) are not undoable through app undo. Opening, creating or loading a scenario clears both histories. A new edit clears redo.
 - Only the bottom-right corner resizes on the canvas. Use the inspector for exact positioning.
@@ -171,7 +329,7 @@ Limitations (say these out loud in the demo if asked):
 - Saved layouts live in this browser profile (localStorage). Use **Export all** to back them up or move them to another machine.
 - On touch screens the plan blocks page scrolling so zones can be dragged; scroll using the panels around it.
 
-### Code map
+#### Code map
 
 ```text
 src/domain/      pure, unit-tested logic (no React)
@@ -192,7 +350,7 @@ src/view3d/crewNav.ts     crew routing (adaptive grid, A* with reused buffers an
   sample.ts        demo scenario (3 intentional issues)
 src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
-src/optimize/     ORBITAL 2.1 optimizer (no UI yet): metrics (evaluate, cost), moves (move/door/rotate/swap),
+src/optimize/     ORBITAL 2.1 optimizer (UI: `src/components/OptimizePanel.tsx`): metrics (evaluate, cost), moves (move/door/rotate/swap),
                  constraints (hard safety gate), search (deterministic, budgeted), explain (recommendations),
                  cache (evaluation cache), protocol/worker/client (Web Worker with cancel + fallback),
                  apply (fresh re-validation before preview/apply, stale detection)
