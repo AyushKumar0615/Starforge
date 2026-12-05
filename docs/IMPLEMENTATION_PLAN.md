@@ -5,7 +5,7 @@ This is a priority order, not a promise that every stretch feature will fit. Kee
 ## Phase 0 — Repository reconnaissance (30 min)
 - Inspect existing files, package scripts, dependencies, and current app.
 - Preserve working code.
-- Read `CLAUDE.md` and this plan.
+- Read [README.md](../README.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md) and this plan.
 - Write a short implementation checklist.
 
 ## Phase 1 — App foundation (1–2 hours)
