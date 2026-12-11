@@ -30,14 +30,14 @@ describe("App shell (server-rendered)", () => {
     expect(html).toMatch(/<div role="tabpanel" aria-labelledby="opt-tab-alternatives" hidden="">/);
   });
 
-  it("2D is the default view; the 3D view is offered but not loaded until opened", async () => {
+  it("3D is the default view; the 2D editor stays one toggle away", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">2D plan<\/button>/);
-    expect(html).toMatch(/aria-pressed="false">3D view<\/button>/);
-    expect(html).not.toMatch(/class="view3d"/); // Three.js chunk is not even requested before the user opens 3D
-    expect(html).toMatch(/<div class="canvas-2d">/);
+    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">3D habitat<\/button>/);
+    expect(html).toMatch(/aria-pressed="false">2D plan editor<\/button>/);
+    expect(html).toMatch(/<div class="canvas-2d" hidden="">/); // 2D editor stays mounted (same layout data), just hidden
+    expect(html).toMatch(/Loading 3D view/); // the Three.js chunk loads lazily on first render
   });
 
   it("the route table is memoized (no re-render per drag move)", async () => {

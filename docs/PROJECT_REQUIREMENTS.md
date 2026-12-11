@@ -1,4 +1,6 @@
-# Product Requirements — ORBITAL
+# Product Requirements — HABITERRA
+
+_HABITERRA: Designing Humanity Beyond Earth. Intelligent Space Habitat Design & Engineering Platform. Formerly named ORBITAL._
 
 ## 1. Product goal
 

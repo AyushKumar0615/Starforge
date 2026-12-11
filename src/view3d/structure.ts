@@ -150,6 +150,8 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       const start = horiz(side) ? r.x : r.y, end = horiz(side) ? r.x + r.width : r.y + r.length;
       const gap: [number, number] | null = seg && z.door!.side === side ? (horiz(side) ? [seg[0].x, seg[1].x] : [seg[0].y, seg[1].y]) : null;
       for (const [a, b] of cut(start, end, gap ? [gap] : [])) add({ layer: "walls", mat: "wall", box: box(sideStrip(r, side, a, b, t), 0, wallH), color: "#dfe5ee", zoneId: z.id, side, collide: true });
+      // Colour band along the top of each room wall in the room type's colour (matches the 2D plan at a glance).
+      add({ layer: "structure", mat: "trim", box: box(sideStrip(r, side, start, end, t + 0.01), wallH - 0.08, 0.06), color: tint, zoneId: z.id, side, label: "Room colour band" });
       if (gap) {
         if (wallH - doorH > 0.01) add({ layer: "walls", mat: "wall", box: box(sideStrip(r, side, gap[0], gap[1], t), doorH, wallH - doorH), color: "#dfe5ee", zoneId: z.id, side });
         // Door frame: two thin jambs and a head, and a threshold strip; the opening itself stays open.

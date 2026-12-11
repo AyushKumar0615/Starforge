@@ -1,20 +1,22 @@
 # Layout File Format and Import/Export
 
-ORBITAL can save layouts to `.json` files and read them back. Everything happens in the browser: export uses a normal file download, and import uses the browser's file picker. No server is involved.
+HABITERRA can save layouts to `.json` files and read them back. Everything happens in the browser: export uses a normal file download, and import uses the browser's file picker. No server is involved.
 
 ## Workflow
 
 Open **Layouts** in the top bar.
 
-- **Export one layout:** press **Export** on its row. The browser downloads `orbital-<layout-name>-<YYYY-MM-DD>.json`.
-- **Export all:** press **Export all (n)**. The browser downloads `orbital-layouts-<YYYY-MM-DD>.json`.
-- **Import:** press **Import JSON…** and choose a file exported by ORBITAL. A green message lists what was imported and any renames. A red message explains why the file was rejected.
+- **Export one layout:** press **Export** on its row. The browser downloads `habiterra-<layout-name>-<YYYY-MM-DD>.json`.
+- **Export all:** press **Export all (n)**. The browser downloads `habiterra-layouts-<YYYY-MM-DD>.json`.
+- **Import:** press **Import JSON…** and choose a file exported by HABITERRA (or by ORBITAL, its former name). A green message lists what was imported and any renames. A red message explains why the file was rejected.
 
 Only **saved** layouts can be exported. Press **Save** first to include unsaved changes.
 
 ## File structure
 
 Files are UTF-8, pretty-printed JSON (2-space indent), so they can be read and diffed by hand.
+
+The format id `orbital-layouts` dates from the project's former name, ORBITAL. It is kept unchanged so that every file exported before the rename still imports.
 
 ```json
 {

@@ -369,5 +369,5 @@ describe("benchmarks (M15 vs M14)", () => {
     let ev = 0;
     const adv = time(() => (ev = advise(fire, s).evaluated));
     console.log(`M15 bench: 30-day mission ${t15.toFixed(0)} ms (same mission on the M14 model ${t14.toFixed(0)} ms), 48 h forecast ${fc.toFixed(0)} ms, advisor ${adv.toFixed(0)} ms (${ev} forecasts)`);
-  });
+  }, 60_000); // a benchmark, not a time limit: it simulates two 30-day missions (~10 s on a slow machine)
 });

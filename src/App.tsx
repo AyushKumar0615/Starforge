@@ -6,7 +6,7 @@ import { ResultsPanel } from "./components/ResultsPanel";
 import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
-import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
+import { allZones, connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
 import { AuditClient } from "./audit/auditClient";
 import { LifeSupportPanel } from "./components/LifeSupportPanel";
 import { useLifeSupport } from "./sim/useLifeSupport";
@@ -56,11 +56,12 @@ export function App() {
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
   const [tab, setTab] = useState<"audit" | "optimize" | "life" | "mission">("audit");
   // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
-  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "orbit", hour: 12 });
+  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "lunar", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
-  // 2D is the editor and the default; the 3D view is read-only and mounted the first time it is opened.
-  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
-  const [opened3d, setOpened3d] = useState(false);
+  // The interactive 3D habitat is the default view; the 2D plan is the editor, one click away.
+  // Both views render the same layout data, so edits in 2D and room selection in 3D stay in sync.
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
+  const [opened3d, setOpened3d] = useState(true);
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(scenario));
 
@@ -240,7 +241,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">ORBITAL</div><div className="brand-sub">Habitat Layout Creator</div></div></div>
+        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div><div className="brand-sub">Designing Humanity Beyond Earth</div></div></div>
         <div className="current">
           <span className="current-name">{scenario.name || "Untitled"}</span>
           <span className={`save-state ${dirty ? "dirty" : ""}`}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</span>
@@ -261,7 +262,7 @@ export function App() {
           <div className="stage-bar">
             <div className="view-toggle" role="group" aria-label="View">
               {(["2d", "3d"] as const).map((v) => (
-                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D view"}</button>
+                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan editor" : "3D habitat"}</button>
               ))}
             </div>
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
@@ -278,9 +279,9 @@ export function App() {
               )}
               <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})…` : "+ Floors…"}</button>
             </div>
-            <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>
+            {viewMode === "2d" && <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>}
             <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show egress routes</label>
-            <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>
+            {viewMode === "2d" && <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>}
             <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} zones reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
           </div>
           <div className="canvas-wrap">
@@ -314,7 +315,7 @@ export function App() {
         )}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
         <MissionPanel hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
-        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
+        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={scenario.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} />
         </div>
       </main>
 

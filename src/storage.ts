@@ -1,6 +1,7 @@
 import type { HabitatScenario } from "./domain/types";
 import { scenarioProblems } from "./domain/validate";
 
+// Storage keys keep the original ORBITAL names so layouts saved before the HABITERRA rebrand still load. Do not rename.
 export const STORAGE_KEY = "orbital.layouts";
 export const SCHEMA_VERSION = 1;
 export const BACKUP_KEY = "orbital.layouts.unreadable-backup";
