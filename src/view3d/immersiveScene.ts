@@ -33,6 +33,8 @@ export type ImmersiveData = {
   fire: { zoneId: string; floorId: string; x: number; y: number } | null;
   breach: { floorId: string; x: number; y: number; kPa: number } | null;
   smokeFallback: string | null; // non-room-level missions: the burning room fills with smoke
+  presentation?: boolean;
+  hiddenExterior?: ReadonlySet<string>;
   fx?: boolean; // M18 layer: smoke and low-pressure haze (default shown)
   wallHeight: number;
   surroundings?: Surroundings; overall?: Status; // M17: antenna aim; panel screens when there is no room-level data
@@ -108,6 +110,7 @@ export class Immersive {
     this.buildUnits(storeysKey);
     this.buildPanels(storeysKey);
     this.buildAntenna(storeysKey);
+    if (this.antennaObj) this.antennaObj.visible = !d.hiddenExterior?.has("antenna");
     this.updateUnits();
     this.updateCrew();
     this.buildEffects(storeysKey);
@@ -124,7 +127,7 @@ export class Immersive {
     this.airlockObjs.forEach(disposeTree); this.airlockObjs = [];
     const g0 = this.floor(GROUND_ID);
     if (!g0) return;
-    const shell = withDetail(new THREE.MeshPhysicalMaterial({ color: "#d3dae4", roughness: 0.55, metalness: 0.25, clearcoat: 0.2 }), "hull");
+    const shell = withDetail(new THREE.MeshPhysicalMaterial({ color: "#dcd7c9", roughness: 0.66, metalness: 0.16, clearcoat: 0.16 }), "hull");
     for (const a of list) {
       const g = new THREE.Group(); g.name = `airlock:${a.exitId}`;
       const box = (r: { x: number; y: number; width: number; length: number }, y0: number, h: number, m: THREE.Material) => { const c = this.scene({ x: r.x + r.width / 2, y: r.y + r.length / 2 }, y0 + h / 2); const o = new THREE.Mesh(new THREE.BoxGeometry(r.width, h, r.length), m); o.position.copy(c); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
@@ -237,7 +240,7 @@ export class Immersive {
     const d = this.data!, ls = d.ls;
     if (!ls) { for (const u of this.units.values()) u.group.visible = false; return; }
     for (const o of this.units.values()) {
-      o.group.visible = true;
+      o.group.visible = d.presentation ? o.unit.exterior && !d.hiddenExterior?.has(o.unit.id) : true;
       const room = o.unit.zoneId ? d.rooms?.find((r) => r.zoneId === o.unit.zoneId) : null;
       const st = unitStatus(o.unit.kind, ls, { repairs: d.repairs, roomTempC: room ? room.values.temp : null, generationKW: d.generationKW / 2, batteryFrac: d.batteryFrac });
       const col = STATE_COLOR[st.state];
@@ -442,7 +445,7 @@ export class Immersive {
   }
 
   // Picking: crew figures and equipment units (ids), nearest first.
-  pickables(): THREE.Object3D[] { return [...[...this.crew.values()].flatMap((o) => [o.fig.group, o.ring]), ...[...this.units.values()].map((u) => u.group)]; }
+  pickables(): THREE.Object3D[] { return [...[...this.crew.values()].flatMap((o) => [o.fig.group, o.ring]), ...[...this.units.values()].filter((u) => u.group.visible).map((u) => u.group)]; }
   crewInfo(id: string) { return this.crew.get(id)?.info ?? null; }
   unitInfo(id: string) { const u = this.units.get(id); return u ? { unit: u.unit, status: u.group.userData.status as ReturnType<typeof unitStatus> | undefined } : null; }
   crewWorld(id: string): THREE.Vector3 | null { const o = this.crew.get(id); if (!o) return null; const v = new THREE.Vector3(); o.fig.group.getWorldPosition(v); return v; }

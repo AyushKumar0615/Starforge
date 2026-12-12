@@ -87,6 +87,7 @@ export function App() {
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(project));
 
+  const [engineeringRequest, requestEngineering] = useState(0);
   const [drillOverlay, setDrillOverlay] = useState<DrillOverlay | null>(null);
   const [emergencyResult, setEmergencyResult] = useState<{ json: string; comparison: SafetyComparison } | null>(null);
   const [findingLocation, setFindingLocation] = useState<Finding["location"]>();
@@ -370,7 +371,7 @@ export function App() {
         <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
         </div>
         <section className="stage" aria-label={consoleView ? "Digital twin" : "Habitat editor"}>
-          {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={setCoverageOverlay}
+          {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={(on) => { setCoverageOverlay(on); if (on) requestEngineering((n) => n + 1); }}
             selected={moduleId} onSelect={chooseModule} onInspect={() => navigate("safety")} onReset={() => setCameraReset((value) => value + 1)} onZoom={(factor) => setCameraZoom({ factor })}
             safety={twinSafety} onSafety={setTwinSafety} />}
           <div className="stage-bar">
@@ -408,7 +409,7 @@ export function App() {
             </div>
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
-                <Habitat3DView twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom}
+                <Habitat3DView twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom} engineeringRequest={engineeringRequest}
                   drillOverlay={consoleView && !twinSafety ? null : currentDrill} showRoutes={showRoutes && (!consoleView || twinSafety)} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale && (!consoleView || twinSafety) ? result.audit.findings : undefined}
                   selectedId={selectedId} preview={preview} onSelect={stableSelect} env={consoleView && !consoleMission ? env : envNow} onEnv={changeEnv} life={consoleView && !consoleMission ? { status: ls.status, readings: ls.readings, state: ls.state } : life}
                   onEquipment={(action, zone) => {
@@ -452,7 +453,7 @@ export function App() {
         )}
         {tab === "safety" && <SafetyPanel project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor} selectedId={selectedId}
           result={result?.audit ?? null} stale={stale} running={auditing} comparison={comparison} onRun={runAudit} onCompare={runEmergency}
-          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { setViewMode("3d"); setOpened3d(true); }}
+          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }}
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))} />}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
