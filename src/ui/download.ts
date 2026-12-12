@@ -1,11 +1,7 @@
-// Browser-native download: Blob + temporary object URL + <a download>.
+// Browser-native download (Blob + temporary object URL + <a download>). One implementation for the whole app:
+// this is the JSON/default entry point over the report helper in src/report/output.ts.
+import { downloadText } from "../report/output";
+
 export function download(name: string, text: string, type = "application/json") {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadText(name, text, type);
 }

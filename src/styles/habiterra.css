@@ -95,3 +95,10 @@
 .error-boundary { margin: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .error-boundary p { margin: 0; }
 .view3d-error { position: absolute; inset: 12px auto auto 12px; max-width: 420px; z-index: 5; }
+/* The Audit tab stacks several panels (results, evidence). Splitting the height between them left the score
+   breakdown and findings in a small inner scroll box, so the column scrolls as one and the tab bar stays put. */
+.right-col.tab-audit { overflow-y: auto; max-height: 100%; }
+.right-col.tab-audit > .panel { flex: none; overflow: visible; }
+.right-col > .tabs { flex: none; }
+.right-col.tab-audit > .tabs { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.right-col.tab-audit .status-card { scroll-margin-top: 48px; }
