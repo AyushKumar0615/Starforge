@@ -90,12 +90,16 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
     <aside className="panel right di" hidden={hidden} aria-label="Design Intelligence">
       <header className="di-head">
         <h2>Design Intelligence</h2>
-        <p className="hint">Generate alternative habitat designs from mission requirements, evaluate each one with the same audit, egress, structural, pressure, resilience and life-support engines as the editor, and compare the trade-offs. Prototype assumptions throughout — not a certified design tool.</p>
+        <ol className="di-steps" aria-label="Workflow">
+          <li className={result ? "done" : "now"}><b>1</b>Define mission</li>
+          <li className={running ? "now" : result ? "done" : ""}><b>2</b>Generate designs</li>
+          <li className={result && !running ? "now" : ""}><b>3</b>Compare &amp; choose</li>
+        </ol>
       </header>
 
       {/* A. Mission requirements */}
       <section className="di-section">
-        <button className="di-collapse" aria-expanded={reqOpen} onClick={() => setReqOpen(!reqOpen)}><h3>Mission requirements</h3><span>{reqOpen ? "▾" : "▸"}</span></button>
+        <button className="di-collapse" aria-expanded={reqOpen} onClick={() => setReqOpen(!reqOpen)}><h3><span className="di-n">1</span>Define mission</h3><span>{reqOpen ? "▾" : "▸"}</span></button>
         {!reqOpen && <p className="hint">{req.crewSize} crew · {req.missionDurationDays} days · {DESTINATION_LABEL[req.destination]} · ≤ {req.maxWidthM} × {req.maxLengthM} m · {PRIORITY_LABEL[req.priority]}</p>}
         {reqOpen && <>
           <fieldset className="di-fs"><legend>Mission parameters <Badge s="requirement" /></legend>
@@ -163,6 +167,8 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
 
       {/* B. Generation controls */}
       <section className="di-section di-gen">
+        <h3><span className="di-n">2</span>Generate designs</h3>
+        <p className="hint">Each candidate is evaluated with the same audit, egress, structural, pressure, emergency-resilience and life-support engines as the editor. Prototype assumptions throughout — not a certified design tool.</p>
         <div className="alt-actions">
           {!running && <button className="btn primary" disabled={problems.length > 0} onClick={() => generate()}>{result ? "Generate" : "Generate candidate designs"}</button>}
           {!running && result && <button className="btn" disabled={problems.length > 0} onClick={() => generate(req.seed + 1)} title="Regenerate with the next seed">Regenerate (seed {req.seed + 1})</button>}
@@ -180,7 +186,7 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
       {result && analysis && <>
         {/* C. Candidate cards */}
         <section className="di-section">
-          <h3>Candidates</h3>
+          <h3><span className="di-n">3</span>Compare &amp; choose</h3>
           <p className={`di-rec${analysis.recommended ? "" : " none"}`}>{analysis.recommended ? "★ " : "⚠ "}{analysis.recommendation}</p>
           <ul className="di-cards">
             {result.candidates.map((c) => {
@@ -217,7 +223,7 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
 
         {/* D. Comparison workspace */}
         <section className="di-section">
-          <h3>Comparison</h3>
+          <h3>Detailed comparison</h3>
           <details className="di-objs"><summary>Objectives in the Pareto analysis ({objectives.length} of {OBJECTIVES.length})</summary>
             <div className="di-chips">{OBJECTIVES.map((o) => (
               <label key={o.id} className={`di-chip${objectives.includes(o.id) ? " on" : ""}`} title={`${o.description} Source: ${o.source}. ${o.direction === "max" ? "Higher" : "Lower"} is better.`}>
