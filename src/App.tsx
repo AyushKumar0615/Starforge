@@ -50,6 +50,7 @@ import { asNewLayout } from "./optimize/alternatives";
 import { EvidencePanel } from "./components/EvidencePanel";
 import { SitePanel } from "./components/SitePanel";
 import { DiagnosisPanel } from "./components/DiagnosisPanel";
+import { ShieldingPanel } from "./components/ShieldingPanel";
 import { ReliabilityPanel } from "./components/ReliabilityPanel";
 import { projectFootprint, sceneHeightFn, useSite } from "./planet/useSite";
 import { useEvidence } from "./science/useEvidence";
@@ -561,7 +562,7 @@ export function App() {
           onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }} onWalkthrough={openWalkthrough}
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))}
-          extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /></>} /></ErrorBoundary>}
+          extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /><ShieldingPanel project={projectSource.current} environment={env.surroundings} onLocate={stableSelect} /></>} /></ErrorBoundary>}
         <ErrorBoundary label="Life support simulation" hidden={tab !== "life"}><LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} /></ErrorBoundary>
         {tab === "life" && <ErrorBoundary label="Fault diagnosis" resetKey={json}><DiagnosisPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>

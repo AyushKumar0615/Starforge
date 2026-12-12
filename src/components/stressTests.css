@@ -67,3 +67,14 @@
 .m29-bar.weak { opacity: .35; }
 .m29-num { white-space: nowrap; font-variant-numeric: tabular-nums; } .m29-mc td.m21-ref { white-space: nowrap; }
 .right-col.tab-audit > .panel.m24-evidence, .right-col.tab-audit > .panel.m24-evidence.open { flex: none; overflow: visible; } /* the Audit column scrolls as one (debug pass) */
+/* M27a radiation shielding */
+.m27-shield { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.m27-shield h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m27-shield input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m27-chart { width: 100%; display: block; margin: 4px 0; }
+.m27-label { font-size: 9px; fill: var(--text); }
+.m27-switch { display: flex; gap: 4px; margin-bottom: 4px; }
+.m27-switch .btn.active { border-color: var(--accent); color: var(--text); }
+.m27-scroll { max-height: 260px; overflow: auto; }
+.m27-recs { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+.m27-notes summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 8px; }
