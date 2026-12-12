@@ -75,7 +75,12 @@ export type Habitat = {
   waterScale?: number; // M15: crew activity multiplier on water use (default 1)
   zonal?: Zonal; // M15: room-network model replacing the lumped gas-and-heat section (absent = M12 lumped model)
   crewAt?: number[]; // M15: crew metabolic load per zonal node (person-equivalents at the daily average)
+  perf?: Perf; // M28: equipment performance multipliers (absent = 1 everywhere: unchanged behaviour)
 };
+// M28 (fault diagnosis): hidden equipment degradation, applied in the lumped model only. Each value multiplies
+// the nominal performance (1 = healthy): o2Gen / scrubber capacity, fans = share of normal airflow, thermal capacity,
+// solar = generation, fanPower = fan electrical draw; leakPerH = extra gas lost per hour (fraction of the cabin gas).
+export type Perf = Partial<{ o2Gen: number; scrubber: number; fans: number; thermal: number; solar: number; fanPower: number; leakPerH: number }>;
 // M15 hook (implemented in atmosphere.ts): advances gases and heat per room and writes the habitat totals
 // (s.n, s.tempC) back, so power, water and every caller keep working; `worst` gives the worst habitable room.
 export type ZonalWorst = { o2: number; co2: number; total: number; temp: number; tox: number; where: Record<"o2" | "co2" | "pressure" | "temp" | "tox", string> };
@@ -153,11 +158,11 @@ export const isRunning = active;
 const thermalKW = (s: LsState) => (active(s, "thermal") ? (s.lastThermalW < 0 ? -s.lastThermalW / LS.coolingCOP : s.lastThermalW) / 1000 : 0);
 export function loadKW(s: LsState, h: Habitat): number {
   const thermal = thermalKW(s);
-  return LS.basePowerKW + h.floorAreaM2 * LS.lightingKWPerM2 + (active(s, "o2Generator") ? LS.o2GenPowerKW : 0) + (active(s, "scrubber") ? LS.scrubberPowerKW : 0) + (active(s, "fans") ? LS.fansPowerKW : 0) + (active(s, "recycler") ? LS.recyclerPowerKW : 0) + thermal;
+  return LS.basePowerKW + h.floorAreaM2 * LS.lightingKWPerM2 + (active(s, "o2Generator") ? LS.o2GenPowerKW : 0) + (active(s, "scrubber") ? LS.scrubberPowerKW : 0) + (active(s, "fans") ? LS.fansPowerKW * (h.perf?.fanPower ?? 1) : 0) + (active(s, "recycler") ? LS.recyclerPowerKW : 0) + thermal;
 }
 export function generationKW(s: LsState, h: Habitat, env: Environment): number {
   if (s.events.powerFailure) return 0;
-  return solarPeakKW(h) * sunlightAt(env, solarHourOf(s, env)) * (env === "mars" ? LS.marsSolarFactor : env === "earth" ? LS.earthSolarFactor : 1);
+  return solarPeakKW(h) * sunlightAt(env, solarHourOf(s, env)) * (env === "mars" ? LS.marsSolarFactor : env === "earth" ? LS.earthSolarFactor : 1) * (h.perf?.solar ?? 1);
 }
 
 // One fixed step of dt seconds. Pure: returns a new state.
@@ -189,14 +194,15 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
   const p = pressures(s, h);
   if (active(s, "o2Generator") && s.waterKg > 0) {
     const deficitMol = Math.max(0, molesAt(LS.o2TargetKPa - p.o2, s.tempC, h.volumeM3));
-    const maxKg = crew * LS.o2GenCapacityPerCrewKgDay * day;
+    const maxKg = crew * LS.o2GenCapacityPerCrewKgDay * day * (h.perf?.o2Gen ?? 1);
     const kg = Math.min(maxKg, deficitMol * M.o2, s.waterKg / LS.waterPerKgO2);
     s.n.o2 += kg / M.o2;
     s.waterKg -= kg * LS.waterPerKgO2;
   }
   // CO2 scrubber: removal ∝ ppCO2 (saturating at its half-capacity point), halved without ventilation.
   if (active(s, "scrubber")) {
-    const cap2 = crew * LS.scrubberCapacityPerCrewKgDay * day * (active(s, "fans") ? 1 : LS.scrubberWithoutFans);
+    const fanShare = active(s, "fans") ? (h.perf?.fans ?? 1) : 0; // M28: weak airflow behaves partly like fans off
+    const cap2 = crew * LS.scrubberCapacityPerCrewKgDay * day * (h.perf?.scrubber ?? 1) * (LS.scrubberWithoutFans + (1 - LS.scrubberWithoutFans) * fanShare);
     const kg = Math.min(cap2 * Math.min(1, p.co2 / LS.scrubberHalfKPa), s.n.co2 * M.co2);
     s.n.co2 -= kg / M.co2;
   }
@@ -210,15 +216,15 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
     if (kg <= 1e-9) s.events.releasing = false;
   }
   // Hull breach: every gas leaks in proportion to its amount.
-  if (s.events.breach) {
-    const f = Math.exp((-LS.breachFractionPerHour * dt) / 3600);
+  if (s.events.breach || h.perf?.leakPerH) {
+    const f = Math.exp((-((s.events.breach ? LS.breachFractionPerHour : 0) + (h.perf?.leakPerH ?? 0)) * dt) / 3600);
     s.n = { o2: s.n.o2 * f, co2: s.n.co2 * f, n2: s.n.n2 * f };
   }
   // Heat: crew + electrical load (except thermal control, whose own power is either the heat it delivers
   // or work rejected outside by the heat pump) + hull conduction + thermal control towards the set point.
   const C = LS.thermalMassKJPerKM3 * 1000 * h.volumeM3; // J/K
   const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * (outsideTempC(env, solarHourOf(s, env)) - s.tempC);
-  const tcap = thermalCapacityW(h);
+  const tcap = thermalCapacityW(h) * (h.perf?.thermal ?? 1);
   const ctrl = active(s, "thermal") ? Math.max(-tcap, Math.min(tcap, -LS.thermalGainWPerK * (s.tempC - s.setpointC))) : 0;
   const equipmentW = (load - thermalKW(s)) * 1000;
   s.tempC += ((crew * met * LS.heatPerCrewW + equipmentW + hull + ctrl) * dt) / C;
