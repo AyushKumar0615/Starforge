@@ -4,6 +4,26 @@ Companion to [M24_ARCHITECTURE.md](M24_ARCHITECTURE.md). **Eleven decisions, eac
 question with both sides' actual behaviour, the consequences, the risks, a recommendation, and
 whether it needs the owner's approval.**
 
+> ## Implementation status — 2026-12-13, after the `origin/main` merge
+>
+> **The merge happened** (owner-approved). The three engines this register recorded as blocked arrived with
+> it and are verified against the contracts in `docs/M24_CONTRACTS.md`:
+>
+> | Engine | Was | Now |
+> | --- | --- | --- |
+> | `src/domain/modules.ts` (C-1) | blocked, branch unavailable | present, 10/10 contract tests pass |
+> | `src/domain/moduleEgress.ts` (C-2) | blocked | present, contract satisfied |
+> | `src/sim/crewEvacuation.ts` (C-3) | blocked | present, contract satisfied |
+>
+> So **D-08's two remaining scenarios and D-043 are no longer blocked on an unavailable branch.** They are
+> unstarted work with their dependencies in the tree. Nothing below claims they are implemented.
+>
+> The merge forced four new decisions — D-048 to D-051 in [DECISIONS.md](DECISIONS.md) — including moving
+> `buildingAudit`, `resilience` and `emergencyDrill` into `src/safety/` (D-050), which changes where the
+> MOD-* and RES-* rules live.
+>
+> The status block below is the pre-merge record, kept for the reasoning; read it with the table above.
+
 > ## Implementation status — 2026-12-12, verified
 >
 > **The merge is ON HOLD by the owner. `HEAD` is still `7ea0446`; nothing is committed, pushed or deployed.**

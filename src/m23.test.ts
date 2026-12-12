@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "./domain/assumptions";
 import { auditInputKey } from "./domain/audit";
 import { allZones, floorsOf } from "./domain/building";
-import { auditBuilding } from "./domain/buildingAudit";
+import { auditBuilding } from "./safety/buildingAudit";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import { advanceMission, applyAction, createMission, missionStatus, opsStart, roomStates, type MissionAction, type ScenarioKind } from "./mission/mission";
 import { missionProblems } from "./mission/missionStore";

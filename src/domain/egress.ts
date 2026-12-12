@@ -1,3 +1,4 @@
+import { blocksDoor, contains, emergencyExit, radialAngle } from "./envelope";
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
 import { distance, round } from "./geometry";
 import type { Door, Exit, HabitatScenario, HabitatZone, Point, Rect, Route, Side } from "./types";
@@ -22,9 +23,15 @@ export function exitWall(e: Exit, width: number, length: number): Wall {
   return (Object.keys(d) as Wall[]).reduce((a, b) => (d[b] < d[a] ? b : a));
 }
 
-export function exitClearance(e: Exit, width: number, length: number, a: Assumptions = ASSUMPTIONS): Rect {
+export function exitClearance(e: Exit, width: number, length: number, a: Assumptions = ASSUMPTIONS, shape: "rectangle" | "cylinder" = "rectangle"): Rect {
   const d = a.exitClearanceDepth;
   const { x, y } = e.position;
+  if (shape === "cylinder") {
+    const angle = Math.atan2(y - length / 2, x - width / 2);
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const sx = Math.abs(dy) * e.width / 2, sy = Math.abs(dx) * e.width / 2;
+    return { x: Math.min(x, x - dx * d) - sx, y: Math.min(y, y - dy * d) - sy, width: Math.abs(dx * d) + sx * 2, length: Math.abs(dy * d) + sy * 2 };
+  }
   switch (exitWall(e, width, length)) {
     case "west": return { x: 0, y: y - e.width / 2, width: d, length: e.width };
     case "east": return { x: width - d, y: y - e.width / 2, width: d, length: e.width };
@@ -115,7 +122,7 @@ export const cellCentre = (g: Grid, k: number): Point => ({ x: (k % g.nx + 0.5) 
 
 // A destination other than the exterior exit: a stair or ladder footprint with the remaining distance (m)
 // from it to the exterior exit. Its cells end a route.
-export type Portal = { id: string; rect: Rect; cost: number };
+export type Portal = { id: string; rect: Rect; cost: number; restricted?: boolean };
 export type EgressExtra = { portals?: Portal[]; blockers?: Rect[] };
 
 export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, blockers: Rect[] = []): Grid {
@@ -128,6 +135,10 @@ export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, bloc
 
   // Rasterise zones: any positive overlap blocks the cell.
   const free = new Uint8Array(N).fill(1);
+  if (s.habitat.shape === "cylinder") for (let k = 0; k < N; k++) {
+    const p = centre(k);
+    if (!contains(s.habitat, { x: p.x - st / 2, y: p.y - st / 2, width: st, length: st })) free[k] = 0;
+  }
   for (const r of [...s.zones.map((z) => z.rect), ...blockers]) {
     const i0 = Math.max(0, Math.floor(r.x / st + EPS)), i1 = Math.min(nx - 1, Math.ceil((r.x + r.width) / st - EPS) - 1);
     const j0 = Math.max(0, Math.floor(r.y / st + EPS)), j1 = Math.min(ny - 1, Math.ceil((r.y + r.length) / st - EPS) - 1);
@@ -147,7 +158,22 @@ export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, bloc
   const exitCells: number[] = [];
   const exitPoint = new Map<number, Point>();
   const blockedExitIds: string[] = [];
-  for (const e of s.exits) {
+  for (const e of s.exits.filter(emergencyExit)) {
+    if (s.habitat.shape === "cylinder") {
+      const angle = radialAngle(s.habitat, e.position);
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      let found = false;
+      for (let k = 0; k < N; k++) {
+        if (!free[k]) continue;
+        const p = centre(k), x = p.x - e.position.x, y = p.y - e.position.y;
+        if (Math.abs(x * dy - y * dx) > e.width / 2 + st / 2 || -(x * dx + y * dy) > st * 1.75) continue;
+        found = true;
+        exitCells.push(k);
+        exitPoint.set(k, e.position);
+      }
+      if (!found) blockedExitIds.push(e.id);
+      continue;
+    }
     const wall = exitWall(e, W, L);
     const h = e.width / 2;
     const vertical = wall === "west" || wall === "east";
@@ -217,6 +243,8 @@ function sideCells(g: Grid, r: Rect, side: Side, from: number, to: number): numb
 }
 
 // Grid cells a person can step onto when leaving the zone (outside its door, or any side if no door).
+export const roomDoors = (z: HabitatZone): Door[] => [...(z.door ? [z.door] : []), ...(z.additionalDoors ?? [])];
+
 export function doorCells(g: Grid, z: HabitatZone, a: Assumptions = ASSUMPTIONS): number[] {
   const r = z.rect;
   if (z.door) {
@@ -255,7 +283,7 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
   for (const p of extra.portals ?? []) if (Number.isFinite(p.cost)) for (const k of rectCells(grid, p.rect)) if (!portalOf.has(k) || portalOf.get(k)!.cost > p.cost) portalOf.set(k, p);
   const sources = [...exitCells, ...portalOf.keys()];
   const startCost = portalOf.size ? (k: number) => (exitPoint.has(k) ? 0 : portalOf.get(k)!.cost) : undefined;
-  const wideRun = shortestPaths(grid, wide, sources, startCost);
+  const wideRun = shortestPaths(grid, wide, sources.filter((cell) => exitPoint.has(cell) || !portalOf.get(cell)?.restricted), startCost);
   const anyRun = shortestPaths(grid, free, sources, startCost);
   const routeCells = new Uint8Array(grid.N);
 
@@ -265,34 +293,38 @@ export function analyseEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
   const doors = new Map<string, DoorInfo>();
   const bottleneckSet = new Set<number>();
   for (const z of s.zones) {
-    const cells = doorCells(grid, z, a).filter((k) => free[k]);
-    const locked = z.door?.state === "locked";
-    doors.set(z.id, { segment: z.door ? doorSegment(z.rect, z.door, a) : null, assumed: !z.door, blocked: cells.length === 0, ...(locked ? { locked } : {}) });
-    if (!exitCells.length && !s.exits.length && !portalOf.size) { unreachable.set(z.id, "no-exit"); continue; }
+    const explicit = roomDoors(z);
+    const locked = explicit.length > 0 && explicit.every((door) => blocksDoor(door.state));
+    const options = (explicit.length ? explicit.filter((door) => !blocksDoor(door.state)) : [undefined]).map((door) => {
+      const candidate = { ...z, door };
+      return { candidate, cells: doorCells(grid, candidate, a).filter((k) => free[k]) };
+    });
+    const blocked = !options.some((o) => o.cells.length);
+    doors.set(z.id, { segment: explicit[0] ? doorSegment(z.rect, explicit[0], a) : null, assumed: !explicit.length, blocked, ...(locked ? { locked } : {}) });
+    if (!exitCells.length && !s.exits.some(emergencyExit) && !portalOf.size) { unreachable.set(z.id, "no-exit"); continue; }
     if (locked) { unreachable.set(z.id, "door-locked"); continue; }
-    if (!cells.length) { unreachable.set(z.id, "door-blocked"); continue; }
-    const startOf = (k: number) => startPoint(grid, z, k, a);
-    // Choose the first cell by total length, including the short leg from the door to that cell.
-    const pick = (run: typeof wideRun, ks: number[]) => ks.reduce((m, k) => {
-      const t = run.dist[k] + distance(startOf(k), centre(k));
-      return t < m.t ? { k, t } : m;
-    }, { k: -1, t: Infinity });
-    // A door narrower than the passage model makes the route restricted even if the corridor is wide (M11).
-    let run = wideRun, status: Route["status"] = z.door && (z.door.width ?? a.doorWidth) < a.minPassageWidth ? "restricted" : "clear";
-    let { k: best } = pick(run, cells.filter((k) => wide[k]));
-    if (best === -1) {
-      run = anyRun; status = "restricted";
-      best = pick(run, cells).k;
+    if (blocked) { unreachable.set(z.id, "door-blocked"); continue; }
+    let chosen: { k: number; time: number; status: Route["status"]; run: typeof wideRun; start: Point; delay: number } | undefined;
+    for (const { candidate, cells } of options) {
+      const door = candidate.door;
+      const narrow = door && (door.width ?? a.doorWidth) < a.minPassageWidth;
+      const delay = door?.state === "self-closing" ? a.selfClosingDelay : 0;
+      for (const run of [wideRun, anyRun]) for (const k of cells) {
+        if (!Number.isFinite(run.dist[k])) continue;
+        const start = startPoint(grid, candidate, k, a);
+        const time = (run.dist[k] + distance(start, centre(k))) / a.walkingSpeed + delay;
+        const status = narrow || run === anyRun ? "restricted" : "clear";
+        if (!chosen || (status === chosen.status ? time < chosen.time : status === "clear")) chosen = { k, time, status, run, start, delay };
+      }
     }
-    if (best === -1) { unreachable.set(z.id, "no-path"); continue; }
+    if (!chosen) { unreachable.set(z.id, "no-path"); continue; }
+    const { k: best, run, status, start, delay: delayS } = chosen;
     const path: number[] = [];
     for (let k = best; k !== -1; k = run.parent[k]) path.push(k);
-    const start = startOf(best);
     const last = path[path.length - 1], via = exitPoint.has(last) ? undefined : portalOf.get(last)?.id;
     const end = exitPoint.get(last) ?? centre(last);
     const pts = [start, ...path.map(centre), end];
     const distanceM = round(run.dist[best] + distance(start, centre(best)) + distance(centre(path[path.length - 1]), end));
-    const delayS = z.door?.state === "self-closing" ? a.selfClosingDelay : 0;
     for (const k of path) routeCells[k] = 1;
     const narrow = path.filter((k) => !wide[k]);
     narrow.forEach((k) => bottleneckSet.add(k));

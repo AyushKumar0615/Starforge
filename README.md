@@ -45,9 +45,8 @@ Real screenshots of the running application (local development build).
 | **Crew simulation** | Individual crew members with roles, a daily schedule, health and fatigue; activity drives O₂ use, CO₂ and heat; crew figures walk between rooms in 3D. | `src/mission/crew.ts`, `src/view3d/immersiveScene.ts` |
 | **Life-support systems** | O₂ generator, CO₂ scrubber, ventilation, thermal control, water recycler, solar power and battery with load shedding; room-level atmosphere (O₂, CO₂, pressure, temperature, contaminants) with airflow between rooms; room physics (breach orifice flow, airlocks, equipment heat). | `src/sim/lifeSupport.ts`, `src/sim/atmosphere.ts` |
 | **Emergency management** | Hull breach, power failure, oxygen depletion, equipment malfunction, fire and chemical leak, with repairs, room isolation, sheltering, evacuation, a 48 h forecast, an advisor and controlled experiments. | `src/mission/mission.ts`, `src/mission/advisor.ts` |
+| **Design Intelligence** | From mission requirements, generates alternative habitat designs (hull size, exits, room arrangement), evaluates each one with the same audit, egress, structural, pressure, resilience and life-support engines, finds the Pareto frontier, explains every recommendation and previews candidates read-only in 2D and 3D before an explicitly confirmed apply. | `src/design/`, `src/components/DesignPanel.tsx` |
 | **Habitat stress test** | One click: five emergencies on the current layout (no response vs a tested crew response, plus evacuation), in the most-occupied room, one room of each type or a chosen room; resilience scores per room and for the habitat, resource impact, projections and recommendations backed by the simulated comparison. | `src/mission/stressTest.ts`, `src/components/StressTestPanel.tsx` |
-| **Editable thresholds** | A **Thresholds** panel for the audit, routes, optimizer, life-support limits and stress test: units, defaults, allowed ranges, explanations, validation, reset; every value labelled a prototype assumption, not a verified standard. | `src/thresholds.ts`, `src/components/ThresholdsDialog.tsx` |
-| **Audit report export** | PDF and Markdown audit reports generated in the browser (offline, no dependency): score, room scores and risk, hazards and findings, evacuation routes, optimizer suggestions and applied corrections, stress-test results, and the thresholds used. | `src/report/` |
 | **Save and compare** | Versioned local layout library, JSON import/export, side-by-side comparison of two layouts; saved missions and mission reports. | `src/storage.ts`, `src/transfer.ts`, `src/mission/missionStore.ts` |
 
 The full, feature-by-feature status is in [Project status](#project-status-implemented-mvp).
@@ -64,9 +63,9 @@ Verified against `package.json` and the source.
 | 2D | SVG | Plan editor with exact metre ↔ pixel mapping |
 | 3D | Three.js 0.187 | 3D habitat, loaded only when the 3D view is first opened (`React.lazy`) |
 | Styling | Plain CSS | `src/styles.css` |
-| Concurrency | Web Workers | Large audits (`src/audit/auditWorker.ts`), optimizer (`src/optimize/worker.ts`), live mission forecast (`src/mission/forecastWorker.ts`) |
+| Concurrency | Web Workers | Large audits (`src/audit/auditWorker.ts`), optimizer (`src/optimize/worker.ts`), Design Intelligence generation (`src/design/worker.ts`), live mission forecast (`src/mission/forecastWorker.ts`) |
 | Persistence | Browser localStorage | Layouts (`orbital.layouts`), missions (`orbital.missions`), thresholds (`orbital.thresholds`) and saved stress-test results (`orbital.results`), each versioned and validated on load |
-| Tests | Vitest 3 | 597 tests in two passes: 570 functional (`npm run test:unit`) and 27 timing benchmarks (`npm run test:perf`) over domain logic, simulation, 3D logic and server-rendered UI |
+| Tests | Vitest 3 | 801 tests in 63 files, two passes: 774 functional (`npm run test:unit`) and 27 timing benchmarks (`npm run test:perf`) over domain logic, simulation, optimizer, Design Intelligence, 3D logic and server-rendered UI |
 
 Runtime dependencies: `react`, `react-dom` and `three`. No backend, no external APIs, no paid services.
 
@@ -79,6 +78,7 @@ flowchart TB
     ED["2D plan editor (SVG)"]
     AR["Audit and routes"]
     OP["Optimizer panel"]
+    DI["Design Intelligence workspace"]
     LS["Life-support and mission panels"]
     V3["3D view (Three.js)"]
   end
@@ -89,6 +89,7 @@ flowchart TB
     EGR["Egress engine (grid Dijkstra)"]
     BLD["Multi-storey building"]
     OPT["Optimizer (local search)"]
+    DES["Design Intelligence: generation, unified evaluation, Pareto"]
     SIM["Life support and zonal atmosphere"]
     MIS["Mission engine, crew, advisor"]
   end
@@ -96,6 +97,7 @@ flowchart TB
     W1["Audit worker"]
     W2["Optimizer worker"]
     W3["Forecast worker"]
+    W4["Design worker"]
   end
   DB[("localStorage · versioned schema")]
   IO["JSON import and export"]
@@ -141,21 +143,104 @@ npm run preview
 
 `npm run build` type-checks and writes the production build to `dist/`; `npm run preview` serves that build locally.
 
+## Habitat geometry and safety
+
+A layout can combine rectangular and cylindrical modules. Use **Modules** to add a module, move it, and configure passages. Use **Floors…** for storeys and vertical connections. The entrance editor supports several exterior openings, and rooms can have multiple doors. The module overview and 3D **Walk exit route** show a selected room's full path to an available exit.
+
+The **Volume breakdown** under **Habitat Designer › Validation** uses L × W × H or πr²H from internal dimensions. Storey volumes are summed, connecting passages are excluded from the module ledger, and equipment compartments marked unavailable and isolated modules are excluded from crew-accessible space.
+
+Open **Safety**, then **Run safety analysis** to review and locate findings. Configure support points on the current floor and assign equipment mass in the room inspector. The structural screen estimates mass per occupied floor area, room concentration, centroid offset, support coverage, and junction width and span. Existing geometry, connectivity and evacuation rules remain in the layout audit. The new findings affect safety status and contribute zero points to the existing layout score.
+
+The pressure view groups compartments connected by open doors or modelled ventilation and lists boundary states. Closed room doors may still exchange air through ducts or leakage. Airlock hatch positions for the safety baseline are editable under **Exterior entrances**. A failed module junction retains the atmospheric model's leakage path. The simulated isolation comparison seals controllable junctions at the selected module and closes its inner hatches.
+
+**Emergency comparison** runs against a temporary layout or simulation state. Compare a blocked primary exit, failed room doors, a closed passage, module isolation, unavailable exits, a module breach, room fire, or power failure. Review inaccessible rooms, changed routes, affected modules and pressure groups, unavailable systems, and recovery guidance.
+
+Default structural heuristics are 25 kg/m² occupied-area allowance, 150 kg/m² average floor screen, 300 kg/m² room screen, 0.35 normalized centroid offset, 3 m support reach, 6 m nearest-neighbour spacing, 0.5 m maximum sample spacing, 1.2 m junction width and 6 m junction span. The comparison uses a 15-minute breach or fire, a 1 kPa pressure-loss display threshold, a 1 mg/m³ smoke threshold and a 24-hour power failure. These values are configurable in [assumptions.ts](src/domain/assumptions.ts). Structural limits and atmospheric and life-support coefficients are prototype assumptions. The screen does not model materials, load transfer, stress, fracture, crowd movement, or real fire spread.
+
+## Timed emergency drills
+
+In **Safety**, choose an emergency condition and target under **Emergency comparison**, then start the **Timed emergency simulation** below it. Set a duration and select starting rooms to distribute the crew among them. Pause, resume, reset, or advance one step. Inspect a room for its first smoke-exposure time, current temperature, and containment state. Close its doors and dampers to reduce airflow on subsequent steps. A failed boundary retains its configured leakage.
+
+The drill advances the existing atmosphere and life-support solver for both the emergency and an intact baseline. The fire source shares the mission model's combustion code and ramps to its configured output. Charts compare smoke, temperature, oxygen and CO₂ partial pressures, total pressure, battery energy, available systems, and evacuation progress. For a short power drill, set a low starting battery charge to observe load shedding. The drill starts at prototype local noon and uses the orbital environment.
+
+Evacuation assigns an arrival time to each crew member using the existing room routes, a walking speed, and first-come queues at shared narrow passages and exits. Crew with unavailable routes are reported as stranded. The drill computes routes at launch. Live containment changes airflow, and the evacuation plan remains fixed for that run. This is a compartment model with a fixed fire origin and a queue model for crowding. It does not predict flame spread, stratification, toxic dose, or real evacuation performance.
+
+Choose **Show simulation in 3D**, then open **Simulation layers**. Toggle fire origin, smoke, temperature rise, pressure loss, lost routes, alternate routes, structural locations, and isolated modules. The colours come from the current drill frame and selected layout. Turn off all layers for the normal view.
+
+Phase 3 defaults in [assumptions.ts](src/domain/assumptions.ts) use a 10 s step, up to 120 minutes, a 90 s linear fire ramp to 20 kW and 50 mg/s smoke, 0.08 m³/s failed-door exchange, 1 m/s crew speed, 10 s response delay, 0.65 people/s narrow-passage throughput, and 1 person/s exit throughput. Temperature transfer uses the existing atmospheric coefficients. These are configurable prototype assumptions.
+
+## Workspaces
+
+The interface has nine workspaces in a left sidebar, grouped as **Mission** and **Engineering**
+(Experience 2.0, [docs/EXPERIENCE_2_PLAN.md](docs/EXPERIENCE_2_PLAN.md)). Every feature of earlier versions
+is still available; [docs/EXPERIENCE_2_FEATURE_INVENTORY.md](docs/EXPERIENCE_2_FEATURE_INVENTORY.md) maps where each one lives, and
+[docs/EXPERIENCE_2_REGRESSION_CHECKLIST.md](docs/EXPERIENCE_2_REGRESSION_CHECKLIST.md) records how each was verified.
+
+| Group | Workspace | What it is for | Panels |
+| --- | --- | --- | --- |
+| Mission | **Mission Overview** | Readiness, alerts, quick access to workflows and recent layouts | Mission brief, 3D twin, mission status, system health, anomaly insight, telemetry, forecasts, scenarios, operator log |
+| | **Habitat Designer** | Editing the habitat on the 2D plan (3D available) | Left: Add zone, Habitat, Entrances, Modules. Right: **Properties** (contextual inspector: room, entrance, passage or habitat), **Validation** (audit, routes, volume), **Optimize** |
+| | **Mission Reports** | Exporting results | Habitat engineering report (Markdown, printable HTML / PDF via the browser) and saved missions' reports (Markdown, JSON) |
+| | **Design Intelligence** | Generating and comparing designs | 1 Define mission → 2 Generate designs → 3 Compare & choose |
+| Engineering | **Digital Twin** | The 3D habitat at full width | Seven visualization modes, safety and coverage overlays, module inspection, camera |
+| | **Safety & Structural** | Safety analysis | Findings, floor loading and supports, pressure networks |
+| | **Emergency Simulation** | Emergencies | Emergency comparison and timed drill, sharing one emergency setup |
+| | **Life Support** | Atmosphere, power, water and thermal sandbox | Readings, systems, events, resources, time to unsafe limits |
+| | **Mission Simulation** | Missions | Create and run missions: crew, logistics, rooms, experiments, forecasts, advice, reports |
+
+- **Workflow indicator.** Under the top bar, nine stages from *Define mission* to *Save & export*. Each stage shows done, needs attention or not started, read from the application state (for example, *Evaluate constraints* is done only when a current audit has no errors). Every stage is a link; none is locked.
+- **Search and commands (⌘K / Ctrl+K).** Finds rooms on any storey or module, modules and audit findings, and runs existing actions: go to a workspace, save, open layouts, export JSON, undo/redo, add a room, run the audit, 2D/3D, twin modes, run or pause simulations. A command that cannot run says why.
+- **Contextual inspector.** Properties shows engineering facts for the selection: for a room, its footprint and volume, evacuation route, estimated floor load against the STR-10 limit, pressure group and the audit findings that affect it. With nothing selected it shows the habitat or module, its entrances and passages (each selectable, and entrances are also selectable on the plan). Values come from the engines; missing data is left out, not filled in.
+- **2D and 3D selection stay in sync.** In 3D, clicking an entrance or a passage between modules opens it in the inspector, and clicking another module makes it the edited module and frames it. Hovering shows what a click would select. On the 2D plan, passage openings to other modules are drawn on the wall and can be selected like entrances. A selected entrance or passage is highlighted in both views. With modules, the "Inspect" camera preset is labelled "Focus module".
+- **Explainable findings.** Every finding in Validation and Safety has an "Explain this finding" section: where it applies, the rule and its threshold (read from `ASSUMPTIONS`), the evidence with units, why it matters and possible impact (`src/domain/ruleRationale.ts`, labelled as ORBITAL prototype rationale, not a standard), and the suggested action. A test fails if an engine emits a rule without an entry.
+- **No lost work.** Switching workspaces never cancels work: optimizer searches, candidate generation, life-support runs, emergency drills and missions keep running.
+- **File menu.** Holds New layout, Load demo and Layouts… (open, compare, import and export).
+- **Responsive sidebar.** Below 1360 px it becomes an icon rail; below 768 px, a drawer opened from the menu button.
+
+## Mission Control Centre
+
+ORBITAL opens in **Mission Control**. The other workspaces are one click away in the top navigation (see [Workspaces](#workspaces)). All workspaces share one Three.js stage and the same editable habitat. The digital twin shows the local lunar environment by default, with mode tabs for overview, air systems, power, thermal, structure, environment, and emergencies. Use the module selector, camera controls and overlay switches to inspect the layout.
+
+The **readiness** model in [readiness.ts](src/mission/readiness.ts) combines the latest valid layout audit, existing life-support statuses, equipment state, the active matching mission's roster and logistics, and any current timed drill. Critical evidence yields **NOT READY**. Warnings yield **READY WITH WARNINGS**. **READY** requires a completed audit with no active blockers or warnings. Missing information appears as unobserved, unmodelled or awaiting audit. A mission snapshot that differs from the editor layout is available in Mission operations, while the console uses the sandbox for the edited habitat.
+
+System health and anomaly details link to the originating audit rule or simulation measurement. Diagnostics state a cause when the existing evidence directly supports it. The ranking uses severity and evidence identifiers, with no probability estimates. Recommended actions navigate to existing screens or diagnostics. Equipment commands from the twin require confirmation.
+
+The monitoring map measures the share of rooms with a spatial mission or drill reading. It does not infer sensor accuracy. Telemetry priority labels reflect existing critical and warning states, and active streams older than two wall-clock seconds are marked stale. Rates, historical samples and playback come from ORBITAL's local models. Missing historical values are left blank. The trend selector includes pressure, airlock pressure when available, oxygen, CO₂, temperature, battery energy in kWh, water, system availability and drill evacuation counts. Operator notes are stored separately in this browser, scoped to the current layout or mission.
+
+**Run mission scenarios** evaluates eight cases in a worker using the mission engine, with identical initial reserves, a common six-hour operations horizon and explicit equipment failures. The fire case issues an evacuation order after 60 simulated seconds. The resource panel uses existing life-support rates, mission logistics and the current mission outlook when available. Battery endurance assumes no generation and current power demand. The default reserve margin is three days and can be adjusted in the console.
+
+Readiness and monitoring defaults live in [assumptions.ts](src/domain/assumptions.ts). Crew health and fatigue are simulated percentages, the scenario horizon is in simulation hours, the reserve margin is in days and telemetry age uses wall-clock seconds. Network bandwidth, real sensors, radio delay, environmental dose and statistical uncertainty are unmodelled. Playback scrubs recorded chart samples. It does not rewind the editable habitat. ORBITAL is a prototype and is not certified for aerospace, structural, medical or life-support operations.
+
+## Design Intelligence
+
+Open it with **Design Intelligence** in the top navigation. Full design: [docs/DESIGN_INTELLIGENCE.md](docs/DESIGN_INTELLIGENCE.md).
+
+1. **Mission requirements.** Each field is labelled as a *Requirement* (crew size, mission duration, destination, available footprint and clear height), a *Hard constraint* (minimum volume per crew member, required functional zones, maximum group evacuation time, optional power and water limits, optional noise/neighbour separation), a *Project assumption* (defaults read from `src/domain/assumptions.ts`, e.g. 20 m³ per crew member for a 180-day mission, 120 s evacuation target, 150 kg/m² floor-load screening limit) or a *Preference* (design priority). Geometry (rectangle or cylinder) and module count (one pressurised module) come from the current design and are not varied.
+2. **Candidate generation (deterministic, in a Web Worker, cancellable).** A pool of variants combines supported transformations of the current design — hull size (full available footprint, the *smallest feasible* footprint found by probing sizes upward, and the size half-way between), exits (as is, or a secondary emergency exit opposite the primary one), starting arrangement (current rooms scaled with the hull, or a double-loaded corridor packing) — and each variant is arranged by the existing optimizer (`optimize()`) with its unchanged safety gate. Four strategies then pick from the pool: **A Safety**, **B Volume**, **C Resource**, **D Balanced**. A strategy never takes a layout another already took; if its first choice was taken, the card says so. Same layout, requirements and seed → identical candidates (work-budget limited, no wall-clock cutoff).
+3. **Unified evaluation.** The current design and every candidate go through one function, `evaluateDesign()`, which only calls existing engines: `evaluateFull()` (audit, egress, layout metrics), `auditBuilding()` (+ `structuralSafety()`, `pressureSafety()`), `compareEmergency()` (primary exit blocked) and one simulated day of the life-support model at the destination. No safety rule is implemented twice.
+4. **Hard constraints vs objectives.** A candidate failing any hard constraint is labelled *infeasible*, lists exactly which constraints failed, is excluded from the Pareto frontier, cannot dominate a feasible design and is never recommended, whatever its score. An unverifiable constraint (e.g. no evacuation estimate because a room has no route) counts as not satisfied.
+5. **Objectives** (raw value, unit, direction, source): layout safety score (/100 ↑), group evacuation (s ↓), longest route (m ↓), routes kept with primary exit blocked (% ↑), floor-load utilisation (% ↓), pressure-boundary findings (↓), volume per crew (m³ ↑), wasted floor share (% ↓), nominal electrical load (kW ↓), daily energy (kWh ↓), net daily water (kg ↓), lowest battery charge over a day (% ↑, the mission resource outlook), daily walking (m ↓), comfort margin shortfall (m ↓). Raw values are never mixed across units; missing values stay "n/a" and are never treated as zero.
+6. **Normalization and weights.** For scores, each objective is min–max normalized over the candidates plus the current design (1 = best, 0 = worst; no spread → all 1). The priority weights (Safety-first, Volume efficiency, Resource efficiency, Balanced — listed in the panel and in `PRIORITY_WEIGHTS`) are renormalized over the objectives that have data.
+7. **Pareto frontier.** Dominance over the objectives you select: at least as good on every comparable objective and strictly better (beyond the source's precision) on one. Equal designs are reported as equivalent. The scatter plot has selectable axes and states that it is a 2-objective projection of an N-objective frontier; a parallel-coordinates profile shows all selected objectives.
+8. **Explanations** are generated from the measurements: how the candidate was generated, why it is on or off the frontier, best/worst values with the range, every satisfied and failed constraint, trade-offs against the recommended candidate (or the current design), the largest score contributions, and the project assumptions behind the objectives on which it differs.
+9. **Selection.** *Preview* shows the candidate read-only in the existing 2D plan and 3D digital twin (same GLB models, modes, camera presets and safety overlays, driven by the candidate's own findings); editing and undo are paused and the current design is untouched. *Apply to current design…* asks for confirmation listing what changes; *Restore original design…* undoes it; *Save as new layout* stores the candidate in the layout library without touching the current design. Nothing is saved until you press Save.
+
+**Limitations.** Single-floor, single-module projects only (multi-storey and modular projects show an explanation instead of wrong results). Room sizes, types and counts are never changed, so requirements such as sleep area per crew depend on the rooms you drew. Water use depends almost only on crew size, so it rarely separates candidates. The resource model is the existing lumped life-support model with its prototype coefficients. The generator searches a small, documented design space; it does not prove global optimality.
+
 ## Known limitations and future scope
 
 **Limitations**
 - A hackathon prototype: thresholds and scores are team-chosen assumptions, not NASA/ESA requirements, and nothing is certified.
-- Habitat footprints are rectangular.
+- Hull footprints are rectangular or cylindrical. Connections require aligned ground-floor junctions, and calculated spans use a sampled support grid.
 - Evacuation times are indicative (one walking speed and a simple group formula), not a crowd simulation.
 - The atmosphere model treats each room as one well-mixed volume (no flow field, humidity or stratification).
-- The optimizer is offered only for single-storey layouts.
+- The optimizer supports standalone single-storey layouts and an individual floor in a modular project. Modular candidates are checked against the full evacuation network.
 - Optimizer runs are not saved with a layout (stress-test results are); the reasoning is in [docs/M23_INTEGRATION.md](docs/M23_INTEGRATION.md) §8.
 - Data stays in the browser (localStorage); use export to back it up. Thresholds are per browser.
 - There are no automated UI interaction tests; see the [manual checklist](docs/UI_REGRESSION_CHECKLIST.md).
 - The PDF report covers Western European text only and is not tagged for screen readers (the Markdown export is the accessible alternative); only the built-in Chromium preview has been tested, not Safari, Firefox or real phones. Full list: [docs/M23_INTEGRATION.md](docs/M23_INTEGRATION.md) §7.
 
 **Future scope (proposed, not implemented)**
-- Non-rectangular habitats: cylindrical and multi-module footprints.
 - A multi-storey optimizer (the search is single-storey today).
 - Tagged, multi-script PDF export (an embedded font subset instead of the base-14 fonts).
 - Advisor-planned breach responses and humidity in the atmosphere model, as noted in [docs/M18_RESULTS.md](docs/M18_RESULTS.md).
@@ -245,6 +330,8 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Immersive 3D evolution (M16)](docs/M16_IMMERSIVE3D.md)
 - [Realistic 3D and immersive environment (M17)](docs/M17_REALISTIC3D.md)
 - [Physics and environmental intelligence (M18)](docs/M18_PHYSICS.md) · [results](docs/M18_RESULTS.md) · [test plan](docs/M18_TEST_PLAN.md)
+- [Design Intelligence (D1 + D2)](docs/DESIGN_INTELLIGENCE.md)
+- [UI architecture and feature-preservation inventory](docs/UI_ARCHITECTURE.md)
 - [Habitat stress test (M19)](docs/M19_STRESS_TEST.md) · [hardening (M20)](docs/M20_HARDENING.md)
 - [Editable safety thresholds (M21)](docs/M21_THRESHOLDS.md)
 - [Audit report export (M22)](docs/M22_REPORTS.md)
@@ -254,18 +341,18 @@ Then add the dependencies actually needed. Keep the dependency list small.
 
 ORBITAL is a hackathon prototype, not a certified spacecraft design, human-factors, fire-safety, or life-support engineering system. All thresholds and scoring weights must be explicitly labelled as prototype assumptions and configurable. Never present a generated score as proof of real-world safety or mission certification.
 
-### Project status (implemented MVP)
+### Implemented editor and simulation
 
 All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and were checked in the browser (see `docs/TEST_PLAN.md`, "Last verified run").
 
 | Area | What exists |
 |---|---|
-| Scenario | Name, crew (integer ≥ 1), mission days, rectangular habitat width/length/clear height, one exit (wall, centre, width). Invalid input shows an inline error and is not applied. |
+| Scenario | Name, crew (integer ≥ 1), mission days, rectangular width/length or cylindrical diameter, clear height, and multiple independently configured entrances. Invalid input shows an inline error and is not applied. |
 | Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo / Redo** (toolbar buttons; ⌘Z / Ctrl+Z, and ⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y) cover zone delete, add, move/resize and applied optimizer suggestions (one step each, even a swap of two zones), newest first, and reselect the affected zone. Each is disabled when there is nothing to undo or redo. The shortcuts are ignored inside text fields and while the saved-layouts dialog is open. Escape closes an optimizer preview. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
 | Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
 | Evacuation engine (2.0) | Shortest walkable path (Dijkstra on a 0.5 m grid, 8 directions, no corner cutting) from each zone's **door** to the exit, with distance in metres. Routes are drawn blue when clear and amber-dotted when they need a passage narrower than 1 m. Bottleneck cells are hatched amber, doors are white bars, blocked doors are red. An **Evacuation routes** panel lists each zone's distance, walking time and status, plus the longest walk and an indicative group estimate. Recalculated after each completed edit, never during a drag. Full model: [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md#evacuation-engine-orbital-20-phase-1). |
-| Optimizer (2.1) | **Optimize** tab next to *Audit & routes*.
+| Optimizer (2.1) | **Habitat Designer › Optimize**, next to *Validation*.
 - **Setup:** choose a goal (safety-first, efficient daily walking, compact, balanced) and which changes are allowed (move, door, rotate 90°, swap). *Find improvements* runs in a background worker with a progress bar and Cancel.
 - **Suggestions** are grouped as safety repairs, door suggestions and improvements. Each card says what changes, why (rule and assumption), before/after numbers, and what could get worse.
 - **Preview** draws the proposal on the plan without changing it. **Apply** re-checks the suggestion on the *current* layout and applies it as one undo step. **Reject** hides it.
@@ -327,7 +414,7 @@ Limitations (say these out loud in the demo if asked):
 - **Doors** are 1 m openings on one side of a zone. The route starts at the door, not at the far corner of the zone, and walking inside the zone is not counted. Zones without a door may be left from any side.
 - **Zones are solid blocks:** no internal walls, furniture, hatches or multiple floors.
 - Door changes in the inspector are not undoable with Cmd+Z (canvas delete, add, move and resize are).
-- **Exactly one exit per layout**, because the editor edits one (validation enforces it). The engine itself accepts several exit openings and would route to the nearest.
+- Multiple entrances may be marked as emergency exits. Routing uses available openings and the traversable module and storey connections.
 - **Every narrow cell on a route counts as a bottleneck.** The engine does not model how many people share a corridor.
 - If the exit itself is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
 - Size limits: habitat up to 60 m × 60 m, 200 zones, and 2,000 characters for names and notes. The editor enforces the same limits; the zone palette is disabled at 200 zones.
@@ -368,6 +455,9 @@ src/optimize/     ORBITAL 2.1 optimizer (UI: `src/components/OptimizePanel.tsx`)
                  constraints (hard safety gate), search (deterministic, budgeted), explain (recommendations),
                  cache (evaluation cache), protocol/worker/client (Web Worker with cancel + fallback),
                  apply (fresh re-validation before preview/apply, stale detection)
+src/design/       Design Intelligence (UI: `src/components/DesignPanel.tsx`, `DesignCharts.tsx`): requirements, transform (envelope, secondary exit,
+                 corridor packing), evaluate (unified evaluation + hard constraints), objectives (raw objectives, normalization,
+                 weights), pareto, generate (pool + strategies), analysis (recommendation, explanations), protocol/worker/client
 src/transfer.ts  JSON export file format and import validation/merge
 src/undo.ts      undo entries (inverse operations) and how they are applied
 src/view3d/      3D view (M8/M9): coords, cameraPresets, structure + furniture (architecture, pure), storeys (multi-storey assembly, connections), doors, navigation, environment (M10), stairs, simulation (M11), equipment, terrain, astronaut (M12), sceneModel (overlays, pure), modes, walker (pure), applyScene (Three.js), Habitat3DView
@@ -376,7 +466,7 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 
 ```bash
 npm test          # both passes below (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md)
-npm run test:unit # 570 functional tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, reports
+npm run test:unit # 774 functional tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, reports
 npm run test:perf # 27 timing benchmarks, one file at a time (timing checks are unreliable under parallel load)
 npm run build     # typecheck + production build
 ```

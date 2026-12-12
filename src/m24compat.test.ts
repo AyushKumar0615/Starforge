@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "./domain/assumptions";
-import { auditBuilding } from "./domain/buildingAudit";
+import { auditBuilding } from "./safety/buildingAudit";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import { buildAuditReport, REPORT_FORMAT, type ReportInput } from "./report/auditReport";
 import { reportMarkdown } from "./report/markdown";

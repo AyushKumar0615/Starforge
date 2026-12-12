@@ -531,3 +531,56 @@ and the PDF both show it.
 
 **Not covered:** a layout whose rooms have no door set is left alone by the door scenario. The egress model
 treats such a room as leavable from any side, and choosing a side to lock would be inventing the result.
+
+## D-048 — The `origin/main` merge keeps both sides, and the design system wins the stylesheet (M24)
+
+`origin/main` replaced the 496-line `src/styles.css` with a 9-line entry importing seven layer files
+(`docs/DESIGN_SYSTEM.md`). Taking it wholesale would have dropped 30 selectors that style panels only this
+branch has: the stress-test panel (M19/M20), the thresholds dialog (M21), the report export controls (M22)
+and the unscored-findings note (M24, D-044). Taking ours would have left their new panels unstyled.
+
+**Decision.** The layered entry is the stylesheet. The 30 orphaned rules were carried into
+`src/styles/components.css` and `src/styles/responsive.css` — their own layers, not an eighth file — with
+colours and font sizes mapped onto `tokens.css`, so `designSystem.test.tsx` still passes unchanged. Two
+rules were dropped on purpose: a 32px `.score-num` override at ≤560px, because the design system's base is
+34px and the override changed nothing visible.
+
+**Watch out.** The first attempt extracted the rules by splitting on braces and left an orphaned `*/`
+ahead of `.thresholds`, which swallowed the selector and silently invalidated the rule: the dialog opened
+as a row of collapsed columns. Nothing failed — no test covers dialog layout, and the CSS still parsed.
+Strip comments before splitting CSS, and open the dialog in a browser afterwards.
+
+## D-049 — `emergency.zoneId` keeps its name; the other branch's callers were changed (M24)
+
+Both branches added a field to `Mission.emergency` for the same purpose under different names: `zoneId`
+here (M19), `targetZoneId` on `origin/main`. Saved missions in `orbital.missions` already carry `zoneId`,
+and `missionStore` does not validate that field, so renaming it would have made every saved mission
+silently fall back to the seeded random room and replay differently. `zoneId` wins;
+`domain/resilience.ts` and `mission/scenarioAnalysis.ts` were updated.
+
+The draw also stays unconditional. `origin/main` wrote `zones.find(... targetZoneId)?.id ?? zones[rnd()]`,
+which skips `rnd()` when a room is named, so the PRNG advances a different number of times and every later
+draw in the mission depends on whether a room was chosen. Two runs of the same seed would diverge.
+
+## D-050 — `buildingAudit`, `resilience` and `emergencyDrill` moved to `src/safety/` (M24)
+
+`origin/main` gave these three imports from layers above them: `domain/buildingAudit.ts` →
+`sim/pressureSafety`, `domain/resilience.ts` → `mission/mission` and three `sim/` modules, and
+`sim/emergencyDrill.ts` → `mission/mission`. `safety/layering.test.ts` (D-02) caught all six.
+
+They moved to `src/safety/`, which is what D-02 says that directory is for: "anything that reaches into sim
+or mission to drive a scenario belongs here, not in domain". The three form one cluster — `resilience`
+imports `buildingAudit`, `emergencyDrill` imports both — so they moved together and now import each other
+within one layer. `ruleRationale.test.ts` scans `safety/` too, since the MOD-* and RES-* rules live there.
+
+The alternative, inverting the dependency so callers pass pressure findings into `auditBuilding`, was
+rejected: `auditBuilding` has ten callers, and an audit that loses its pressure findings whenever a caller
+forgets the argument is worse than an audit in a different directory.
+
+## D-051 — The stress test requires an exit; the shared validator no longer does (M24)
+
+`origin/main` relaxed `scenarioProblems` from "exactly one exit" to "up to 32", because a module reached
+only by passages legitimately has none. That is right for the validator and wrong for the stress test:
+every scenario it runs ends in an evacuation, so without an exit all five would simply strand the whole
+crew and report it as a result rather than as bad input. The requirement moved to `stressProblems`, where
+it is about this run rather than about whether the layout is well formed.

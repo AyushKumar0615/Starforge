@@ -1,0 +1,191 @@
+/* Reusable components: tables, dialogs, tooltips, status, sidebar, toolbar — part of the ORBITAL design system (docs/DESIGN_SYSTEM.md). */
+
+/* ===== Tables =====
+   One table style for every data table. Existing feature classes (lib-table, cmp-table, route-table, …)
+   share it; feature rules in workspaces.css only add alignment or emphasis. Wrap wide tables in
+   .table-wrap (or <TableWrap>) so they scroll inside their panel instead of widening the page. */
+.table, .lib-table, .cmp-table, .route-table, .mc-table table, .safety-table table, .di-table {
+  width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
+}
+:is(.table, .lib-table, .cmp-table, .route-table, .mc-table table, .safety-table table) :is(th, td) {
+  text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle;
+}
+:is(.table, .lib-table, .cmp-table, .route-table, .mc-table table, .safety-table table) thead th {
+  font-size: var(--fs-xs); color: var(--muted); font-weight: var(--fw-medium); white-space: nowrap;
+  position: sticky; top: 0; background: var(--surface); z-index: 1;
+}
+.route-table :is(th, td) { padding: 4px 6px; }
+:is(.table, .lib-table, .route-table) tbody tr:hover { background: var(--surface-2); }
+.table td.num, .table th.num { text-align: right; font-family: var(--mono); }
+.table-wrap, .table-scroll { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.table-wrap:focus-visible { outline-offset: -2px; }
+
+/* ===== Dialogs (native <dialog> + useModalDialog) ===== */
+.library, .dialog {
+  background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
+  width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: var(--sp-4) var(--sp-5) var(--sp-5);
+  box-shadow: var(--shadow-2); overflow: auto;
+}
+:is(.library, .dialog)::backdrop { background: rgb(4 8 14 / .66); backdrop-filter: blur(2px); }
+:is(.library, .dialog)[open] { animation: dialog-in var(--dur) var(--ease); }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(6px); } }
+.dialog-head { display: flex; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line); }
+.dialog-head h2 { margin: 0; flex: 1; font-size: var(--fs-lg); letter-spacing: 0; text-transform: none; color: var(--text); font-weight: var(--fw-bold); }
+.btn.icon { width: var(--control-h); padding: 0; }
+
+/* ===== Status ===== */
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); font-weight: var(--fw-medium); line-height: 1; padding: 4px 8px; border-radius: 99px; white-space: nowrap; color: var(--muted); background: var(--surface-2); }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.warn { color: var(--caution); background: var(--caution-bg); }
+.pill.critical { color: var(--unsafe); background: var(--unsafe-bg); }
+.pill.info { color: var(--accent); background: var(--accent-bg); }
+.pill.neutral::before { background: var(--faint); }
+
+/* ===== Keyboard hint ===== */
+.kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; font: var(--fw-medium) var(--fs-2xs) var(--mono); color: var(--muted); background: var(--surface-2); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--radius-sm); }
+
+/* ===== Empty state ===== */
+.empty-block { padding: var(--sp-4) 0; }
+.empty-block .empty-title { margin: 0 0 var(--sp-1); font-weight: var(--fw-medium); color: var(--text); }
+.empty-block .empty-action { margin-top: var(--sp-3); }
+
+/* ===== Glossary term + tooltip (hover and keyboard focus) ===== */
+.term { position: relative; border-bottom: 1px dotted var(--faint); cursor: help; }
+.term:focus-visible { outline-offset: 1px; }
+.tooltip {
+  position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%) translateY(2px);
+  width: max-content; max-width: min(280px, 80vw); padding: 8px 10px; border-radius: var(--radius);
+  background: var(--surface-3); border: 1px solid var(--line-strong); box-shadow: var(--shadow-1);
+  color: var(--text-2); font: var(--fw-regular) var(--fs-xs)/1.45 var(--font); letter-spacing: 0; text-transform: none; text-align: left;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease); z-index: var(--z-tooltip);
+}
+.term:hover > .tooltip, .term:focus > .tooltip { opacity: 1; visibility: visible; transform: translateX(-50%); }
+
+/* ===== Toolbar (editing actions above a canvas or 3D view) ===== */
+.toolbar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-height: 44px; padding: 6px var(--sp-3); border-bottom: 1px solid var(--line); background: var(--surface); }
+.toolbar-group { display: inline-flex; align-items: center; gap: 4px; }
+.toolbar .sep, .stage-bar .sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line); }
+
+/* ===== Panel header (title + actions) ===== */
+.panel-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.panel-head > h2 { margin: 0; flex: 1; }
+
+/* ===== Sidebar navigation (application shell, Experience 2.0 Phase 3) =====
+   Groups of items; collapses to an icon rail below 1280 px and to a drawer below 768 px (responsive.css). */
+.sidebar { width: var(--sidebar-w); flex: none; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-3) var(--sp-2); background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; }
+.nav-group { display: grid; gap: 1px; }
+.nav-group-label { padding: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-2xs); font-weight: var(--fw-bold); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.nav-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 var(--sp-2); border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-weight: var(--fw-medium); text-align: left; cursor: pointer; transition: background var(--dur), color var(--dur); }
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item[aria-current="page"] { background: var(--accent-bg); color: var(--text); }
+.nav-item[aria-current="page"]::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--accent); }
+.nav-item .nav-icon { width: 18px; text-align: center; flex: none; opacity: .85; }
+.nav-item .nav-badge { margin-left: auto; }
+
+/* ===== Fact list (label / value pairs from engine results) ===== */
+.facts { display: grid; gap: 0; margin: 0; font-size: var(--fs-sm); }
+.facts > div { display: grid; grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); gap: var(--sp-2); padding: 5px 0; border-bottom: 1px solid var(--line); }
+.facts > div:last-child { border-bottom: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+
+/* ===== Link row: a full-width button that selects or locates something ===== */
+.link-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 4px var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); width: calc(100% + 2 * var(--sp-2)); background: none; border: 0; border-radius: var(--radius); color: var(--text); text-align: left; cursor: pointer; }
+.link-row:hover { background: var(--surface-2); }
+.link-row > span:not(.pill):first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-row .hint { margin: 0; flex: none; }
+
+/* ===== Finding explanation (rule rationale) ===== */
+.explain { margin-top: var(--sp-2); font-size: var(--fs-sm); }
+.explain > summary { cursor: pointer; color: var(--accent-text); font-weight: var(--fw-bold); padding: 2px 0; }
+.explain > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+.explain[open] { padding: var(--sp-2) var(--sp-3); background: var(--surface-2); border-radius: var(--radius); }
+.explain h5 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.explain p { margin: 0; color: var(--text); }
+.explain .explain-source { margin-top: var(--sp-3); }
+
+/* M24 merge - panels that exist only on this branch: the stress-test panel (M19/M20), the thresholds dialog
+   (M21), the report export controls (M22) and the unscored-findings note (M24, D-044). The rules come from
+   the stylesheet this design system replaced, with colours and sizes mapped onto the tokens.
+   .thresholds sets display:flex only via [open], so the closed dialog keeps the UA's display:none. */
+
+.save-state { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--safe); white-space: nowrap; }
+
+.save-state.dirty { color: var(--caution); }
+
+.unscored { font-size: var(--fs-xs); color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--caution); border-radius: 6px; padding: 7px 9px; margin: 0 0 8px; line-height: 1.45; }
+
+.unscored strong { color: var(--text); }
+
+.stress { margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+
+.stress-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.stress-scenario { margin: 6px 0; }
+
+.stress-scenario > summary { list-style: none; cursor: pointer; }
+
+.stress-scenario > summary::-webkit-details-marker { display: none; }
+
+.stress-impact, .stress-recs, .stress-notes { margin: 4px 0 8px; padding-left: 18px; font-size: var(--fs-sm); }
+
+.stress-recs { list-style: none; padding-left: 0; }
+
+.stress-recs li { margin: 3px 0; }
+
+.stress .m-rooms-wrap { overflow-x: auto; max-width: 100%; }
+
+.stress-locs { font-size: var(--fs-sm); }
+
+.stress .bar-head { gap: 8px; flex-wrap: wrap; }
+
+.stress-impact li, .stress-recs li { overflow-wrap: anywhere; }
+
+.thresholds { width: min(860px, calc(100vw - 32px)); flex-direction: column; gap: 8px; }
+
+.thresholds[open] { display: flex; }
+
+.thr-disclaimer { margin: 0; font-size: var(--fs-sm); }
+
+.thr-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+
+.thr-body { overflow-y: auto; max-height: calc(100vh - 300px); padding-right: 4px; }
+
+.thr-body h3 { margin: 12px 0 4px; }
+
+.thr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, auto); gap: 4px 16px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+
+.thr-row.is-changed .thr-label label { color: var(--accent); }
+
+.thr-row.has-error input { border-color: var(--unsafe); }
+
+.thr-label p { margin: 2px 0 0; }
+
+.thr-badge { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); margin-left: 4px; white-space: nowrap; }
+
+.thr-badge.changed { border-color: var(--caution); color: var(--caution); }
+
+.thr-input { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+
+.thr-field { display: flex; align-items: center; gap: 6px; }
+
+.thr-field input { width: 110px; }
+
+.thr-unit { font-size: var(--fs-sm); white-space: nowrap; }
+
+.thr-meta { margin: 0; white-space: nowrap; }
+
+.thr-msg { grid-column: 1 / -1; margin: 0; font-size: var(--fs-sm); }
+
+.thr-msg.error { color: var(--unsafe); }
+
+.thr-msg.warning { color: var(--caution); }
+
+.thr-uses { opacity: .8; }
+
+.thr-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+
+.thr-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.report-export { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; }

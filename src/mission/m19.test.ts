@@ -118,7 +118,9 @@ describe("M19 determinism, progress and edge cases", () => {
   it("a layout without an exit is rejected by the layout validator with its reason; overlapping zones do not stop the test", () => {
     const r = runStressTest({ ...single, exits: [] });
     expect(r.ok).toBe(false);
-    expect(!r.ok && r.reason).toMatch(/^Invalid layout: .*exit/i);
+    // M24 merge: the "exactly one exit" rule left scenarioProblems (a module reached only by passages has
+    // none), so this reason now comes from stressProblems rather than carrying the "Invalid layout:" prefix.
+    expect(!r.ok && r.reason).toMatch(/exit/i);
     const z = single.zones[0], overlap = ok(runStressTest({ ...single, zones: [...single.zones, { ...z, id: "dup", name: "Dup" }] }));
     expect(overlap.rooms).toHaveLength(single.zones.length + 1);
   });

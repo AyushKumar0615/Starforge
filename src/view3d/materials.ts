@@ -19,7 +19,7 @@ export const DETAIL: Record<DetailKind, { tile: number; normal: number; albedo: 
   fabric: { tile: 0.08, normal: 0.5, albedo: 0.2, rough: 0.15, size: 64 }, // woven upholstery
   plastic: { tile: 0.8, normal: 0.12, albedo: 0.08, rough: 0.3, size: 64 }, // moulded composite, fine grain
   slab: { tile: 3.0, normal: 0.35, albedo: 0.25, rough: 0.2, size: 128 }, // sintered regolith slab
-  regolith: { tile: 6.0, normal: 0.9, albedo: 0.35, rough: 0.1, size: 256 }, // lunar regolith with pits and pebbles
+  regolith: { tile: 4.5, normal: 0.58, albedo: 0.32, rough: 0.18, size: 256 }, // lunar regolith with pits and pebbles
   sand: { tile: 5.0, normal: 0.8, albedo: 0.3, rough: 0.1, size: 256 }, // Martian sand with wind ripples
   grass: { tile: 3.0, normal: 0.6, albedo: 0.45, rough: 0.1, size: 256 }, // grassland
 };
@@ -94,7 +94,9 @@ const SAMPLERS: Record<DetailKind, (u: number, v: number) => Sample> = {
     const g = fbm(u, v, 4, 5, 71) - 0.5, fine = vnoise(u, v, 128, 73) - 0.5;
     // Small pits (micro-craters) and pebbles on a hashed grid.
     const ci = Math.floor(u * 12), cj = Math.floor(v * 12), cx = (ci + 0.2 + 0.6 * hw(ci, cj, 12, 75)) / 12, cy = (cj + 0.2 + 0.6 * hw(ci, cj, 12, 76)) / 12;
-    const r = Math.hypot(u - cx, v - cy) * 12, pit = hw(ci, cj, 12, 77) > 0.55 ? (r < 0.3 ? -(1 - r / 0.3) * 0.5 : r < 0.4 ? 0.1 : 0) : 0;
+    const r = Math.hypot(u - cx, (v - cy) * (0.8 + 0.4 * hw(ci, cj, 12, 70))) * 12;
+    const radius = 0.16 + 0.22 * hw(ci, cj, 12, 74);
+    const pit = hw(ci, cj, 12, 77) > 0.71 ? (r < radius ? -0.28 * (1 - r / radius) ** 2 : r < radius + 0.09 ? 0.04 : 0) : 0;
     const pebble = hw(Math.floor(u * 48), Math.floor(v * 48), 48, 79) > 0.93 ? 0.35 : 0;
     return [0.5 + g * 0.6 + fine * 0.15 + pit + pebble, 0.5 + g * 0.6 + fine * 0.2 + pebble * 0.4 + pit * 0.3, 0.5 + fine * 0.3];
   },

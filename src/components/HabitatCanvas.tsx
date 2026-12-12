@@ -1,6 +1,8 @@
+import { useId } from "react";
+import { blocksDoor, contains, radialAngle } from "../domain/envelope";
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
-import { doorSegment, exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
+import { doorSegment, exitClearance, exitWall, roomDoors, type EgressAnalysis } from "../domain/egress";
 import { round } from "../domain/geometry";
 import type { HabitatScenario, HabitatZone, Point, Rect, Route, VerticalConnection } from "../domain/types";
 import { sameRect } from "../undo";
@@ -9,6 +11,11 @@ import { ZONE_META } from "../zoneMeta";
 type Props = {
   assumptions?: Assumptions; // M21: active thresholds (exit keep-clear depth)
   scenario: HabitatScenario;
+  showSupports?: boolean;
+  concernPoint?: Point;
+  safetyRoutes?: Route[];
+  lostRouteIds?: string[];
+  pressureZoneIds?: string[];
   selectedId: string | null;
   highlightIds: string[];
   flaggedIds: Set<string>;
@@ -23,14 +30,25 @@ type Props = {
   preview?: { from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean } | null;
   onDelete: (id: string) => void;
   connections?: VerticalConnection[]; // M9: stairs, elevators, ladders and shafts on this storey (edited in Floors…)
+  // Experience 2.0: exits can be selected for the inspector (click, or Tab + Enter).
+  selectedExitId?: string | null;
+  onSelectExit?: (id: string) => void;
+  /** Openings of passages to other modules, drawn on this module's wall; selectable like entrances. */
+  passages?: { id: string; name: string; width: number; position: { x: number; y: number } }[];
+  onSelectPassage?: (id: string) => void;
 };
 const CONN_CODE = { stair: "STAIR", elevator: "LIFT", ladder: "LADDER", shaft: "SHAFT" } as const;
 
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ assumptions, scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, connections = [] }: Props) {
-  const { width: W, length: L } = scenario.habitat;
+export function HabitatCanvas({ assumptions, passages = [], onSelectPassage, scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, showSupports, concernPoint, safetyRoutes, lostRouteIds, pressureZoneIds, connections = [], selectedExitId, onSelectExit }: Props) {
+  const { width: W, length: L, shape, wallThickness = 0.18 } = scenario.habitat;
+  const circular = shape === "cylinder";
+  const clip = useId();
+  const boundary = (className: string, extra = 0) => circular
+    ? <circle cx={W / 2} cy={L / 2} r={W / 2 + extra} className={className} />
+    : <rect x={-extra} y={-extra} width={W + 2 * extra} height={L + 2 * extra} className={className} />;
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
 
@@ -93,7 +111,7 @@ export function HabitatCanvas({ assumptions, scenario, selectedId, highlightIds,
     <svg ref={svg} className="canvas" viewBox={`${-M} ${-M} ${W + 2 * M} ${L + 2 * M}`} preserveAspectRatio="xMidYMid meet" style={{ aspectRatio: `${W + 2 * M} / ${L + 2 * M}` }}
       role="application" aria-label={`Habitat floor plan, ${W} by ${L} metres. Select a zone, then use arrow keys to move it, Shift+arrows to resize, Delete to remove.`}
       onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerDown={() => onSelect(null)}>
-      <defs>
+      <defs><clipPath id={clip}>{boundary("floor")}</clipPath>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" className="arrow-head" />
         </marker>
@@ -104,23 +122,48 @@ export function HabitatCanvas({ assumptions, scenario, selectedId, highlightIds,
           <line x1="0" y1="0" x2="0" y2="0.25" className="hatch" />
         </pattern>
       </defs>
-      <rect x={0} y={0} width={W} height={L} className="floor" />
-      {grid}
+      {boundary("boundary hull-outline", wallThickness)}
+      {boundary("floor")}
+      <g clipPath={`url(#${clip})`}>{grid}</g>
       {ticks}
       <text x={W + 0.15} y={-0.35} className="tick">m</text>
-      <rect x={0} y={0} width={W} height={L} className="boundary" />
+      {boundary("boundary")}
 
       {scenario.exits.map((e) => {
-        const c = exitClearance(e, W, L, assumptions);
+        const c = exitClearance(e, W, L, assumptions, shape); // M24 merge: active thresholds (M21) and the hull shape
         const vertical = ["west", "east"].includes(exitWall(e, W, L));
         const h = e.width / 2;
+        const angle = radialAngle(scenario.habitat, e.position);
+        const dx = circular ? -Math.sin(angle) * h : vertical ? 0 : h;
+        const dy = circular ? Math.cos(angle) * h : vertical ? h : 0;
+        const n = scenario.exits.indexOf(e) + 1;
         return (
-          <g key={e.id}>
+          <g key={e.id} className={`exit-g${selectedExitId === e.id ? " selected" : ""}`}
+            {...(onSelectExit ? { role: "button", tabIndex: 0, "aria-label": `${e.kind === "airlock" ? "Airlock" : "Entrance"} ${n}: inspect`, "aria-pressed": selectedExitId === e.id,
+              onPointerDown: (ev: React.PointerEvent) => { ev.stopPropagation(); onSelectExit(e.id); },
+              onKeyDown: (ev: React.KeyboardEvent) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelectExit(e.id); } } } : {})}>
+            {onSelectExit && <line className="exit-hit" x1={e.position.x - dx} y1={e.position.y - dy} x2={e.position.x + dx} y2={e.position.y + dy} />}
             <rect x={c.x} y={c.y} width={c.width} height={c.length} fill="url(#hatch)" className="clearance" />
-            <line className="exit" x1={vertical ? e.position.x : e.position.x - h} y1={vertical ? e.position.y - h : e.position.y} x2={vertical ? e.position.x : e.position.x + h} y2={vertical ? e.position.y + h : e.position.y} />
-            <text className="exit-label" x={e.position.x + (e.position.x === 0 ? -0.25 : e.position.x === W ? 0.25 : 0)} y={e.position.y + (e.position.y === 0 ? -0.25 : e.position.y === L ? 0.5 : 0.12)} textAnchor={e.position.x === 0 ? "end" : e.position.x === W ? "start" : "middle"}>EXIT</text>
+            <line className="exit" style={{ stroke: blocksDoor(e.state) ? "#fb7185" : e.kind === "airlock" ? "#c084fc" : undefined }}
+              x1={e.position.x - dx} y1={e.position.y - dy} x2={e.position.x + dx} y2={e.position.y + dy} />
+            <text className="exit-label" x={e.position.x + (e.position.x === 0 ? -0.25 : e.position.x === W ? 0.25 : 0)} y={e.position.y + (e.position.y === 0 ? -0.25 : e.position.y === L ? 0.5 : 0.12)} textAnchor={e.position.x === 0 ? "end" : e.position.x === W ? "start" : "middle"}>{e.emergency === false ? e.kind === "airlock" ? "AIRLOCK" : "ENTRY" : "EXIT"}</text>
           </g>
         );
+      })}
+
+      {passages.map((p) => {
+        const vertical = ["west", "east"].includes(exitWall({ id: p.id, width: p.width, position: p.position }, W, L));
+        const angle = radialAngle(scenario.habitat, p.position), h = p.width / 2;
+        const dx = circular ? -Math.sin(angle) * h : vertical ? 0 : h, dy = circular ? Math.cos(angle) * h : vertical ? h : 0;
+        const on = selectedExitId === p.id;
+        return <g key={p.id} className={`exit-g passage-g${on ? " selected" : ""}`}
+          {...(onSelectPassage ? { role: "button", tabIndex: 0, "aria-label": `Passage to ${p.name}: inspect`, "aria-pressed": on,
+            onPointerDown: (ev: React.PointerEvent) => { ev.stopPropagation(); onSelectPassage(p.id); },
+            onKeyDown: (ev: React.KeyboardEvent) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelectPassage(p.id); } } } : {})}>
+          <title>{`Passage to ${p.name}, ${p.width} m wide`}</title>
+          {onSelectPassage && <line className="exit-hit" x1={p.position.x - dx} y1={p.position.y - dy} x2={p.position.x + dx} y2={p.position.y + dy} />}
+          <line className="passage" x1={p.position.x - dx} y1={p.position.y - dy} x2={p.position.x + dx} y2={p.position.y + dy} />
+        </g>;
       })}
 
       {connections.map((c) => (
@@ -137,20 +180,30 @@ export function HabitatCanvas({ assumptions, scenario, selectedId, highlightIds,
         const sel = z.id === selectedId;
         const hl = highlightIds.includes(z.id);
         const small = r.width < 1.6 || r.length < 1.2;
-        const noRoute = scenario.exits.length > 0 && !egress.reachable.has(z.id);
+        const lostRoute = lostRouteIds?.includes(z.id);
+        const exposed = pressureZoneIds?.includes(z.id);
+        const noRoute = lostRoute || (scenario.exits.length > 0 && !egress.reachable.has(z.id));
         const why = egress.unreachable.get(z.id);
         const door = egress.doors.get(z.id);
         return (
-          <g key={z.id} className={`zone${sel ? " selected" : ""}${hl ? " highlight" : ""}${flaggedIds.has(z.id) ? " flagged" : ""}`}
-            tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${z.locked ? ", locked" : ""}${flaggedIds.has(z.id) ? ", has issues" : ""}`}
+          <g key={z.id} className={`zone${sel ? " selected" : ""}${hl || lostRoute ? " highlight" : ""}${(flaggedIds.has(z.id) || (circular && !contains(scenario.habitat, z.rect))) ? " flagged" : ""}`}
+            tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${z.locked ? ", locked" : ""}${(flaggedIds.has(z.id) || (circular && !contains(scenario.habitat, z.rect))) ? ", has issues" : ""}`}
             onPointerDown={(e) => startDrag(e, z.id, "move", r)} onKeyDown={(e) => onKey(e, z.id, r)} onFocus={() => onSelect(z.id)}>
             <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-rect" style={{ fill: meta.color }} />
-            <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-outline" style={{ stroke: meta.color }} />
+            <rect x={r.x} y={r.y} width={r.width} height={r.length} className={`zone-outline${exposed ? " pressure-exposed" : ""}`} style={{ stroke: exposed ? "#fbbf24" : meta.color }} />
             <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}{z.locked ? " 🔒" : ""}</text>
             {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
             {!small && (!noRoute || r.width >= (why === "door-blocked" ? 4.2 : 3)) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
             {noRoute && <text x={r.x + r.width - 0.12} y={r.y + r.length - 0.18} className="no-route" textAnchor="end">{r.width >= 2.2 && why === "door-blocked" ? "DOOR BLOCKED" : r.width >= 2.2 && why === "door-locked" ? "DOOR LOCKED" : r.width >= 1.4 ? "NO ROUTE" : "✕"}</text>}
-            {door?.segment && <line x1={door.segment[0].x} y1={door.segment[0].y} x2={door.segment[1].x} y2={door.segment[1].y} className={`door${door.blocked ? " blocked" : ""}`} />}
+            {roomDoors(z).map((opening, index) => {
+              const [a, b] = doorSegment(z.rect, opening);
+              const inward = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[opening.side];
+              return <g key={opening.id ?? index}>
+                <title>Internal door · {opening.state ?? "open"}</title>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={`door${blocksDoor(opening.state) || door?.blocked ? " blocked" : ""}`} />
+                <line x1={a.x} y1={a.y} x2={a.x + inward[0] * 0.22} y2={a.y + inward[1] * 0.22} className="door" />
+              </g>;
+            })}
             {sel && <rect x={r.x + r.width - 0.3} y={r.y + r.length - 0.3} width={0.45} height={0.45} className="handle" onPointerDown={(e) => startDrag(e, z.id, "resize", r)} aria-hidden />}
           </g>
         );
@@ -187,6 +240,11 @@ export function HabitatCanvas({ assumptions, scenario, selectedId, highlightIds,
           </g>
         );
       })}
+      {showSupports && scenario.habitat.supports?.map((p, i) => <g key={i} pointerEvents="none">
+        <circle cx={p.x} cy={p.y} r={0.14} className="support-point"><title>Support {i + 1}</title></circle>
+      </g>)}
+      {showSupports && concernPoint && <circle cx={concernPoint.x} cy={concernPoint.y} r={0.28} className="safety-concern" pointerEvents="none"><title>Selected structural concern</title></circle>}
+      {safetyRoutes?.map((r) => <polyline key={r.zoneId} points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} className="safety-alternate" aria-label="Alternate emergency route" />)}
     </svg>
   );
 }

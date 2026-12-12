@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditBuilding } from "../domain/buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { demoBuilding, demoScenario } from "../domain/sample";
 import type { HabitatScenario, HabitatZone, ZoneType } from "../domain/types";
 import { AuditClient, BACKGROUND_ROOMS, handleAuditRequest, needsBackground, type AuditReply, type AuditRequest, type AuditWorkerLike } from "./auditClient";

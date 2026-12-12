@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { auditInputKey } from "./domain/audit";
+import { CORE } from "./domain/modules";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { HabitatScenario } from "./domain/types";
 import { evaluationKey } from "./optimize/cache";
@@ -13,7 +14,6 @@ import { stressKey } from "./safety/stressTest";
 //
 // So every field of HabitatScenario is classified here. Adding one to the type is a COMPILE ERROR in this
 // file until somebody decides which keys it belongs in, and the test below then proves it reaches them.
-// Fill this in when the module fields (modules, moduleConnections, coreIsolated) land.
 type Key = "audit" | "stress" | "evaluation";
 const FIELDS: Record<keyof HabitatScenario, Key[] | string> = {
   crewSize: ["audit", "stress", "evaluation"],
@@ -27,6 +27,14 @@ const FIELDS: Record<keyof HabitatScenario, Key[] | string> = {
   building: ["audit", "stress"],
   // Only the optimizer reads the per-layout trip table; the audit and the stress test do not.
   dailyTrips: ["evaluation"],
+  // M24 merge: the module fields reach the audit only. runAudit audits the whole project, and
+  // buildingAudit branches on `modules` and reads `moduleConnections` and `coreIsolated`. The stress test
+  // and the optimizer are handed one module already flattened to a plain layout (App.tsx `routeSource` /
+  // `optimizationFloor`), so a change to the module topology cannot reach their inputs except through the
+  // `zones`, `habitat` and `building` of that flattened layout, which are keyed above.
+  modules: ["audit"],
+  moduleConnections: ["audit"],
+  coreIsolated: ["audit"],
   id: "identity, not geometry: a copy of a layout is the same layout to audit",
   name: "presentation only; M20 notes that renaming a layout must not invalidate its result",
   createdAt: "presentation only",
@@ -42,6 +50,10 @@ const CHANGE: Record<string, (s: HabitatScenario) => HabitatScenario> = {
   zones: (s) => ({ ...s, zones: s.zones.map((z, i) => (i ? z : { ...z, rect: { ...z.rect, x: z.rect.x + 1 } })) }),
   building: (s) => ({ ...s, building: { floors: [{ id: "upper", name: "Upper deck", elevation: 3, clearHeight: 2.2, width: 12, length: 8, zones: [] }], connections: [] } }),
   dailyTrips: (s) => ({ ...s, dailyTrips: [{ a: "sleep", b: "hygiene", perCrewPerDay: 9 }] }),
+  // Turning a single-hull layout into a one-module project: the audit takes its modular path from here on.
+  modules: (s) => ({ ...s, modules: [{ id: CORE, name: "Core", kind: "habitation", position: { x: 0, y: 0 }, habitat: s.habitat, exits: s.exits, zones: s.zones }] }),
+  moduleConnections: (s) => ({ ...s, moduleConnections: [{ id: "c1", from: CORE, to: "lab", kind: "corridor", width: 1.4, height: 2.1, state: "closed" }] }),
+  coreIsolated: (s) => ({ ...s, coreIsolated: true }),
 };
 
 describe("stale keys cover every scenario field (D-11)", () => {

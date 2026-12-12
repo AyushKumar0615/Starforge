@@ -1,5 +1,8 @@
-import { allZones, floorsOf, GROUND_ID, servedFloors } from "../domain/building";
-import { doorSegment, exitWall } from "../domain/egress";
+import { blocksDoor, radialAngle } from "../domain/envelope";
+import { connectionGeometry, moduleFloorId, moduleGraph, modulesOf, moduleScenario } from "../domain/modules";
+import { storeyVolumes } from "../domain/volume";
+import { allZones, GROUND_ID, servedFloors } from "../domain/building";
+import { doorSegment, exitWall, roomDoors } from "../domain/egress";
 import type { HabitatScenario, ZoneType } from "../domain/types";
 import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LifeLimits, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
 
@@ -59,7 +62,7 @@ export const SYSTEM_ROOM: Record<SystemKey, ZoneType> = { o2Generator: "storage"
 
 export type AirNode = { kind: "room" | "hall" | "airlock"; zoneId: string | null; floorId: string; name: string; v: number; x: number; y: number; exitId?: string };
 // `ref` identifies what closes the link (a zone id: that room's door and dampers; a connection id: its hatches).
-export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; at: { floorId: string; x: number; y: number }[] };
+export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; sealed?: boolean; failedExchangeM3s?: number; at: { floorId: string; x: number; y: number }[] };
 export type Network = {
   nodes: AirNode[]; links: AirLink[]; room: Map<string, number>; hall: Map<string, number>; volumeM3: number; equipment: Record<SystemKey, number>; refs: Map<string, number[]>;
   nodeRefs: string[][]; rooms: number[]; equipmentNodes: number[]; byType: Partial<Record<ZoneType, number[]>>; // lookups precomputed for the per-step code
@@ -73,36 +76,52 @@ export function buildNetwork(s: HabitatScenario, physics = false): Network {
   if (hit) return hit;
   const nodes: AirNode[] = [], links: AirLink[] = [], room = new Map<string, number>(), hall = new Map<string, number>(), refs = new Map<string, number[]>();
   const addLink = (l: AirLink) => { refs.set(l.ref, [...(refs.get(l.ref) ?? []), links.length]); links.push(l); };
-  const floors = floorsOf(s);
-  for (const f of floors) {
-    const zones = f.isGround ? s.zones : s.building!.floors.find((x) => x.id === f.id)!.zones;
-    const used = zones.reduce((t, z) => t + z.rect.width * z.rect.length, 0), total = f.width * f.length;
-    hall.set(f.id, nodes.length);
-    nodes.push({ kind: "hall", zoneId: null, floorId: f.id, name: `${f.name} circulation`, v: Math.max(total - used, total * ATMOS.hallMinShare, 1) * f.clearHeight, x: f.width / 2, y: f.length / 2 });
-    for (const z of zones) {
-      room.set(z.id, nodes.length);
-      nodes.push({ kind: "room", zoneId: z.id, floorId: f.id, name: z.name, v: Math.max(0.5, z.rect.width * z.rect.length * f.clearHeight), x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 });
-      const seg = z.door ? doorSegment(z.rect, z.door) : null;
-      const at = seg ? { x: (seg[0].x + seg[1].x) / 2, y: (seg[0].y + seg[1].y) / 2 } : { x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 };
-      addLink({ a: nodes.length - 1, b: hall.get(f.id)!, ref: z.id, kind: "door", name: z.name, duct: true, doorOpen: !z.door?.state || z.door.state === "normal", at: [{ floorId: f.id, ...at }] });
+  const modules = modulesOf(s);
+  const airlockNodes: number[] = [];
+  for (const module of modules) {
+    const layout = moduleScenario(s, module);
+    const floorKey = (id: string) => moduleFloorId(module.id, id);
+    for (const { floor: f, area: total } of storeyVolumes(layout)) {
+      const zones = f.isGround ? layout.zones : layout.building!.floors.find((x) => x.id === f.id)!.zones;
+      const used = zones.reduce((t, z) => t + z.rect.width * z.rect.length, 0);
+      const roomScale = used > 0 ? Math.min(1, total * (1 - ATMOS.hallMinShare) / used) : 1;
+      hall.set(floorKey(f.id), nodes.length);
+      nodes.push({ kind: "hall", zoneId: null, floorId: floorKey(f.id), name: `${f.name} circulation`, v: (total - used * roomScale) * f.clearHeight, x: f.width / 2, y: f.length / 2 });
+      for (const z of zones) {
+        room.set(z.id, nodes.length);
+        nodes.push({ kind: "room", zoneId: z.id, floorId: floorKey(f.id), name: z.name, v: z.rect.width * z.rect.length * f.clearHeight * roomScale, x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 });
+        const doors = roomDoors(z);
+        const seg = doors[0] ? doorSegment(z.rect, doors[0]) : null;
+        const at = seg ? { x: (seg[0].x + seg[1].x) / 2, y: (seg[0].y + seg[1].y) / 2 } : { x: z.rect.x + z.rect.width / 2, y: z.rect.y + z.rect.length / 2 };
+        addLink({ a: nodes.length - 1, b: hall.get(floorKey(f.id))!, ref: z.id, kind: "door", name: z.name, duct: true, doorOpen: !doors.length || doors.some((door) => !door.state || ["normal", "open"].includes(door.state)), at: [{ floorId: floorKey(f.id), ...at }] });
+      }
+    }
+    for (const c of layout.building?.connections ?? []) {
+      const fs = servedFloors(layout, c);
+      if (fs.length < 2 || (c.kind === "shaft" && !c.utilities?.includes("air"))) continue; // a shaft carries air only with the air utility
+      const at = (fid: string) => ({ floorId: floorKey(fid), x: c.rect.x + c.rect.width / 2, y: c.rect.y + c.rect.length / 2 });
+      for (let i = 0; i + 1 < fs.length; i++)
+        addLink({ a: hall.get(floorKey(fs[i].id))!, b: hall.get(floorKey(fs[i + 1].id))!, ref: floorKey(c.id), kind: c.kind === "shaft" ? "shaft" : "stair", name: c.name, duct: c.kind === "shaft", doorOpen: c.kind !== "shaft", at: [at(fs[i].id), at(fs[i + 1].id)] });
+    }
+    if (physics) for (const e of layout.exits.filter((exit) => exit.kind !== "entrance" && !blocksDoor(exit.state))) {
+      const exitId = floorKey(e.id);
+      // Inside end: the ground-floor room whose wall holds the exit, else the ground circulation.
+      const z = layout.zones.find((q) => e.position.x >= q.rect.x - 0.05 && e.position.x <= q.rect.x + q.rect.width + 0.05 && e.position.y >= q.rect.y - 0.05 && e.position.y <= q.rect.y + q.rect.length + 0.05);
+      const side = exitWall(e, layout.habitat.width, layout.habitat.length), d = AIRLOCK.depth / 2;
+      const angle = radialAngle(layout.habitat, e.position);
+      const o = layout.habitat.shape === "cylinder" ? [Math.cos(angle) * d, Math.sin(angle) * d] : { west: [-d, 0], east: [d, 0], north: [0, -d], south: [0, d] }[side];
+      airlockNodes.push(nodes.length);
+      nodes.push({ kind: "airlock", zoneId: null, floorId: floorKey(GROUND_ID), name: `Airlock ${airlockNodes.length}`, v: Math.max(2, e.width + 1) * AIRLOCK.depth * AIRLOCK.height, x: e.position.x + o[0], y: e.position.y + o[1], exitId });
+      addLink({ a: nodes.length - 1, b: z ? room.get(z.id)! : hall.get(floorKey(GROUND_ID))!, ref: `airlock:${exitId}`, kind: "airlock", name: `Airlock ${airlockNodes.length} inner hatch`, duct: false, doorOpen: true, at: [{ floorId: floorKey(GROUND_ID), x: e.position.x, y: e.position.y }] });
     }
   }
-  for (const c of s.building?.connections ?? []) {
-    const fs = servedFloors(s, c);
-    if (fs.length < 2 || (c.kind === "shaft" && !c.utilities?.includes("air"))) continue; // a shaft carries air only with the air utility
-    const at = (fid: string) => ({ floorId: fid, x: c.rect.x + c.rect.width / 2, y: c.rect.y + c.rect.length / 2 });
-    for (let i = 0; i + 1 < fs.length; i++)
-      addLink({ a: hall.get(fs[i].id)!, b: hall.get(fs[i + 1].id)!, ref: c.id, kind: c.kind === "shaft" ? "shaft" : "stair", name: c.name, duct: c.kind === "shaft", doorOpen: c.kind !== "shaft", at: [at(fs[i].id), at(fs[i + 1].id)] });
-  }
-  const N0 = nodes.length, airlockNodes: number[] = [];
-  if (physics) for (const e of s.exits) {
-    // Inside end: the ground-floor room whose wall holds the exit, else the ground circulation.
-    const z = s.zones.find((q) => e.position.x >= q.rect.x - 0.05 && e.position.x <= q.rect.x + q.rect.width + 0.05 && e.position.y >= q.rect.y - 0.05 && e.position.y <= q.rect.y + q.rect.length + 0.05);
-    const side = exitWall(e, s.habitat.width, s.habitat.length), d = AIRLOCK.depth / 2;
-    const o = { west: [-d, 0], east: [d, 0], north: [0, -d], south: [0, d] }[side];
-    airlockNodes.push(nodes.length);
-    nodes.push({ kind: "airlock", zoneId: null, floorId: GROUND_ID, name: `Airlock ${airlockNodes.length}`, v: Math.max(2, e.width + 1) * AIRLOCK.depth * AIRLOCK.height, x: e.position.x + o[0], y: e.position.y + o[1], exitId: e.id });
-    addLink({ a: nodes.length - 1, b: z ? room.get(z.id)! : hall.get(GROUND_ID)!, ref: `airlock:${e.id}`, kind: "airlock", name: `Airlock ${airlockNodes.length} inner hatch`, duct: false, doorOpen: true, at: [{ floorId: GROUND_ID, x: e.position.x, y: e.position.y }] });
+  for (const c of moduleGraph(s).edges) {
+    const g = connectionGeometry(modules, c)!;
+    const from = modules.find((m) => m.id === c.from)!, to = modules.find((m) => m.id === c.to)!;
+    const a = moduleFloorId(from.id, GROUND_ID), b = moduleFloorId(to.id, GROUND_ID);
+    addLink({ a: hall.get(a)!, b: hall.get(b)!, ref: c.id, kind: "door", name: `${from.name} / ${to.name}`, duct: false, doorOpen: true,
+      at: [{ floorId: a, x: g.from.point.x - from.position.x, y: g.from.point.y - from.position.y },
+        { floorId: b, x: g.to.point.x - to.position.x, y: g.to.point.y - to.position.y }] });
   }
   const zones = allZones(s), g = hall.get(GROUND_ID)!;
   const equipment = Object.fromEntries((Object.keys(SYSTEM_ROOM) as SystemKey[]).map((k) => { const z = zones.find((q) => q.type === SYSTEM_ROOM[k]); return [k, z ? room.get(z.id)! : g]; })) as Record<SystemKey, number>;
@@ -110,7 +129,7 @@ export function buildNetwork(s: HabitatScenario, physics = false): Network {
   const rooms = zones.map((z) => room.get(z.id)!), byType: Network["byType"] = {};
   for (const z of zones) (byType[z.type] ??= []).push(room.get(z.id)!);
   // Habitat volume: pressurised living space (airlocks excluded: their air counts once it is back inside).
-  const net: Network = { nodes, links, room, hall, volumeM3: nodes.slice(0, N0).reduce((t, n) => t + n.v, 0), equipment, refs, nodeRefs, rooms, byType, equipmentNodes: [...new Set(Object.values(equipment))], ...(physics ? { physics, airlocks: airlockNodes } : {}) };
+  const net: Network = { nodes, links, room, hall, volumeM3: nodes.reduce((t, n) => t + (n.kind === "airlock" ? 0 : n.v), 0), equipment, refs, nodeRefs, rooms, byType, equipmentNodes: [...new Set(Object.values(equipment))], ...(physics ? { physics, airlocks: airlockNodes } : {}) };
   (physics ? cacheM18 : cache).set(s, net);
   return net;
 }
@@ -159,8 +178,9 @@ export function nodeReadings(air: Air, net: Network, i: number, L: LifeLimits = 
 // airflow visuals (M16), so both show the same numbers.
 export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q: number; dp: number } {
   const l = net.links[k], a = l.a, b = l.b, na = net.nodes[a], nb = net.nodes[b];
+  if (l.sealed) return { q: 0, dp: 0 };
   if (l.kind === "airlock" && !hatchOpen(air, net.nodes[a].exitId!, "inner")) return { q: 0, dp: 0 }; // M18: a shut pressure hatch is sealed
-  let q = ATMOS.leakM3s, dp = 0;
+  let q = l.failedExchangeM3s ?? ATMOS.leakM3s, dp = 0;
   if (!air.closed.length || !air.closed.includes(l.ref)) {
     if (l.duct && fans && !air.ventOff?.includes(l.ref)) q += ATMOS.fanM3s; // M18: a room's own ventilation unit can be off
     if (l.doorOpen) {
@@ -169,6 +189,15 @@ export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q:
     }
   }
   return { q, dp };
+}
+
+// Shared spatial fire source. The atmospheric step subsequently transports and removes contaminants.
+export function addFireProducts(air: Air, net: Network, node: number, seconds: number, rates: { o2KgH: number; co2KgPerKgO2: number; heatW: number; smokeMgS: number }) {
+  const oxygenKg = Math.min(rates.o2KgH * seconds / 3600, air.o2[node] * M.o2);
+  air.o2[node] -= oxygenKg / M.o2;
+  air.co2[node] += oxygenKg * rates.co2KgPerKgO2 / M.co2;
+  air.temp[node] += rates.heatW * seconds / (LS.thermalMassKJPerKM3 * 1000 * net.nodes[node].v);
+  air.tox[node] += rates.smokeMgS * seconds;
 }
 
 // The zonal hook for lifeSupport.step (see Habitat.zonal). Cached per network.

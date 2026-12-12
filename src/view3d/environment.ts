@@ -19,7 +19,7 @@ export const LIGHTING: Record<Lighting, LightingSpec> = {
 
 export type SurroundingsSpec = { background: string; ground: string | null; groundVariation: number; grid: boolean; stars: boolean; fog: string };
 export const SURROUNDINGS: Record<Surroundings, SurroundingsSpec> = {
-  lunar: { background: "#05070c", ground: "#5f6267", groundVariation: 0.18, grid: false, stars: true, fog: "#05070c" },
+  lunar: { background: "#05070c", ground: "#65615d", groundVariation: 0.11, grid: false, stars: true, fog: "#05070c" },
   mars: { background: "#3b2418", ground: "#8a4f30", groundVariation: 0.2, grid: false, stars: false, fog: "#5a3420" },
   orbit: { background: "#0b1220", ground: null, groundVariation: 0, grid: true, stars: true, fog: "#0b1220" },
   earth: { background: "#9cc3e6", ground: "#6f7d4c", groundVariation: 0.25, grid: false, stars: false, fog: "#cfe2f3" }, // M16: analog test site (haze = the sky's horizon colour)
