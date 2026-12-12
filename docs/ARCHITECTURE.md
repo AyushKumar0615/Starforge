@@ -122,3 +122,26 @@ The client drops messages whose `runId` is not the active run and records `input
 - **What it owns:** the `OptimizerClient`, the run result, the apply history, rejections and fresh checks.
 - **Callbacks:** `onApply(rec, next)` records a zones-snapshot undo step and sets the layout; `onPreview(data)` passes ghost zones and routes to `HabitatCanvas` (`preview` prop).
 - **Redo:** `undo.ts` `redoFor()` captures the zones an undo step touches, so redo works for every undo kind.
+
+## 11. Design Intelligence (D1 + D2)
+
+`src/design/` adds multi-objective generation on top of the optimizer without a second copy of any rule:
+`generate.ts` builds a deterministic pool of transformed variants (hull size, secondary exit, corridor packing),
+arranges each with `optimize()`, and evaluates each with `evaluate.ts` → `evaluateDesign()`, which only calls
+`evaluateFull()`, `auditBuilding()`, `structuralSafety()`, `pressureSafety()`, `compareEmergency()` and the
+life-support `advance()`. `objectives.ts`, `pareto.ts` and `analysis.ts` are pure comparison logic. Generation runs
+in `design/worker.ts` behind `DesignClient` (runId filtering, terminate-to-cancel, fingerprint cache, in-page
+fallback). `App.tsx` holds a read-only `designPreview` that the 2D plan and 3D view render instead of the project;
+edits are blocked while it is set and apply/restore require confirmation. Details: [DESIGN_INTELLIGENCE.md](DESIGN_INTELLIGENCE.md).
+
+## 12. UI structure (workspaces)
+
+The application shell (`src/App.tsx`) derives one of five workspaces from its existing view state
+(`consoleView`, `twinFocus`, `tab`): Mission Control, Habitat Designer, Design Intelligence, Digital Twin
+and Safety & Simulation. Each workspace shows only its own sub-tabs, but every panel stays mounted
+(hidden with the `hidden` attribute) so background work is never cancelled by navigation. Digital Twin
+is the Mission Control console with its side panels hidden by CSS (`.twin-focus`), so the console's state
+(anomaly selection, operator log, reserve margin) is shared. The selected-zone inspector is
+`ZoneInspector` (in `ScenarioPanel.tsx`), rendered in the designer's Properties tab. Design tokens and
+the responsive breakpoints are documented in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md). No domain,
+simulation, persistence or 3D code changed in this pass.

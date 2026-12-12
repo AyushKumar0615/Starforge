@@ -35,17 +35,23 @@ export function TwinHeader({ project, mode, onMode, coverage, onCoverage, select
   project: HabitatScenario; mode: TwinMode; onMode: (mode: TwinMode) => void; coverage: boolean; onCoverage: (on: boolean) => void;
   selected: string; onSelect: (id: string) => void; onInspect: () => void; onReset: () => void; onZoom: (factor: number) => void; safety: boolean; onSafety: (on: boolean) => void;
 }) {
+  // One compact row: visualization mode (segmented), overlays, then module and camera controls.
   return <div className="mc-twin-header">
-    <div className="mc-inline mc-between"><h2>Digital twin <span>· {project.name || "Untitled habitat"}</span></h2>
-      <label><input type="checkbox" checked={coverage} onChange={(e) => onCoverage(e.target.checked)} /> Coverage overlay</label></div>
-    <div className="mc-modebar" role="group" aria-label="Digital twin visualization mode">{TWIN_MODES.map((name) => <button key={name} className={`btn small${name === mode ? " active" : ""}`}
+    <div className="mc-modebar seg" role="group" aria-label="Digital twin visualization mode">{TWIN_MODES.map((name) => <button key={name} className={`btn small${name === mode ? " active" : ""}`}
       aria-pressed={name === mode} onClick={() => onMode(name)}>{name}</button>)}</div>
     <div className="mc-inline mc-twin-controls">
-      <select aria-label="Digital twin module" value={selected} onChange={(e) => onSelect(e.target.value)}>{modulesOf(project).map((m) => <option key={m.id} value={m.id}>{m.name || m.kind}</option>)}</select>
+      <fieldset className="mc-overlays"><legend className="sr-only">Overlays</legend>
+        <label className="toggle"><input type="checkbox" checked={safety} onChange={(e) => onSafety(e.target.checked)} /> Safety overlays</label>
+        <label className="toggle"><input type="checkbox" checked={coverage} onChange={(e) => onCoverage(e.target.checked)} /> Coverage overlay</label>
+      </fieldset>
+      <span className="mc-spacer" />
+      <select aria-label="Digital twin module" value={selected} onChange={(e) => onSelect(e.target.value)} title={`Module of ${project.name || "Untitled habitat"}`}>{modulesOf(project).map((m) => <option key={m.id} value={m.id}>{m.name || m.kind}</option>)}</select>
       <button className="btn small" onClick={onInspect}>Inspect module</button>
-      <button className="btn small" aria-label="Zoom in" onClick={() => onZoom(0.8)}>+</button>
-      <button className="btn small" aria-label="Zoom out" onClick={() => onZoom(1.25)}>−</button><button className="btn small" onClick={onReset}>Reset camera</button>
-      <label><input type="checkbox" checked={safety} onChange={(e) => onSafety(e.target.checked)} /> Safety overlays</label>
+      <span className="mc-camera" role="group" aria-label="Camera">
+        <button className="btn small" aria-label="Zoom out" onClick={() => onZoom(1.25)}>−</button>
+        <button className="btn small" aria-label="Zoom in" onClick={() => onZoom(0.8)}>+</button>
+        <button className="btn small" onClick={onReset}>Reset camera</button>
+      </span>
     </div>
   </div>;
 }
@@ -76,9 +82,12 @@ type Props = {
   sandbox: LifeSupport; outlook?: Outlook | null; outlookAt?: number; env: Environment; running: boolean; drill: DrillOverlay | null; coverage: Coverage; selectedId: string | null;
   onRun: () => void; onPlay: () => void; onNavigate: (tab: Destination) => void; onFinding: (finding: Finding) => void;
   onSelectModule: (id: string) => void;
+  /** Quick access: the other workspaces and the most recently saved layouts. */
+  workflows?: { id: string; label: string; hint: string }[]; onWorkspace?: (id: string) => void;
+  recent?: HabitatScenario[]; currentId?: string; onOpenLayout?: (layout: HabitatScenario) => void; onLibrary?: () => void;
 };
 export function MissionControl({ project, audit, auditing, readings, mission, rooms, sandbox, env, running, drill, coverage,
-  selectedId, outlook, outlookAt, onRun, onPlay, onNavigate, onFinding, onSelectModule }: Props) {
+  selectedId, outlook, outlookAt, onRun, onPlay, onNavigate, onFinding, onSelectModule, workflows = [], onWorkspace, recent = [], currentId, onOpenLayout, onLibrary }: Props) {
   const control = ASSUMPTIONS.control;
   const ls = mission ? mission.state.ls : sandbox.state, h = mission ? habitatFor(mission) : sandbox.habitat;
   const [margin, setMargin] = useState(control.reserveMarginDays);
@@ -143,6 +152,16 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
   const modelledRooms = Object.values(coverage).reduce((n, c) => n + c.observed, 0);
 
   return <>
+    {(workflows.length > 0 || onLibrary) && <nav className="mc-quick" aria-label="Quick access">
+      <span className="mc-quick-label">Workflows</span>
+      {workflows.map((w) => <button key={w.id} className="btn small" title={w.hint} onClick={() => onWorkspace?.(w.id)}>{w.label}</button>)}
+      {onLibrary && <>
+        <span className="mc-quick-label">Recent layouts</span>
+        {recent.length ? recent.map((l) => <button key={l.id} className={`btn small ghost${l.id === currentId ? " active" : ""}`} title={`Last saved ${new Date(l.updatedAt).toLocaleString()}`}
+          disabled={l.id === currentId} onClick={() => onOpenLayout?.(l)}>{l.name || "Untitled"}</button>) : <span className="hint">No saved layouts yet</span>}
+        <button className="btn small ghost" onClick={onLibrary}>All layouts…</button>
+      </>}
+    </nav>}
     <div className="mc-left">
       <ConsolePanel title="Mission status">
         <div className={`mc-readiness ${assessed.blockers.length ? "critical" : assessed.warnings.length ? "warning" : audit ? "nominal" : ""}`}>{assessed.status}</div>

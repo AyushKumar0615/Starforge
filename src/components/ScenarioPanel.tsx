@@ -18,9 +18,6 @@ type Props = {
   onChange: (s: HabitatScenario) => void;
   onAddZone: (t: ZoneType) => void;
   canAdd: boolean;
-  selectedId: string | null;
-  onRectChange: (id: string, r: Rect) => void;
-  onDelete: (id: string) => void;
   upperStorey?: boolean;
   moduleSelected?: boolean;
   moduleControls?: React.ReactNode;
@@ -28,7 +25,7 @@ type Props = {
   storeyName?: string; // M9: set when the layout has several storeys; size/height/exit fields then apply to this storey
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName, upperStorey, moduleSelected, moduleControls, reservedOpenings, onLoadExample }: Props) {
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, storeyName, upperStorey, moduleSelected, moduleControls, reservedOpenings, onLoadExample }: Props) {
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
     const habitat = { ...s.habitat, ...patch };
     if (habitat.shape === "cylinder") habitat.length = habitat.width;
@@ -61,19 +58,25 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
     }
     onChange({ ...next, exits });
   };
-  const zone = s.zones.find((z) => z.id === selectedId);
-  // Door centre as the engine uses it: clamped so the opening stays on the side (e.g. after a resize).
-  const horizontalDoor = zone?.door?.side === "north" || zone?.door?.side === "south";
-  const doorSide = zone ? (horizontalDoor ? zone.rect.width : zone.rect.length) : 0;
-  const doorHalf = Math.min(zone?.door?.width ?? ASSUMPTIONS.doorWidth, doorSide) / 2;
-  const doorCentre = zone?.door ? Math.round(Math.min(Math.max(zone.door.offset, doorHalf), doorSide - doorHalf) * 100) / 100 : 0;
-  const updateZone = (patch: Partial<NonNullable<typeof zone>>) => onChange({ ...s, zones: s.zones.map((z) => (z.id === selectedId ? { ...z, ...patch } : z)) });
-
   return (
     <aside className="panel left" aria-label="Scenario and zones">
-      {moduleControls}
-      <section>
-        <h2>{moduleSelected ? "Module layout" : "Mission scenario"}</h2>
+      <details className="disclosure" open>
+        <summary>Add zone{!canAdd && <span className="count warn">limit reached</span>}</summary>
+        <div className="disclosure-body">
+        <div className="palette">
+          {ZONE_TYPES.map((t) => (
+            <button key={t} className="palette-btn" disabled={!canAdd} onClick={() => onAddZone(t)} title={`Add a ${ZONE_META[t].label} zone`}>
+              <span className="swatch" style={{ background: ZONE_META[t].color }}>{ZONE_META[t].code}</span>{ZONE_META[t].label}
+            </button>
+          ))}
+        </div>
+        {!canAdd && <p className="hint">Zone limit reached ({LIMITS.zones}). Delete a zone to add another.</p>}
+        <p className="hint">Click a room on the plan to edit it in <b>Properties</b>. Drag to move, drag the corner handle to resize.</p>
+        </div>
+      </details>
+      <details className="disclosure" open>
+        <summary>{moduleSelected ? "Module layout" : "Habitat"}{storeyName && <span className="count">{storeyName}</span>}</summary>
+        <div className="disclosure-body">
         <label className="field"><span className="field-label">{moduleSelected ? "Module name" : "Scenario name"}</span>
           <input value={s.name} maxLength={LIMITS.textLength} onChange={(e) => onChange({ ...s, name: e.target.value })} />
         </label>
@@ -93,25 +96,44 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
           {!upperStorey && <NumberField label="Structural wall thickness" unit="m" value={s.habitat.wallThickness ?? 0.18} min={0} max={2} step={0.01} onCommit={(wallThickness) => setHabitat({ wallThickness })} />}
           {!upperStorey && <NumberField label="New storey floor pitch" unit="m" value={s.habitat.floorPitch ?? s.habitat.clearHeight + 0.4} min={s.habitat.clearHeight + 0.1} max={25} step={0.1} onCommit={(floorPitch) => setHabitat({ floorPitch })} />}
         </div>
-        {upperStorey ? <p className="hint">{storeyName} evacuates through the ground storey via stairs or ladders.</p> : <EntranceEditor reserved={reservedOpenings} scenario={s} onChange={onChange} />}
+        {upperStorey && <p className="hint">{storeyName} evacuates through the ground storey via stairs or ladders.</p>}
         {!moduleSelected && <HullPicker scenario={s} onChange={onChange} onLoadExample={onLoadExample} upperStorey={!!upperStorey} />}
-      </section>
-
-      <section>
-        <h2>Add zone</h2>
-        <div className="palette">
-          {ZONE_TYPES.map((t) => (
-            <button key={t} className="palette-btn" disabled={!canAdd} onClick={() => onAddZone(t)} title={`Add a ${ZONE_META[t].label} zone`}>
-              <span className="swatch" style={{ background: ZONE_META[t].color }}>{ZONE_META[t].code}</span>+ {ZONE_META[t].label}
-            </button>
-          ))}
         </div>
-        {!canAdd && <p className="hint">Zone limit reached ({LIMITS.zones}). Delete a zone to add another.</p>}
-      </section>
+      </details>
+      {!upperStorey && <details className="disclosure">
+        <summary>Entrances<span className="count">{s.exits.length}</span></summary>
+        <div className="disclosure-body"><EntranceEditor reserved={reservedOpenings} scenario={s} onChange={onChange} /></div>
+      </details>}
+      {moduleControls && <details className="disclosure">
+        <summary>Modules</summary>
+        <div className="disclosure-body">{moduleControls}</div>
+      </details>}
+    </aside>
+  );
+}
 
-      <section>
-        <h2>Selected zone</h2>
-        {!zone ? <p className="empty">Click a zone on the canvas to edit it. Drag to move, drag the corner handle to resize. Keyboard: Tab to a zone, arrows move, Shift+arrows resize, Delete removes.</p> : (
+type InspectorProps = {
+  scenario: HabitatScenario;
+  selectedId: string | null;
+  onChange: (s: HabitatScenario) => void;
+  onRectChange: (id: string, r: Rect) => void;
+  onDelete: (id: string) => void;
+};
+
+/** The selected-zone inspector, shown in the Habitat Designer's Properties tab. */
+export function ZoneInspector({ scenario: s, selectedId, onChange, onRectChange, onDelete }: InspectorProps) {
+  const zone = s.zones.find((z) => z.id === selectedId);
+  // Door centre as the engine uses it: clamped so the opening stays on the side (e.g. after a resize).
+  const horizontalDoor = zone?.door?.side === "north" || zone?.door?.side === "south";
+  const doorSide = zone ? (horizontalDoor ? zone.rect.width : zone.rect.length) : 0;
+  const doorHalf = Math.min(zone?.door?.width ?? ASSUMPTIONS.doorWidth, doorSide) / 2;
+  const doorCentre = zone?.door ? Math.round(Math.min(Math.max(zone.door.offset, doorHalf), doorSide - doorHalf) * 100) / 100 : 0;
+  const updateZone = (patch: Partial<NonNullable<typeof zone>>) => onChange({ ...s, zones: s.zones.map((z) => (z.id === selectedId ? { ...z, ...patch } : z)) });
+
+  return (
+      <section className="inspector-panel">
+        <h2>{zone ? `${ZONE_META[zone.type].label} · ${zone.name || "Unnamed room"}` : "Properties"}</h2>
+        {!zone ? <div className="empty-state"><p className="empty">No room selected.</p><p className="hint">Click a room on the plan to edit its name, type, doors, size and equipment. Drag to move, drag the corner handle to resize. Keyboard: Tab to a room, arrows move, Shift+arrows resize, Delete removes.</p></div> : (
           <div className="inspector">
             <TextField key={zone.id} label="Name" value={zone.name} maxLength={LIMITS.textLength} required onCommit={(name) => updateZone({ name })} />
             <label className="field"><span className="field-label">Type</span>
@@ -192,6 +214,5 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
           </div>
         )}
       </section>
-    </aside>
   );
 }

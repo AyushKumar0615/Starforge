@@ -16,7 +16,7 @@ import { LibraryDialog } from "./components/LibraryDialog";
 import { OptimizePanel, type PreviewData } from "./components/OptimizePanel";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { RouteAnalysis } from "./components/RouteAnalysis";
-import { ScenarioPanel } from "./components/ScenarioPanel";
+import { ScenarioPanel, ZoneInspector } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
 import { GuideDialog, guideSeen, markGuideSeen, type GuideAction } from "./components/GuideDialog";
 import { allZones, connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
@@ -51,6 +51,9 @@ import { EvidencePanel } from "./components/EvidencePanel";
 import { useEvidence } from "./science/useEvidence";
 import { evidenceSectionsForReport } from "./science/report";
 import { assumptionRegistry } from "./science/assumptionRegistry";
+import { DesignPanel, type DesignPreview } from "./components/DesignPanel";
+import type { Candidate } from "./design/generate";
+import { scenarioProblems } from "./domain/validate";
 
 const initialLibrary = loadLayouts();
 // Three.js loads only when the 3D view is first opened (separate chunk); 2D users never download it.
@@ -60,19 +63,42 @@ const Habitat3DView = lazy(() => import("./view3d/Habitat3DView"));
 type FloorUndo = { e: UndoEntry; floorId: string; moduleId: string };
 const push = (st: FloorUndo[], x: FloorUndo) => [...st, x].slice(-UNDO_LIMIT);
 
+// The five primary workspaces (docs/UI_ARCHITECTURE.md). Each shows only its own sub-tabs; the panels of the
+// others stay mounted (hidden), so switching never cancels a search, a generation or a running simulation.
+type Tab = "inspect" | "audit" | "optimize" | "safety" | "life" | "mission" | "design";
+export type Workspace = "control" | "designer" | "intelligence" | "twin" | "safety";
+const DESIGNER_TABS = ["inspect", "audit", "optimize"] as const satisfies readonly Tab[];
+const SAFETY_TABS = ["safety", "life", "mission"] as const satisfies readonly Tab[];
+const TAB_LABEL: Record<Tab, string> = { inspect: "Properties", audit: "Validation", optimize: "Optimize", safety: "Safety", life: "Life support", mission: "Mission ops", design: "Design" };
+export const WORKSPACES: { id: Workspace; label: string; short: string; hint: string }[] = [
+  { id: "control", label: "Mission Control", short: "Control", hint: "Mission overview, readiness, alerts and quick access" },
+  { id: "designer", label: "Habitat Designer", short: "Designer", hint: "Edit the habitat plan, validate and optimize it" },
+  { id: "intelligence", label: "Design Intelligence", short: "Intelligence", hint: "Generate and compare candidate designs" },
+  { id: "twin", label: "Digital Twin", short: "Twin", hint: "The 3D habitat with visualization modes and overlays" },
+  { id: "safety", label: "Safety & Simulation", short: "Safety", hint: "Safety analysis, emergencies, life support and missions" },
+];
+const closeMenu = (e: { currentTarget: Element }) => e.currentTarget.closest("details")?.removeAttribute("open");
+
 export function App() {
   const [consoleView, setConsoleView] = useState(false);
+  // Digital Twin = the console with the 3D view at full width (Mission Control panels hidden, still mounted).
+  const [twinFocus, setTwinFocus] = useState(false);
   const [twinMode, setTwinMode] = useState<TwinMode>("Overview");
   const [coverageOverlay, setCoverageOverlay] = useState(false);
   const [twinSafety, setTwinSafety] = useState(true);
   const [cameraZoom, setCameraZoom] = useState<{ factor: number }>();
   const [cameraReset, setCameraReset] = useState(0);
   const [project, setProject] = useState<HabitatScenario>(() => demoScenario());
+  // Design Intelligence: a candidate shown read-only in the 2D plan and 3D view. It never replaces `project`
+  // until the user applies it (with confirmation); `designOriginal` keeps the design it replaced for Restore.
+  const [designPreview, setDesignPreview] = useState<DesignPreview | null>(null);
+  const [designOriginal, setDesignOriginal] = useState<HabitatScenario | null>(null);
+  const shown = designPreview?.scenario ?? project;
   const [moduleId, setModuleId] = useState(CORE);
   const scenario = useMemo(() => {
-    const modules = modulesOf(project);
-    return moduleScenario(project, modules.find((m) => m.id === moduleId) ?? modules[0]);
-  }, [project, moduleId]);
+    const modules = modulesOf(shown);
+    return moduleScenario(shown, modules.find((m) => m.id === moduleId) ?? modules[0]);
+  }, [shown, moduleId]);
   // M9: the storey being edited. All per-floor tools work on its floor view (the scenario itself on the ground).
   const [floorId, setFloorIdState] = useState(GROUND_ID);
   const [floorsOpen, setFloorsOpen] = useState(false);
@@ -90,7 +116,17 @@ export function App() {
   const [libOpen, setLibOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<FloorUndo[]>([]);
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
-  const [tab, setTab] = useState<"audit" | "safety" | "optimize" | "life" | "mission">("audit");
+  const [tab, setTabState] = useState<Tab>("audit");
+  // The sub-tab last used in each workspace, so returning to a workspace shows what the user left open.
+  const lastTab = useRef<{ designer: Tab; safety: Tab }>({ designer: "audit", safety: "safety" });
+  // Leaving the Design tab ends a candidate preview (other panels always work on the real design).
+  const setTab = (t: Tab) => {
+    if (t !== "design") setDesignPreview(null);
+    if ((DESIGNER_TABS as readonly Tab[]).includes(t)) lastTab.current.designer = t;
+    if ((SAFETY_TABS as readonly Tab[]).includes(t)) lastTab.current.safety = t;
+    setTabState(t);
+  };
+  const workspace: Workspace = consoleView ? (twinFocus ? "twin" : "control") : tab === "design" ? "intelligence" : (SAFETY_TABS as readonly Tab[]).includes(tab) ? "safety" : "designer";
   // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
   const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "lunar", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
@@ -121,7 +157,7 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const routeSource = useRef(scenario);
   const projectSource = useRef(project);
-  if (!dragging) { routeSource.current = scenario; projectSource.current = project; }
+  if (!dragging) { routeSource.current = scenario; projectSource.current = shown; }
   // A removed storey falls back to the ground floor.
   const activeFloor = floorsOf(scenario).some((f) => f.id === floorId) ? floorId : GROUND_ID;
   const view = useMemo(() => floorScenario(scenario, activeFloor), [scenario, activeFloor]);
@@ -133,6 +169,7 @@ export function App() {
   const setFloorId = (id: string) => { if (id !== activeFloor) { setFloorIdState(id); setPreview(null); } };
   // Edits from per-floor tools: applied to the active storey's view and written back.
   const updateProject = (next: HabitatScenario) => {
+    if (designPreview) { setNotice(`${designPreview.label} is a read-only preview. Exit the preview (or apply the candidate) to edit.`); return false; }
     const problems = moduleProblems(next);
     if (problems.length) { setNotice(problems[0]); return false; }
     setProject(next);
@@ -147,7 +184,7 @@ export function App() {
     setSelectedId(null);
     setPreview(null);
   };
-  const flagged = useMemo(() => new Set(result && !stale ? result.audit.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : []), [result, stale]);
+  const flagged = useMemo(() => new Set(designPreview ? designPreview.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : result && !stale ? result.audit.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : []), [result, stale, designPreview]);
 
   // M23: saving merges with what other tabs saved since this tab last read storage (storage.commitLayouts),
   // so two tabs no longer erase each other's layouts. Returns null if nothing could be saved.
@@ -178,6 +215,7 @@ export function App() {
   // M23: audit results of layouts that no longer exist (deleted here or in another tab) are dropped.
   useEffect(() => { pruneAudits([...library.map((l) => l.id), project.id]); }, [library, project.id]);
   const replaceScenario = (s: HabitatScenario) => {
+    if (designPreview) setDesignPreview(null);
     if (json !== baseline && !confirm(`Discard unsaved changes to “${project.name}”?`)) return false;
     setProject(s);
     setModuleId(CORE);
@@ -209,6 +247,42 @@ export function App() {
     setProject(mine);
     setBaseline(mineJson);
   };
+  // ---- Design Intelligence: apply / save as new / restore (each only on an explicit, confirmed action) ----
+  const resetEditorState = () => {
+    setModuleId(CORE); setFloorIdState(GROUND_ID); setUndoStack([]); setRedoStack([]); setPreview(null); setDesignPreview(null);
+    setSelectedId(null); setHighlight({ ids: [], findingId: null }); setResult(null); setEmergencyResult(null); setFindingLocation(undefined);
+  };
+  const applyDesign = (c: Candidate) => {
+    const next: HabitatScenario = { ...c.scenario, id: project.id, name: project.name, createdAt: project.createdAt, updatedAt: project.updatedAt };
+    const problems = scenarioProblems(next);
+    if (problems.length) { setNotice(`Candidate ${c.id} is not a valid layout: ${problems[0]}`); return false; }
+    const changes = [
+      next.habitat.width !== project.habitat.width || next.habitat.length !== project.habitat.length ? `hull ${project.habitat.width} × ${project.habitat.length} m → ${next.habitat.width} × ${next.habitat.length} m` : null,
+      next.exits.length !== project.exits.length ? `exits ${project.exits.length} → ${next.exits.length}` : null,
+      next.crewSize !== project.crewSize ? `crew ${project.crewSize} → ${next.crewSize}` : null,
+      next.missionDurationDays !== project.missionDurationDays ? `mission ${project.missionDurationDays} → ${next.missionDurationDays} days` : null,
+      "room positions, orientation and doors",
+    ].filter(Boolean).join("; ");
+    if (!confirm(`Apply Candidate ${c.id} (${c.name}) to “${project.name}”?\n\nThis changes: ${changes}.${c.evaluation.feasible ? "" : "\n\nWARNING: this candidate fails hard constraints."}\n\nUndo history is cleared. You can restore the original design from the Design panel. Nothing is saved until you press Save.`)) return false;
+    setDesignOriginal(designOriginal ?? project);
+    setProject(next);
+    resetEditorState();
+    return true;
+  };
+  const restoreDesign = () => {
+    if (!designOriginal || !confirm(`Restore “${designOriginal.name}” as it was before the candidate was applied? Changes made since then are discarded.`)) return;
+    setProject(designOriginal);
+    setDesignOriginal(null);
+    resetEditorState();
+  };
+  const saveDesignAsNew = (c: Candidate) => {
+    const now = new Date().toISOString();
+    const copy: HabitatScenario = { ...c.scenario, id: newId(), name: withSuffix(project.name, ` (Design ${c.id} · ${c.name})`), createdAt: now, updatedAt: now };
+    const problems = scenarioProblems(copy);
+    if (problems.length) { setNotice(`Candidate ${c.id} is not a valid layout: ${problems[0]}`); return; }
+    if (persist([...library, copy])) setNotice(`Saved “${copy.name}” to Layouts. The current design is unchanged.`);
+  };
+  const openDesign = () => { setConsoleView(false); setTab("design"); setViewMode("3d"); setOpened3d(true); };
   const runAudit = () => {
     const at = json, s = project;
     auditClient.current ??= new AuditClient();
@@ -232,7 +306,8 @@ export function App() {
     updateView((s) => ({ ...s, zones: s.zones.map((z) => (z.id === id ? { ...z, rect } : z)) }));
   };
   // Every new edit clears redo, and any open preview (it was computed for the previous layout).
-  const record = (e: UndoEntry) => { setUndoStack((st) => push(st, { e, floorId: activeFloor, moduleId })); setRedoStack([]); setPreview(null); };
+  const record = (e: UndoEntry) => {
+    if (designPreview) return; setUndoStack((st) => push(st, { e, floorId: activeFloor, moduleId })); setRedoStack([]); setPreview(null); };
   const deleteZone = (id: string) => {
     const index = view.zones.findIndex((z) => z.id === id);
     if (index === -1) return;
@@ -248,10 +323,12 @@ export function App() {
     record({ kind: "add", zoneId: r.id, name: r.scenario.zones.at(-1)!.name });
     updateView(() => r.scenario);
     setSelectedId(r.id);
+    if (tab === "audit") setTab("inspect"); // a new room opens its properties
   };
   const recordRect = (id: string, before: Rect) => record({ kind: "rect", zoneId: id, name: view.zones.find((z) => z.id === id)?.name ?? "zone", rect: before });
   // Undo/redo apply on the storey the step was made on (and switch to it); steps of a removed storey are skipped.
   const step = (from: FloorUndo[], setFrom: typeof setUndoStack, setTo: typeof setUndoStack) => {
+    if (designPreview) { setNotice("Undo and redo are paused while a candidate design is previewed."); return; }
     const top = from.at(-1);
     if (!top) return;
     setFrom((st) => st.slice(0, -1));
@@ -284,7 +361,7 @@ export function App() {
   // Cmd+Z / Ctrl+Z undo; Cmd+Shift+Z / Ctrl+Shift+Z / Ctrl+Y redo; Escape closes a preview.
   // Text fields keep their native undo; nothing fires while a dialog is open.
   const keys = useRef({ undo, redo, closePreview: () => setPreview(null) });
-  keys.current = { undo, redo, closePreview: () => setPreview(null) };
+  keys.current = { undo, redo, closePreview: () => { setPreview(null); setDesignPreview(null); } };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null; // key events can target window/document
@@ -382,8 +459,17 @@ export function App() {
   const missionRooms = consoleMission ? mission.view?.rooms ?? [] : [];
   const coverage = useMemo(() => monitoringCoverage(projectSource.current, currentDrill ? currentDrill.frame.rooms.map((r) => ({ zoneId: r.id })) : missionRooms),
     [projectSource.current, currentDrill, missionRooms]);
-  const navigate = (target: typeof tab) => { setConsoleView(false); setTab(target); };
-  const openConsole = () => { setConsoleView(true); setOpened3d(true); setViewMode("3d"); if (!result || stale) runAudit(); };
+  const navigate = (target: Tab) => { setConsoleView(false); setTab(target); };
+  const openConsole = () => { setDesignPreview(null); setConsoleView(true); setOpened3d(true); setViewMode("3d"); if (!result || stale) runAudit(); };
+  const goWorkspace = (ws: Workspace) => {
+    if (ws === "control" || ws === "twin") { setTwinFocus(ws === "twin"); openConsole(); return; }
+    if (ws === "intelligence") { openDesign(); return; }
+    setConsoleView(false);
+    setPreview(null);
+    if (ws === "designer") { setViewMode("2d"); setTab(lastTab.current.designer); }
+    else setTab(lastTab.current.safety);
+  };
+  const safetyAlert = ls.status !== "nominal" || !!(mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active));
   const sourceName = consoleMission ? "Mission model" : "Sandbox model";
   const controlState = consoleMission ? mLs : ls.state;
   const controlHabitat = consoleMission ? habitatFor(consoleMission) : ls.habitat;
@@ -417,64 +503,88 @@ export function App() {
     };
     setTimeout(press, 50);
   };
-  const TAB_HELP = {
+  const TAB_HELP: Record<Tab, string> = {
+    inspect: "Edit the selected room",
     audit: "Score the layout and see exit routes",
-    safety: "Structure checks and the emergency drill",
     optimize: "Suggested fixes (nothing changes until Apply)",
+    safety: "Structure checks and the emergency drill",
     life: "Air, water and power over time",
     mission: "Fly a simulated mission",
-  } as const;
-  const tabBar = (
-    <div className="tabs" role="tablist" aria-label="Right panel">
-      {(["audit", "safety", "optimize", "life", "mission"] as const).map((t, i, all) => (
+    design: "Generate and compare candidate designs",
+  };
+  const tabs: readonly Tab[] = workspace === "designer" ? DESIGNER_TABS : workspace === "safety" ? SAFETY_TABS : [];
+  const tabAlert = (t: Tab) => (t === "life" && ls.status !== "nominal") || (t === "mission" && !!mission.active && (mission.view?.status !== "nominal" || !!mission.active.state.fire?.active));
+  const tabBar = tabs.length > 0 && (
+    <div className="tabs" role="tablist" aria-label={workspace === "designer" ? "Designer panels" : "Safety and simulation panels"}>
+      {tabs.map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{t === "audit" ? "Audit" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
+          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{TAB_LABEL[t]}{tabAlert(t) && <span className="tab-alert" role="img" aria-label="needs attention" />}</button>
       ))}
     </div>
   );
+  // Clicking a room on the plan opens its properties (unless the user is working in Optimize).
+  const selectOnCanvas = (id: string | null) => { select(id); if (id && workspace === "designer" && tab === "audit") setTab("inspect"); };
 
   return (
-    <div className={`app${consoleView ? " mission-console" : ""}`}>
+    <div className={`app${consoleView ? " mission-console" : ""}${workspace === "twin" ? " twin-focus" : ""}`} data-workspace={workspace}>
       <header className="topbar">
         <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div></div></div>
+        <nav className="ws-nav" aria-label="Workspaces">
+          {WORKSPACES.map((w) => (
+            <button key={w.id} aria-current={workspace === w.id ? "page" : undefined} title={w.hint} onClick={() => goWorkspace(w.id)}>
+              <span className="ws-long">{w.label}</span><span className="ws-short" aria-hidden>{w.short}</span>
+              {w.id === "safety" && safetyAlert && <span className="ws-alert" role="img" aria-label="needs attention" />}
+            </button>
+          ))}
+        </nav>
         <div className="current">
-          <span className="current-name">{project.name || "Untitled"}</span>
+          <span className="current-name" title={project.name || "Untitled"}>{project.name || "Untitled"}</span>
           <span className={`save-state ${dirty ? "dirty" : ""}`}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</span>
         </div>
-        <nav className="mc-navigation" aria-label="Workspace">
-          <button className={`btn${consoleView ? " active" : ""}`} aria-pressed={consoleView} onClick={openConsole}>Mission Control</button>
-          <button className={`btn${!consoleView ? " active" : ""}`} aria-pressed={!consoleView} onClick={() => { setConsoleView(false); setViewMode("2d"); }}>Editor</button>
-        </nav>
         <div className="actions">
           <button className="btn ghost guide-btn" onClick={() => setGuideOpen(true)} title="Quick tour and plain-language glossary">? Help</button>
-          <button className="btn ghost" onClick={() => replaceScenario(blankScenario())}>New</button>
-          <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Load the demo layout (has issues on purpose)">Demo</button>
-          <button className="btn" onClick={() => setLibOpen(true)} title="Open, rename, import or export saved layouts">Layouts ({library.length})</button>
+          <details className="menu">
+            <summary className="btn ghost" aria-label="File menu">File</summary>
+            <div className="menu-list">
+              <button onClick={(e) => { closeMenu(e); replaceScenario(blankScenario()); }}>New layout<small>Start from an empty habitat</small></button>
+              <button onClick={(e) => { closeMenu(e); replaceScenario(demoScenario()); }} title="Replace the canvas with the demo layout (contains intentional issues)">Load demo<small>Lunar outpost with intentional issues</small></button>
+              <hr />
+              <button onClick={(e) => { closeMenu(e); setLibOpen(true); }}>Layouts…<small>Open, compare, import and export</small></button>
+            </div>
+          </details>
+          <button className="btn ghost lib-btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
-          <button className="btn primary" onClick={runAudit} aria-busy={auditing} title="Check the layout and score it out of 100">{auditing ? "Auditing…" : "Run audit"}</button>
+          <button className="btn primary" onClick={runAudit} aria-busy={auditing} title="Check the layout and score it out of 100">{auditing ? "Auditing…" : <><span className="audit-long">Run habitat audit</span><span className="audit-short" hidden>Run audit</span></>}</button>
         </div>
       </header>
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
 
-      <main className={`workspace${consoleView ? " mc-workspace" : ""}`}>
+      <main className={`workspace${consoleView ? " mc-workspace" : workspace === "intelligence" ? " di-workspace" : workspace === "safety" ? " safety-workspace" : ""}${workspace === "twin" ? " twin-focus" : ""}`}>
         <div className="mc-editor-slot" hidden={consoleView}>
-        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined}  onLoadExample={(x) => { replaceScenario(x); }} />
+        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} onLoadExample={(x) => { replaceScenario(x); }} />
         </div>
         <section className="stage" aria-label={consoleView ? "Digital twin" : "Habitat editor"}>
           {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={(on) => { setCoverageOverlay(on); if (on) requestEngineering((n) => n + 1); }}
             selected={moduleId} onSelect={chooseModule} onInspect={() => navigate("safety")} onReset={() => setCameraReset((value) => value + 1)} onZoom={(factor) => setCameraZoom({ factor })}
             safety={twinSafety} onSafety={setTwinSafety} />}
+          {designPreview && <div className="di-banner" role="status">
+            <strong>Previewing {designPreview.label}</strong>
+            <span>Read-only — the current design is unchanged until you apply a candidate. {designPreview.scenario.habitat.width} × {designPreview.scenario.habitat.length} m · {designPreview.scenario.exits.length} exit(s) · {designPreview.findings.filter((f) => f.severity === "error").length} error(s), {designPreview.findings.filter((f) => f.severity === "warning").length} warning(s)</span>
+            <button className="btn small" onClick={() => setDesignPreview(null)}>Exit preview (Esc)</button>
+          </div>}
           <div className="stage-bar">
             {!consoleView && <div className="view-toggle" role="group" aria-label="View">
               {(["2d", "3d"] as const).map((v) => (
                 <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D"}</button>
               ))}
             </div>}
+            {!consoleView && <span className="sep" aria-hidden />}
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
               title={undoStack.length ? `${undoLabel(undoStack.at(-1)!.e)} (⌘Z / Ctrl+Z)` : "Nothing to undo"}>↶ Undo</button>
             <button className="btn small" onClick={redo} disabled={!redoStack.length} aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
               title={redoStack.length ? `Redo ${undoLabel(redoStack.at(-1)!.e).replace(/^Undo /, "")} (⌘⇧Z / Ctrl+Y)` : "Nothing to redo"}>↷ Redo</button>
+            <span className="sep" aria-hidden />
             <div className="floor-nav" role="group" aria-label="Storey">
               {multi && (
                 <label className="floor-select"><span className="sr-only">Storey being edited</span>
@@ -485,10 +595,9 @@ export function App() {
               )}
               <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})` : "+ Floor"}</button>
             </div>
+            <span className="sep" aria-hidden />
             {viewMode === "2d" && <label className="toggle" title="Snap to a 0.5 m grid"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap</label>}
             <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Exit routes</label>
-            {viewMode === "2d" && <span className="legend" title="Dashed blue: clear route · dotted amber: narrow route · hatched: bottleneck under 1 m · white bar: door · green hatch: keep exit clear"><span className="lg-route" /> Clear <span className="lg-route restricted" /> Narrow <span className="lg-bottleneck" /> Bottleneck</span>}
-            <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} rooms reach an exit`}</span>
           </div>
           <div className="canvas-wrap">
             {viewMode === "2d" && view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
@@ -496,13 +605,13 @@ export function App() {
               <HabitatCanvas scenario={view} showSupports={tab === "safety"}
                 concernPoint={tab === "safety" && !stale && findingLocation?.moduleId === moduleId && findingLocation?.floorId === activeFloor ? findingLocation.point : undefined}
                 safetyRoutes={comparison?.routes.filter((route) => comparison.alternatives.includes(route.zoneId) && view.zones.some((zone) => zone.id === route.zoneId))}
-                lostRouteIds={comparison?.lostRoutes} pressureZoneIds={comparison?.pressure?.current.flatMap((room) => room.roomId && room.lossKPa >= comparison.pressure!.exposureKPa ? [room.roomId] : [])} connections={connectionsOn(scenario, activeFloor)} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
+                lostRouteIds={comparison?.lostRoutes} pressureZoneIds={comparison?.pressure?.current.flatMap((room) => room.roomId && room.lossKPa >= comparison.pressure!.exposureKPa ? [room.roomId] : [])} connections={connectionsOn(scenario, activeFloor)} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={selectOnCanvas} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
             </div>
             {opened3d && (
               <ErrorBoundary label="The 3D view" hidden={viewMode !== "3d"} className="view3d-error">
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
                 <Habitat3DView twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom} engineeringRequest={engineeringRequest}
-                  drillOverlay={consoleView && !twinSafety ? null : currentDrill} showRoutes={showRoutes && (!consoleView || twinSafety)} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale && (!consoleView || twinSafety) ? result.audit.findings : undefined}
+                  drillOverlay={consoleView && !twinSafety ? null : currentDrill} showRoutes={showRoutes && (!consoleView || twinSafety)} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={designPreview ? designPreview.findings : result && !stale && (!consoleView || twinSafety) ? result.audit.findings : undefined}
                   selectedId={selectedId} preview={preview} onSelect={stableSelect} env={consoleView && !consoleMission ? env : envNow} onEnv={changeEnv} life={consoleView && !consoleMission ? { status: ls.status, readings: ls.readings, state: ls.state } : life}
                   onEquipment={(action, zone) => {
                     if (!consoleView || confirm("Apply this equipment action to the current simulation?")) {
@@ -527,9 +636,16 @@ export function App() {
               {twinLabels.map((label) => <div key={label.title} className={`mc-callout ${label.status ?? ""}`}><strong>{label.title}</strong><small>{label.text}</small></div>)}
             </div>}
           </div>
+          {!consoleView && <div className="status-bar" aria-label="Plan legend and status">
+            <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>
+            <span className="legend right" role="status">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} zones reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
+          </div>}
         </section>
         <div className="right-col" hidden={consoleView}>
         {tabBar}
+        <aside className="panel right" role="tabpanel" aria-labelledby="tab-inspect" hidden={tab !== "inspect"}>
+          <ZoneInspector scenario={view} selectedId={selectedId} onChange={(v) => updateView(() => v)} onRectChange={setRect} onDelete={deleteZone} />
+        </aside>
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
         {multi && !project.modules?.length ? (
@@ -552,10 +668,14 @@ export function App() {
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))}
           extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /></>} /></ErrorBoundary>}
+        <ErrorBoundary label="Design Intelligence" hidden={tab !== "design"}>
+        <DesignPanel hidden={tab !== "design"} project={project} destination={env.surroundings}
+          previewId={designPreview?.id ?? null} onPreview={(p) => { setDesignPreview(p); setPreview(null); setSelectedId(null); setHighlight({ ids: [], findingId: null }); }}
+          onApply={applyDesign} onSaveAsNew={saveDesignAsNew} canRestore={!!designOriginal} onRestore={restoreDesign} />
+        </ErrorBoundary>
         <ErrorBoundary label="Life support simulation" hidden={tab !== "life"}><LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} /></ErrorBoundary>
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
-        <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
-        {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
+        <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} volume={tab === "audit" && <VolumeBreakdown scenario={project} moduleId={moduleId} />} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
         {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}
         {tab === "audit" && <ReportPanel extraSections={evidenceSections} result={result} currentJson={json} layoutName={project.name} saved={library} auditing={auditing} onRun={runAudit} suggestions={optSuggestions}
           thresholds={thresholdsForReport(thresholds.profile, thresholds.fingerprint)} stressTests={stressRun ? stressSectionsForReport(stressRun.report, stressRun.stale || stressRun.json !== json) : null} />}
@@ -564,7 +684,9 @@ export function App() {
           mission={consoleMission} rooms={missionRooms} sandbox={ls} outlook={consoleMission ? mission.outlook : null} outlookAt={mission.outlookInfo?.at} env={controlEnv} running={consoleMission ? mission.running : ls.running}
           drill={currentDrill} coverage={coverage} selectedId={selectedId} onRun={runAudit}
           onPlay={() => consoleMission ? mission.setRunning(!mission.running) : ls.setRunning(!ls.running)}
-          onNavigate={navigate} onSelectModule={chooseModule} onFinding={(finding) => { navigate("safety"); showFinding(finding); }} /></ErrorBoundary>}
+          onNavigate={navigate} onSelectModule={chooseModule} onFinding={(finding) => { navigate("safety"); showFinding(finding); }}
+          workflows={WORKSPACES.filter((w) => w.id !== "control")} onWorkspace={(id) => goWorkspace(id as Workspace)}
+          recent={[...library].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4)} currentId={project.id} onOpenLayout={(l) => replaceScenario(l)} onLibrary={() => setLibOpen(true)} /></ErrorBoundary>}
       </main>
 
       <GuideDialog open={guideOpen} onClose={closeGuide} onAction={onGuideAction} />

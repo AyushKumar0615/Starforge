@@ -18,7 +18,7 @@ describe("App shell (server-rendered)", () => {
     expect(panel("optimize")).toBeDefined();
     expect(panel("audit")).not.toMatch(/hidden/);
     expect(panel("optimize")).toMatch(/hidden=""/);
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Audit</);
+    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Validation</); // the audit panel, renamed in the UI simplification
   });
 
   it("the Optimize panel offers step-by-step suggestions and alternative layouts as sub-tabs", async () => {
@@ -47,11 +47,11 @@ describe("App shell (server-rendered)", () => {
 });
 
 describe("Life support tab (M12, server-rendered)", () => {
-  it("a third tab holds the life-support dashboard, mounted and hidden until chosen", async () => {
+  it("the life-support dashboard (Safety & Simulation workspace) is mounted and hidden until chosen", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/role="tab"[^>]*>Life</);
+    expect(html).toMatch(/<span class="ws-long">Safety &amp; Simulation<\/span>/);
     expect(html).toMatch(/<section[^>]*ls-panel[^>]*hidden=""[^>]*aria-label="Life support"/);
   });
   it("the dashboard shows the model's readings, thresholds, systems and the not-certified note", async () => {
@@ -75,11 +75,10 @@ describe("Life support tab (M12, server-rendered)", () => {
 });
 
 describe("Mission tab (M13, server-rendered)", () => {
-  it("a fourth tab holds mission control, mounted and hidden until chosen; with no mission it offers the creation form", async () => {
+  it("mission operations (Safety & Simulation workspace) are mounted and hidden until chosen; with no mission it offers the creation form", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/role="tab"[^>]*>Mission</);
     expect(html).toMatch(/<section[^>]*m-panel[^>]*hidden=""[^>]*aria-label="Mission control"/);
     expect(html).toMatch(/Create mission/);
   });
@@ -167,13 +166,126 @@ describe("Mission tab (M13, server-rendered)", () => {
 });
 
 describe("Simpler navigation (2026-12-12)", () => {
-  it("opens in the editor, not Mission Control, with short tab labels and no intro paragraph", async () => {
+  it("opens in the editor, not Mission Control, with tooltips on tabs and no intro paragraph", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
     expect(html).not.toMatch(/class="app mission-console"/);
-    expect(html).toMatch(/aria-pressed="true">Editor<\/button>/);
     expect(html).not.toMatch(/class="tab-intro"/);
-    for (const t of ["Audit", "Safety", "Optimize", "Life", "Mission"]) expect(html).toMatch(new RegExp(`role="tab"[^>]*>${t}<`));
+    expect(html).toMatch(/class="btn ghost guide-btn"[^>]*>\? Help</);
+    expect(html).toMatch(/role="tab"[^>]*title="Score the layout and see exit routes">Validation</);
+  });
+});
+
+describe("Design Intelligence (server-rendered)", () => {
+  it("offers a Design Intelligence workspace whose panel is mounted but hidden", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).toMatch(/<button title="Generate and compare candidate designs"><span class="ws-long">Design Intelligence<\/span>/);
+    expect(html).toMatch(/<li class="now"><b>1<\/b>Define mission<\/li>/); // three-stage workflow
+    expect(html).toMatch(/<aside class="panel right di" hidden=""[^>]*aria-label="Design Intelligence"/);
+    expect(html).toMatch(/Generate candidate designs/);
+    expect(html).not.toMatch(/class="di-banner"/); // no candidate preview unless the user asks for one
+  });
+});
+
+describe("UI simplification: workspaces and progressive disclosure (server-rendered)", () => {
+  const render = async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    return renderToString(createElement(App));
+  };
+
+  it("one navigation lists the five workspaces in order and marks the active one", async () => {
+    const html = await render();
+    const nav = html.match(/<nav class="ws-nav" aria-label="Workspaces">([\s\S]*?)<\/nav>/)?.[1] ?? "";
+    const labels = [...nav.matchAll(/<span class="ws-long">([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(labels).toEqual(["Mission Control", "Habitat Designer", "Design Intelligence", "Digital Twin", "Safety &amp; Simulation"]);
+    // Before the mount effect switches to Mission Control, the server render shows the designer.
+    expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(nav).toMatch(/aria-current="page"[^>]*><span class="ws-long">Habitat Designer/);
+    expect(html).toMatch(/data-workspace="designer"/);
+  });
+
+  it("the designer shows only its own sub-tabs; safety and simulation tabs are not mixed in", async () => {
+    const html = await render();
+    const bar = html.match(/<div class="tabs" role="tablist" aria-label="Designer panels">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    expect([...bar.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Properties", "Validation", "Optimize"]);
+    expect(bar).not.toMatch(/Life support|Mission ops|>Safety</);
+    expect(html.match(/role="tablist"/g)?.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Properties (the selected-room inspector) is mounted and hidden until a room is chosen", async () => {
+    const html = await render();
+    expect(html).toMatch(/<aside class="panel right" role="tabpanel" aria-labelledby="tab-inspect" hidden="">/);
+    expect(html).toMatch(/No room selected\./);
+  });
+
+  it("the editing column opens with Add zone and Habitat; Entrances and Modules are one click away", async () => {
+    const html = await render();
+    expect(html).toMatch(/<details class="disclosure" open=""><summary>Add zone<\/summary>/);
+    expect(html).toMatch(/<details class="disclosure" open=""><summary>Habitat<\/summary>/);
+    expect(html).toMatch(/<details class="disclosure"><summary>Entrances<span class="count">\d+<\/span><\/summary>/);
+    expect(html).toMatch(/<details class="disclosure"><summary>Modules<\/summary>/);
+    // Every zone type is still offered.
+    const { ZONE_TYPES } = await import("./domain/types");
+    expect(html.match(/class="palette-btn"/g)).toHaveLength(ZONE_TYPES.length);
+  });
+
+  it("secondary file actions live in the File menu; Save and Run audit stay on the bar", async () => {
+    const html = await render();
+    const menu = html.match(/<details class="menu">([\s\S]*?)<\/details>/)?.[1] ?? "";
+    expect(menu).toMatch(/New layout/);
+    expect(menu).toMatch(/Load demo/);
+    expect(menu).toMatch(/Layouts…/);
+    expect(html).toMatch(/<button class="btn" disabled="">Save<\/button>|<button class="btn">Save<\/button>/);
+    expect(html).toMatch(/Run habitat audit/);
+  });
+
+  it("the plan legend and reachability moved to a status bar under the canvas", async () => {
+    const html = await render();
+    expect(html).toMatch(/<div class="status-bar" aria-label="Plan legend and status">[\s\S]*Exit keep-clear[\s\S]*zones reach an exit/);
+  });
+
+  it("Validation leads with the audit, keeps routes open and the volume ledger one click away", async () => {
+    const { ResultsPanel } = await import("./components/ResultsPanel");
+    const html = renderToString(createElement(ResultsPanel, { routes: createElement("p", null, "ROUTES"), volume: createElement("p", null, "VOLUME"), result: null, stale: false, onRun: () => {}, onFinding: () => {}, activeFindingId: null }));
+    expect(html.indexOf("Layout audit")).toBeLessThan(html.indexOf("ROUTES"));
+    expect(html).toMatch(/<details class="disclosure" open=""><summary>Evacuation routes<\/summary><div class="disclosure-body"><p>ROUTES<\/p>/);
+    expect(html).toMatch(/<details class="disclosure"><summary>Volume breakdown<\/summary><div class="disclosure-body"><p>VOLUME<\/p>/);
+  });
+
+  it("the zone inspector edits the selected room with every existing field", async () => {
+    const { ZoneInspector } = await import("./components/ScenarioPanel");
+    const { demoScenario } = await import("./domain/sample");
+    const s = demoScenario("2026-01-01T00:00:00.000Z");
+    const z = s.zones[0];
+    const html = renderToString(createElement(ZoneInspector, { scenario: s, selectedId: z.id, onChange: () => {}, onRectChange: () => {}, onDelete: () => {} }));
+    for (const t of [/Name/, /Type/, /Door side/, /Add internal door/, /Equipment mass/, /Exclude this compartment/, /Locked: the optimizer never changes this zone/, /Notes/, /Delete zone/]) expect(html).toMatch(t);
+    expect(html).toContain(`value="${z.name}"`);
+  });
+
+  it("Mission Control offers quick access to the other workspaces and recent layouts", async () => {
+    const { MissionControl, monitoringCoverage } = await import("./components/mission-control/MissionControl");
+    const ls = await import("./sim/lifeSupport");
+    const { demoScenario } = await import("./domain/sample");
+    const s = demoScenario("2026-01-01T00:00:00.000Z");
+    const h = ls.habitatOf(s);
+    const st = ls.initialState(h, 12);
+    const rs = ls.readings(st, h, "lunar");
+    const sandbox = { habitat: h, state: st, readings: rs, status: ls.overall(rs), history: [], forecasts: {}, running: false } as unknown as import("./sim/useLifeSupport").LifeSupport;
+    const html = renderToString(createElement(MissionControl, { project: s, audit: null, auditing: false, readings: rs, mission: null, rooms: [], sandbox, env: "lunar", running: false, drill: null, coverage: monitoringCoverage(s, []), selectedId: null,
+      onRun: () => {}, onPlay: () => {}, onNavigate: () => {}, onFinding: () => {}, onSelectModule: () => {},
+      workflows: [{ id: "designer", label: "Habitat Designer", hint: "" }, { id: "twin", label: "Digital Twin", hint: "" }], onWorkspace: () => {},
+      recent: [{ ...s, name: "Saved base" }], currentId: "other", onOpenLayout: () => {}, onLibrary: () => {} }));
+    expect(html).toMatch(/<nav class="mc-quick" aria-label="Quick access">/);
+    expect(html).toMatch(/>Habitat Designer<\/button>/);
+    expect(html).toMatch(/>Digital Twin<\/button>/);
+    expect(html).toMatch(/>Saved base<\/button>/);
+    expect(html).toMatch(/All layouts…/);
+    // The main console panels are shown; telemetry and the forecast sit behind "More panels" (simpler navigation).
+    for (const t of ["Mission status", "System health overview", "Anomaly insight", "Recommended actions"]) expect(html).toContain(t);
+    expect(html).toMatch(/aria-expanded="false">More panels</);
   });
 });
