@@ -87,3 +87,9 @@
 .m30-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
 .m30-tiles > div { background: var(--surface-2); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; }
 .m30-tiles b { font-size: 16px; font-variant-numeric: tabular-nums; }
+/* M27b lunar dust */
+.right-col > .panel.m27b-dust { flex: 0 0 auto; }
+.right-col > .panel.m27b-dust.open { flex: 3 1 0; }
+.m27b-dust h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m27b-dust select, .m27b-dust input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m27b-dust tr.selected { background: var(--surface-2); }
