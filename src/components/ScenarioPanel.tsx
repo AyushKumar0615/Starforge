@@ -82,7 +82,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
         </div>
         {!upperStorey && <label className="field">Habitat geometry
           <select value={s.habitat.shape} onChange={(e) => setHabitat({ shape: e.target.value as HabitatScenario["habitat"]["shape"] })}>
-            <option value="rectangle">Rectangular</option><option value="cylinder">Cylindrical</option>
+            <option value="rectangle">Rectangular</option><option value="cylinder">Circular (round module)</option>
           </select>
         </label>}
         <div className="row3">
