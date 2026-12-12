@@ -4,7 +4,7 @@ import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { prng } from "../optimize/prng";
 import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
-import { ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
+import { addFireProducts, ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { ACTIVITY_FACTOR, ACTIVITY_ROOM, activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, SCHEDULE_MEAN, type Activity, type CrewMember, type Shifts } from "./crew";
 export { SYSTEM_ROOM };
@@ -267,10 +267,8 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
       log(s, "event", "ok", s.fire.outAt !== null ? "Fire suppressed" : "Fire went out: too little oxygen");
     } else if (net) {
       // M15: the fire burns its room's O2 (limited by what is there), heats that room and fills it with smoke.
-      const air = ls.air!, kgO2 = Math.min((MISSION.spatial.fireO2KgPerH * dt) / 3600, air.o2[fireNode] * M_O2);
-      air.o2[fireNode] -= kgO2 / M_O2; air.co2[fireNode] += (kgO2 * MISSION.fire.co2KgPerKgO2) / M_CO2;
-      air.temp[fireNode] += (MISSION.fire.heatW * dt) / (LS.thermalMassKJPerKM3 * 1000 * net.nodes[fireNode].v);
-      air.tox[fireNode] += MISSION.spatial.sootMgS * dt;
+      addFireProducts(ls.air!, net, fireNode, dt, { o2KgH: MISSION.spatial.fireO2KgPerH, co2KgPerKgO2: MISSION.fire.co2KgPerKgO2,
+        heatW: MISSION.fire.heatW, smokeMgS: MISSION.spatial.sootMgS });
       if (!s.fire.damaged) {
         const burnS = (s.fire.burnS ?? 0) + dt, inRoom = SYSTEMS.filter((k) => net.equipment[k] === fireNode && !ls.failed!.includes(k));
         s.fire = { ...s.fire, burnS };

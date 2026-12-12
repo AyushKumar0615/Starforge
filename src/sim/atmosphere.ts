@@ -62,7 +62,7 @@ export const SYSTEM_ROOM: Record<SystemKey, ZoneType> = { o2Generator: "storage"
 
 export type AirNode = { kind: "room" | "hall" | "airlock"; zoneId: string | null; floorId: string; name: string; v: number; x: number; y: number; exitId?: string };
 // `ref` identifies what closes the link (a zone id: that room's door and dampers; a connection id: its hatches).
-export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; sealed?: boolean; at: { floorId: string; x: number; y: number }[] };
+export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; sealed?: boolean; failedExchangeM3s?: number; at: { floorId: string; x: number; y: number }[] };
 export type Network = {
   nodes: AirNode[]; links: AirLink[]; room: Map<string, number>; hall: Map<string, number>; volumeM3: number; equipment: Record<SystemKey, number>; refs: Map<string, number[]>;
   nodeRefs: string[][]; rooms: number[]; equipmentNodes: number[]; byType: Partial<Record<ZoneType, number[]>>; // lookups precomputed for the per-step code
@@ -180,7 +180,7 @@ export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q:
   const l = net.links[k], a = l.a, b = l.b, na = net.nodes[a], nb = net.nodes[b];
   if (l.sealed) return { q: 0, dp: 0 };
   if (l.kind === "airlock" && !hatchOpen(air, net.nodes[a].exitId!, "inner")) return { q: 0, dp: 0 }; // M18: a shut pressure hatch is sealed
-  let q = ATMOS.leakM3s, dp = 0;
+  let q = l.failedExchangeM3s ?? ATMOS.leakM3s, dp = 0;
   if (!air.closed.length || !air.closed.includes(l.ref)) {
     if (l.duct && fans && !air.ventOff?.includes(l.ref)) q += ATMOS.fanM3s; // M18: a room's own ventilation unit can be off
     if (l.doorOpen) {
@@ -189,6 +189,15 @@ export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q:
     }
   }
   return { q, dp };
+}
+
+// Shared spatial fire source. The atmospheric step subsequently transports and removes contaminants.
+export function addFireProducts(air: Air, net: Network, node: number, seconds: number, rates: { o2KgH: number; co2KgPerKgO2: number; heatW: number; smokeMgS: number }) {
+  const oxygenKg = Math.min(rates.o2KgH * seconds / 3600, air.o2[node] * M.o2);
+  air.o2[node] -= oxygenKg / M.o2;
+  air.co2[node] += oxygenKg * rates.co2KgPerKgO2 / M.co2;
+  air.temp[node] += rates.heatW * seconds / (LS.thermalMassKJPerKM3 * 1000 * net.nodes[node].v);
+  air.tox[node] += rates.smokeMgS * seconds;
 }
 
 // The zonal hook for lifeSupport.step (see Habitat.zonal). Cached per network.

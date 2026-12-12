@@ -44,14 +44,9 @@ const advice: Record<SafetyEvent, string> = {
   power: "Restore generation or transfer to backup power. Prioritize ventilation, oxygen and CO₂ removal.",
 };
 
-export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assumptions = ASSUMPTIONS, baseline?: AuditResult) {
-  const original = baseline ?? auditBuilding(s, a, new Date(0));
+export function emergencyLayout(s: HabitatScenario, event: Emergency, a: Assumptions = ASSUMPTIONS) {
   const modules = modulesOf(s);
   const module = modules.find((m) => m.id === event.moduleId) ?? modules[0];
-  const zoneModule = (zone: string) => {
-    const floor = floorOfZone(s, zone);
-    return modules.find((m) => m.id !== CORE && floor?.startsWith(moduleFloorId(m.id, "")))?.id ?? CORE;
-  };
   const existingZones = new Set(allZones(s).map((z) => z.id));
   const targetedZones = new Set([...(event.zoneIds ?? []), ...(event.doors ?? []).map((d) => d.zoneId)].filter((id) => existingZones.has(id)));
   const affected = new Set<string>();
@@ -59,7 +54,7 @@ export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assump
   if (event.kind === "primary" || event.kind === "exit" || event.kind === "fire") {
     const all = event.kind === "exit" && event.exitId === "*";
     const fireRoom = event.kind === "fire" ? allZones(s).find((z) => targetedZones.has(z.id)) : undefined;
-    const target = event.kind === "primary" ? module.exits.find(emergencyExit)?.id : event.exitId;
+    const target = event.kind === "primary" ? module.exits.find(emergencyExit)?.id : event.kind === "exit" ? event.exitId : undefined;
     for (const m of all ? modules : [module]) {
       const view = moduleScenario(layout, m);
       const exits = view.exits.map((e) => {
@@ -99,6 +94,17 @@ export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assump
     affected.add(module.id);
   }
 
+  return { layout, targetedZones, affected, module };
+}
+
+export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assumptions = ASSUMPTIONS, baseline?: AuditResult) {
+  const original = baseline ?? auditBuilding(s, a, new Date(0));
+  const { layout, targetedZones, affected, module } = emergencyLayout(s, event, a);
+  const modules = modulesOf(s);
+  const zoneModule = (zone: string) => {
+    const floor = floorOfZone(s, zone);
+    return modules.find((m) => m.id !== CORE && floor?.startsWith(moduleFloorId(m.id, "")))?.id ?? CORE;
+  };
   const pressure = event.kind === "pressure" ? pressureLoss(layout, module.id, a) : null;
   const network = pressureSafety(layout);
   const affectedPressureZones = new Set<number>();

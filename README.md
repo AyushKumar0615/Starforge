@@ -152,6 +152,18 @@ The pressure view groups compartments connected by open doors or modelled ventil
 
 Default structural heuristics are 25 kg/m² occupied-area allowance, 150 kg/m² average floor screen, 300 kg/m² room screen, 0.35 normalized centroid offset, 3 m support reach, 6 m nearest-neighbour spacing, 0.5 m maximum sample spacing, 1.2 m junction width and 6 m junction span. The comparison uses a 15-minute breach or fire, a 1 kPa pressure-loss display threshold, a 1 mg/m³ smoke threshold and a 24-hour power failure. These values are configurable in [assumptions.ts](src/domain/assumptions.ts). Structural limits and atmospheric and life-support coefficients are prototype assumptions. The screen does not model materials, load transfer, stress, fracture, crowd movement, or real fire spread.
 
+## Timed emergency drills
+
+In **Safety**, choose an emergency condition and target under **Emergency comparison**, then start the **Timed emergency simulation** below it. Set a duration and select starting rooms to distribute the crew among them. Pause, resume, reset, or advance one step. Inspect a room for its first smoke-exposure time, current temperature, and containment state. Close its doors and dampers to reduce airflow on subsequent steps. A failed boundary retains its configured leakage.
+
+The drill advances the existing atmosphere and life-support solver for both the emergency and an intact baseline. The fire source shares the mission model's combustion code and ramps to its configured output. Charts compare smoke, temperature, oxygen and CO₂ partial pressures, total pressure, battery energy, available systems, and evacuation progress. For a short power drill, set a low starting battery charge to observe load shedding. The drill starts at prototype local noon and uses the orbital environment.
+
+Evacuation assigns an arrival time to each crew member using the existing room routes, a walking speed, and first-come queues at shared narrow passages and exits. Crew with unavailable routes are reported as stranded. The drill computes routes at launch. Live containment changes airflow, and the evacuation plan remains fixed for that run. This is a compartment model with a fixed fire origin and a queue model for crowding. It does not predict flame spread, stratification, toxic dose, or real evacuation performance.
+
+Choose **Show simulation in 3D**, then open **Simulation layers**. Toggle fire origin, smoke, temperature rise, pressure loss, lost routes, alternate routes, structural locations, and isolated modules. The colours come from the current drill frame and selected layout. Turn off all layers for the normal view.
+
+Phase 3 defaults in [assumptions.ts](src/domain/assumptions.ts) use a 10 s step, up to 120 minutes, a 90 s linear fire ramp to 20 kW and 50 mg/s smoke, 0.08 m³/s failed-door exchange, 1 m/s crew speed, 10 s response delay, 0.65 people/s narrow-passage throughput, and 1 person/s exit throughput. Temperature transfer uses the existing atmospheric coefficients. These are configurable prototype assumptions.
+
 ## Known limitations and future scope
 
 **Limitations**
