@@ -36,10 +36,20 @@ import type { ImmersiveInput } from "./immersiveInput";
 import type { MissionAction } from "../mission/mission";
 import { nodeStatus } from "../sim/atmosphere";
 import { buildSceneModel, COLORS, type SceneModel } from "./sceneModel";
+import { HullScene } from "./hullScene";
+import { hullTop } from "../domain/hull";
+import { storeyOptions } from "./storeys";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
 import { defaultWallSettings, itemBounds, LAYERS, type Structure, type WallSettings } from "./structure";
 import { look, routePose, WALK } from "./walker";
 import { fitHabitatExterior, loadHabitatExterior, type HabitatExterior } from "./habitatExterior";
+import { drillProgress as drillProgressOf, NO_HAZARDS, planDrill, type DrillConfig } from "../domain/evacSim";
+import { EvacScene } from "./evacScene";
+import { EngScene } from "./engScene";
+import { RoomLabels } from "./roomLabels";
+import { habitatOf } from "../sim/lifeSupport";
+import { ENG_KINDS, ENG_LABEL, engOverlay, levelColor, SOURCE_LABEL, type EngKind } from "../sim/engOverlays";
+import EvacuationPanel from "../components/EvacuationPanel";
 
 // 3D VIEW (ORBITAL M8 advanced, M9 multi-storey). Generated from the 2D model, which stays the source of truth.
 // One group per storey, placed at its elevation (plus the explode gap). A storey's architecture rebuilds only
@@ -112,6 +122,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   } | null>(null);
   const [presentationChoice, setPresentationChoice] = useState<boolean | null>(null);
   const [asset, setAsset] = useState<HabitatExterior | null>(null);
+  const hullRef = useRef<HullScene | null>(null); // curved hull (cylinder, modules, inflatable, dome)
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("cutaway");
   const [overrides, setOverrides] = useState<Partial<Record<LayerKey, boolean>>>({});
@@ -161,8 +172,17 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   // A power failure in the life-support simulation acts like the scripted power-failure mode; an unsafe
   // life-support status switches the habitat to alarm (emergency) lighting.
   const simNow = simState(sim === "normal" && life.state.events.powerFailure ? "power-failure" : sim);
-  const effLighting = simNow.lighting ?? (life.status === "unsafe" ? "emergency" : lighting);
-  const effDoorMode = simNow.doorMode ?? doorMode;
+  // P0 evacuation drill: emergency lighting (optional) and doors held open while the drill panel is active.
+  const [evacOn, setEvacOn] = useState(false);
+  const [drill, setDrill] = useState<DrillConfig>(NO_HAZARDS);
+  const [evacPlaying, setEvacPlaying] = useState(false);
+  const [evacRate, setEvacRate] = useState(4);
+  const [evacT, setEvacT] = useState(0);
+  const [evacLights, setEvacLights] = useState(false);
+  const evacTRef = useRef(0);
+  const evacScene = useRef<EvacScene | null>(null);
+  const effLighting = evacOn && evacLights ? "emergency" : simNow.lighting ?? (life.status === "unsafe" ? "emergency" : lighting);
+  const effDoorMode = evacOn ? "open" : simNow.doorMode ?? doorMode;
   const gravity: Gravity = surroundings === "lunar" ? "moon" : surroundings === "mars" ? "mars" : "earth";
 
   // A new tallest clear height resets the wall height to it (walls never exceed their storey).
@@ -305,7 +325,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     scene.add(sunDisc);
     // M17: Earth with a generated surface texture (oceans, continents, ice, clouds) and an atmosphere rim; the
     // Moon (from the Earth site) or Phobos (from Mars) with a generated surface.
-    const earthTex = colourTexture(earthData(), 256, 128), moonTex = colourTexture(moonData(), 128, 64);
+    const earthTex = colourTexture(earthData(512, 256), 512, 256), moonTex = colourTexture(moonData(), 128, 64);
     const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshStandardMaterial({ map: earthTex, roughness: 0.75, metalness: 0, fog: false }));
     earth.name = "earth";
     earth.add(new THREE.Mesh(new THREE.SphereGeometry(1.035, 48, 24), new THREE.MeshBasicMaterial({ color: "#6fb3ff", transparent: true, opacity: 0.28, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })));
@@ -367,6 +387,8 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       }
       // M16: the sky dome stays centred under the camera (horizontally), so the far plane never cuts it.
       sky.position.x = camera.position.x; sky.position.z = camera.position.z;
+      const hs = hullRef.current;
+      if (hs) hs.update(camera.position, { floor: lay.floor, shell: lay.shell, roof: lay.roof, structure: lay.structure, cutaway: spec.cutaway && !v.walking, opacity: spec.shellOpacity, clip: t.clip, cutY: !v.walking && (spec.cutaway || !lay.roof) ? hs.cutHeight : null });
       if (t.composer) t.composer.render(); else renderer.render(scene, camera);
     };
     controls.addEventListener("change", () => t.render());
@@ -448,7 +470,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   const front = moduleFootprints ? Math.min(...moduleFootprints.map((m) => m.y)) : 0;
   const width = moduleFootprints ? Math.max(...moduleFootprints.map((m) => m.x + m.width)) - left : Math.max(...fs.map((f) => f.width));
   const length = moduleFootprints ? Math.max(...moduleFootprints.map((m) => m.y + m.length)) - front : Math.max(...fs.map((f) => f.length));
-  const envelope = { shape: "rectangle" as const, width, length, clearHeight: top - bottom };
+  const envelope = { shape: "rectangle" as const, width, length, clearHeight: Math.max(top - bottom, scenario.hull ? hullTop(scenario.hull, frame.length) : 0) };
   const frameX = complex ? left + width / 2 - complex.current.position.x - frame.width / 2 : 0;
   const frameZ = complex ? front + length / 2 - complex.current.position.y - frame.length / 2 : 0;
   const moduleRects = useMemo(() => complex ? complex.modules.map((m) => {
@@ -607,7 +629,8 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
 
   useEffect(() => {
     const t = three.current, floor = t?.floors.get(fs[0].id);
-    if (!t || !floor || !asset || multi) return;
+    // A layout with a curved pressure shell shows its own hull (hullScene.ts) instead of the generic module model.
+    if (!t || !floor || !asset || multi || scenario.hull) return;
     const exterior = fitHabitatExterior(asset, frame, moduleId);
     floor.exterior = exterior;
     floor.group.add(exterior);
@@ -618,7 +641,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       floor.exterior = undefined;
       t.shadowDirty = true;
     };
-  }, [asset, frame, fs, moduleId, multi]);
+  }, [asset, frame, fs, moduleId, multi, scenario.hull]);
 
   useEffect(() => {
     const t = three.current;
@@ -766,7 +789,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   useEffect(() => {
     const t = three.current;
     if (!t || !presentation) return;
-    const supported = !asset ? [] : complex
+    const supported = !asset || scenario.hull ? [] : complex
       ? moduleRects.filter((_, i) => !complex.modules[i].building?.floors.length)
       : multi ? [] : moduleRects;
     const outpost = buildOutpost(supported, exteriorEquipment.filter(({ id }) => !obstructedEquipment.has(id)),
@@ -781,7 +804,95 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       t.shadowDirty = true;
       t.render();
     };
-  }, [presentation, asset, complex, moduleRects, exteriorEquipment, obstructedEquipment, sitePassages, surroundings, fs, multi]);
+  }, [presentation, asset, complex, moduleRects, exteriorEquipment, obstructedEquipment, sitePassages, surroundings, fs, multi, scenario.hull]);
+
+  // Curved hull: built from the layout's hull; hidden while the decks are pulled apart (exploded view).
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!scenario.hull) { hullRef.current?.dispose(); hullRef.current = null; t.render(); return; }
+    if (!hullRef.current) hullRef.current = new HullScene(t.scene);
+    const hs = hullRef.current;
+    hs.set(scenario, fs.map((f) => f.elevation));
+    hs.cutHeight = Math.max(...fs.filter((f) => f.elevation <= 0.01).map((f) => f.clearHeight), 2) + 0.15;
+    hs.group.position.y = yOf("ground");
+    hs.group.visible = gap === 0;
+    hs.setDecks(scenario, storeys.map((st, i) => ({ id: st.floor.id, y: yOf(st.floor.id), width: st.floor.width, length: st.floor.length, holes: storeyOptions(scenario, i, fs).slabHoles ?? [], visible: shown(st.floor.id) })));
+    t.shadowDirty = true;
+    t.render();
+  }, [scenario, storeys, gap, floorMode, hidden, floorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { hullRef.current?.dispose(); hullRef.current = null; }, []);
+
+  // P0 EVACUATION DRILL: the plan comes from the evacuation engine (re-run on a drill copy of the layout with the
+  // chosen hazards); the 3D layer only animates it. Rebuilt when the layout, hazards or storey placement change.
+  const drillPlan = useMemo(() => (evacOn ? planDrill(scenario, drill, building) : null), [evacOn, scenario, drill, building]);
+  const drillEnd = drillPlan ? Math.max(drillPlan.agents.reduce((m, a) => Math.max(m, Number.isFinite(a.outS) ? a.outS : a.startS), 0) + 2, 5) : 0;
+  const firstMove = drillPlan?.agents.reduce((m, a) => Math.min(m, a.startS), Infinity) ?? 0;
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!drillPlan) { evacScene.current?.dispose(); evacScene.current = null; t.render(); return; }
+    if (!evacScene.current) evacScene.current = new EvacScene(t.scene);
+    evacScene.current.setPlan(scenario, drillPlan, yOf, building.chains);
+    evacScene.current.update(drillPlan, evacTRef.current, performance.now() / 1000);
+    t.render();
+  }, [drillPlan, storeys, gap]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { evacScene.current?.dispose(); evacScene.current = null; }, []);
+  const seekDrill = (v: number) => {
+    evacTRef.current = v; setEvacT(v);
+    if (drillPlan && evacScene.current) { evacScene.current.update(drillPlan, v, performance.now() / 1000); three.current?.render(); }
+  };
+  useEffect(() => {
+    if (!evacPlaying || !drillPlan) return;
+    let raf = 0, last = performance.now(), lastUi = 0;
+    const tick = (now: number) => {
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
+      // The alarm-response wait (an assumption, nothing moves) plays at ≥ 15× so the demo is not idle.
+      const rate = evacTRef.current < firstMove ? Math.max(evacRate, 15) : evacRate;
+      evacTRef.current = Math.min(drillEnd, evacTRef.current + dt * rate);
+      evacScene.current?.update(drillPlan, evacTRef.current, now / 1000);
+      three.current?.render();
+      if (now - lastUi > 120 || evacTRef.current >= drillEnd) { lastUi = now; setEvacT(evacTRef.current); }
+      if (evacTRef.current >= drillEnd) { setEvacPlaying(false); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [evacPlaying, drillPlan, evacRate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startEvac = () => {
+    setEvacOn(true); seekDrill(0); setEvacPlaying(true); setMotion(null);
+    if (multi && explode === 0) setExplode(3); // upper decks lifted apart so every crew member is visible
+  };
+  const stopEvac = () => { setEvacPlaying(false); setEvacOn(false); evacTRef.current = 0; setEvacT(0); };
+
+  // P1 ENGINEERING OVERLAYS: one per-room value (simulated, estimated or illustrative: see sim/engOverlays.ts).
+  const [engKind, setEngKind] = useState<EngKind | "off">("off");
+  const engScene = useRef<EngScene | null>(null);
+  const engData = useMemo(() => (engKind === "off" ? null : engOverlay(engKind, { scenario, life: life.state, env: surroundings, rooms: mission?.rooms ?? null })),
+    // life.state changes every simulation step; the overlay only needs the cabin values, so key on those.
+    [engKind, scenario, surroundings, mission?.rooms, Math.round(life.state.tempC * 10), Math.round(life.state.n.o2), Math.round(life.state.n.n2)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!engData) { engScene.current?.dispose(); engScene.current = null; t.render(); return; }
+    if (!engScene.current) engScene.current = new EngScene(t.scene);
+    engScene.current.set(scenario, engData, yOf);
+    t.render();
+  }, [engData, storeys, gap]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { engScene.current?.dispose(); engScene.current = null; }, []);
+
+  // P3: room name tags (all rooms on demand, the selected room always) and the live statistics card.
+  const [labelsOn, setLabelsOn] = useState(false);
+  const [statsOn, setStatsOn] = useState(true);
+  const labels = useRef<RoomLabels | null>(null);
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!labels.current) labels.current = new RoomLabels(t.scene);
+    labels.current.set(scenario, yOf, walls.wallHeight, motion ? null : selectedId, labelsOn && !motion, shown);
+    t.render();
+  }, [scenario, selectedId, labelsOn, storeys, gap, floorMode, hidden, floorId, motion?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { labels.current?.dispose(); labels.current = null; }, []);
 
   // Lighting and surroundings: change lights, sky, ground and the light/exit-sign colours in place.
   useEffect(() => {
@@ -1438,6 +1549,12 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
           {(["cinematic", "inspect"] as const).map((p) => <button key={p} className="btn small" onClick={() => setPreset(p)}>{PRESET_LABELS[p]}</button>)}
           {(twinMode || presentation ? PRESETS.slice(0, 1) : PRESETS).map((p, i) => <button key={p} className="btn small" onClick={() => setPreset(p)} aria-keyshortcuts={String(i + 1)} title={`${PRESET_LABELS[p]} (key ${i + 1})`}>{PRESET_LABELS[p]}</button>)}
         </div>
+        <div className="view3d-bar" role="toolbar" aria-label="Presentation">
+          <button className={`btn small${labelsOn ? " active" : ""}`} aria-pressed={labelsOn} onClick={() => setLabelsOn((v) => !v)} title="Show every room's name in 3D">Room labels</button>
+          <button className={`btn small${statsOn ? " active" : ""}`} aria-pressed={statsOn} onClick={() => setStatsOn((v) => !v)} title="Live mission statistics (hidden while the emergency drill panel is open)">Stats</button>
+          {multi && <button className={`btn small${explode > 0 ? " active" : ""}`} aria-pressed={explode > 0} onClick={() => setExplode((e) => (e > 0 ? 0 : 3))} title="Exploded structural view: lift the storeys apart (Layers & settings has a slider)">Exploded</button>}
+        </div>
+        {statsOn && !evacOn && <MissionStats scenario={scenario} building={building} life={life} mission={mission} drill={null} />}
         {multi && (
         <div className="view3d-levels" role="group" aria-label="Storeys: elevation and navigation">
           {[...fs].reverse().map((f) => (
@@ -1475,9 +1592,13 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       </details>}
       <div className="view3d-bottom">
         {!motion && <div className="view3d-tools">
+          <button className={`btn small evac-btn${evacOn ? " active" : ""}`} aria-pressed={evacOn} onClick={evacOn ? stopEvac : startEvac} title="Crew walk the evacuation routes to the exits in 3D; block an exit or stair, or add a what-if exit. Fire, pressure and power drills are in the Safety tab.">{evacOn ? "End walk-through" : "⚠ Evacuation walk-through"}</button>
           <button className="btn small" onClick={startWalk} disabled={!canWalk} title={canWalk ? "First-person walkthrough from the edited storey (WASD to move, arrows to turn, mouse to look, E/Q stairs, ladders and lifts up/down, F doors, L helmet lamp, Shift faster, Esc to leave)" : "Walkthrough needs a mouse and keyboard"}>Walk through</button>
           <button className="btn small" disabled={!selRoute} onClick={() => { setNotice(null); setMotion({ kind: "route", zoneId: selectedId! }); }}
             title={selRoute ? "Follow the selected room's evacuation route to the exit" : "Select a room with an evacuation route first"}>Walk exit route</button>
+          <label className="eng-pick">Engineering overlay <select value={engKind} onChange={(e) => setEngKind(e.target.value as EngKind | "off")} aria-label="Engineering overlay">
+            <option value="off">Off</option>{ENG_KINDS.map((k) => <option key={k} value={k}>{ENG_LABEL[k]}</option>)}
+          </select></label>
           <details className="view3d-panel">
             <summary className="btn small">Layers &amp; settings</summary>
             <div className="view3d-panel-body">
@@ -1528,6 +1649,17 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
         </div>}
         {!presentation && <p className="view3d-note">Schematic 3D: wall heights, windows and furniture are illustrative and do not affect any check. All measurements come from the 2D plan. {MODE_HELP[renderMode]}</p>}
       </div>
+      {engData && !motion && (
+        <aside className={`eng-legend src-${engData.source}`} aria-label="Engineering overlay legend">
+          <header><b>{ENG_LABEL[engData.kind]}</b> <span className="eng-src">{SOURCE_LABEL[engData.source]}</span></header>
+          <div className="eng-scale"><span style={{ background: `linear-gradient(90deg, ${levelColor(0)}, ${levelColor(1)}, ${levelColor(2)})` }} /><small>{engData.scale[0]}</small><small>{engData.scale[1]}</small><small>{engData.scale[2]}</small></div>
+          <p className="eng-worst">Worst: {[...engData.rooms].sort((a, b) => b.level - a.level).slice(0, 3).map((r) => `${r.name} ${r.text}`).join(" · ")}</p>
+          <details><summary>How this is computed</summary><p className="hint">{engData.method}</p></details>
+          <p className="hint">Not a validated engineering calculation.</p>
+        </aside>
+      )}
+      {evacOn && drillPlan && !motion && <EvacuationPanel scenario={scenario} plan={drillPlan} t={evacT} end={drillEnd} firstMove={firstMove} playing={evacPlaying} rate={evacRate} lights={evacLights} config={drill}
+        onConfig={(c) => { setDrill(c); seekDrill(0); setEvacPlaying(true); }} onPlay={setEvacPlaying} onSeek={seekDrill} onRate={setEvacRate} onLights={setEvacLights} onClose={stopEvac} />}
       {motion?.kind === "walk" && helmet && !thirdPerson && <div className="helmet-visor" aria-hidden />}
       {motion?.kind === "walk" && mission && <div className="helmet-mission" role="status">{mission.phase} · {mission.clock} · crew {mission.health.toFixed(0)} % (sim){mission.markers.some((m) => m.kind !== "crew") ? ` · ${mission.markers.filter((m) => m.kind !== "crew").map((m) => m.label).join(" · ")}` : ""}</div>}
       {motion?.kind === "walk" && hereAir && (
@@ -1554,6 +1686,35 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
           <button className="btn small" onClick={() => setMotion(null)}>Leave</button>
         </div>
       )}
+    </div>
+  );
+}
+
+// P3 LIVE MISSION STATISTICS: every value is read from the app's state (layout, evacuation engine, life-support
+// simulation, mission, drill). Simulated values say so.
+function MissionStats({ scenario, building, life, mission, drill }: { scenario: HabitatScenario; building: BuildingEgress; life: Props["life"]; mission: Props["mission"]; drill: ReturnType<typeof drillProgressOf> | null }) {
+  const h = habitatOf(scenario), fs = floorsOf(scenario), zones = allZones(scenario);
+  const r = (k: string) => life.readings.find((x) => x.key === k);
+  const ls = ["o2", "co2", "pressure", "temp", "power", "water"].map(r).filter(Boolean) as Reading[];
+  const est = building.evacuation.groupEstimateS;
+  const short: Record<string, string> = { o2: "O₂", co2: "CO₂", pressure: "Pressure", temp: "Temp", power: "Battery", water: "Water" };
+  return (
+    <div className="view3d-label stats-card" role="status" aria-label="Live mission statistics">
+      <div className="stats-row">
+        {mission ? <><b>{mission.name}</b><span>{mission.phase}</span><span className="mono">{mission.clock}</span><span>crew health {mission.health.toFixed(0)} % <small>(sim)</small></span></> : <><b>{scenario.name}</b><span>{scenario.missionDurationDays}-day mission plan</span></>}
+      </div>
+      <div className="stats-grid">
+        <span><small>Crew</small>{scenario.crewSize}</span>
+        <span><small>Rooms · storeys</small>{zones.length} · {fs.length}</span>
+        <span><small>Volume / crew</small>{scenario.crewSize ? (h.volumeM3 / scenario.crewSize).toFixed(1) : "–"} m³</span>
+        <span><small>Rooms with exit route</small>{zones.length - building.unreachable.length}/{zones.length}</span>
+        <span><small>Evacuation estimate</small>{est === null ? <b className="ls-unsafe">no route</b> : `${est.toFixed(0)} s`}</span>
+        {drill && <span><small>Drill</small>{drill.out}/{drill.total} out{drill.stranded ? <b className="ls-unsafe"> · {drill.stranded} trapped</b> : null}</span>}
+      </div>
+      <div className="stats-ls">
+        <small>Life support (simulated)</small>
+        {ls.map((x) => <span key={x.key} className={`ls-${x.status}`} title={x.note}>{short[x.key]} {x.value}{x.unit === "%" ? "%" : ` ${x.unit}`}</span>)}
+      </div>
     </div>
   );
 }

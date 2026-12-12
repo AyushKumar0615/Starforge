@@ -21,7 +21,7 @@ Build an interactive tool where users enter crew size, mission length, and habit
 
 ## Product interpretation
 
-ORBITAL will implement these outcomes as a 2D habitat layout editor with an explainable, configurable rule engine. The MVP will use transparent prototype assumptions where the problem statement does not prescribe numerical thresholds.
+HABITERRA (formerly ORBITAL) will implement these outcomes as a 2D habitat layout editor with an explainable, configurable rule engine. The MVP will use transparent prototype assumptions where the problem statement does not prescribe numerical thresholds.
 
 ## Scope boundary
 

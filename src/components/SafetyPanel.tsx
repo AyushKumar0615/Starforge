@@ -29,13 +29,14 @@ type Props = {
   onDrillOverlay: (overlay: DrillOverlay | null) => void;
   onLocateRoom: (id: string) => void;
   onShow3D: () => void;
+  onWalkthrough?: () => void;
   onCompare: (event: Emergency) => void;
   onClearComparison: () => void;
   onFinding: (finding: Finding) => void;
   onSupports: (supports: Point[] | undefined) => void;
 };
 
-export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D }: Props) {
+export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D, onWalkthrough }: Props) {
   const [severity, setSeverity] = useState<Severity | "all">("all");
   const [category, setCategory] = useState<SafetyCategory | "all">("all");
   const [kind, setKind] = useState<SafetyEvent>("primary");
@@ -188,6 +189,6 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
       </>}
     </section>
     <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId}
-      onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} />
+      onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} onWalkthrough={onWalkthrough} />
   </aside>;
 }

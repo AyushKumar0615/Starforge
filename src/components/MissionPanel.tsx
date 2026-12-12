@@ -71,7 +71,7 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocat
               <label className="field"><span className="field-label">… after (hours of operations)</span><input type="number" min={0} max={form.durationDays * 24} value={form.atHour} disabled={form.kind === "none"} onChange={(e) => setForm({ ...form, atHour: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>
             </div>
             <fieldset className="m-ops">
-              <legend><label className="toggle"><input type="checkbox" checked={form.ops} onChange={(e) => setForm({ ...form, ops: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Crew operations model (M14)</label></legend>
+              <legend><label className="toggle"><input type="checkbox" checked={form.ops} onChange={(e) => setForm({ ...form, ops: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Crew operations model</label></legend>
               {form.ops ? <>
                 <div className="row2">
                   <label className="field"><span className="field-label">Crew schedule</span><select value={form.shifts} onChange={(e) => setForm({ ...form, shifts: e.target.value as "single" | "staggered" })}><option value="staggered">Two groups, 2 h apart</option><option value="single">One shift</option></select></label>
@@ -82,10 +82,10 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocat
                   <label className="toggle"><input type="checkbox" checked={form.failures} onChange={(e) => setForm({ ...form, failures: e.target.checked })} /> Random equipment failures (seeded, MTBF {MISSION.ops.mtbfDays} d per system)</label>
                 </div>
                 <label className="toggle"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)</label>
-                <label className="toggle"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere (M15): air, pressure, temperature and contaminants per room, ventilation between rooms, isolation</label>
-                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics (M18): breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments</label>}
-                <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the M13 model (one aggregate crew).</p>
-              </> : <p className="hint">M13 model: one aggregate crew, fixed repair times.</p>}
+                <label className="toggle"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere: air, pressure, temperature and contaminants per room, ventilation between rooms, isolation</label>
+                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics: breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments</label>}
+                <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the simple model (one aggregate crew).</p>
+              </> : <p className="hint">Simple model: one aggregate crew, fixed repair times.</p>}
             </fieldset>
             <p className="hint">Uses a snapshot of the current layout “{layout.name}” ({floorsOf(layout).length} storey(s)). The mission keeps its own copy; later layout edits do not change it.</p>
             <button className="btn primary small" type="submit">Create mission</button>
@@ -334,7 +334,7 @@ function Experiments({ M, rooms }: { M: MissionRunner; rooms: RoomState[] }) {
   const airlocks = rooms.filter((r) => r.kind === "airlock");
   return (
     <>
-      <h3>Experiments <span className="hint">(same simulation as the dashboard and 3D view{physics ? "" : "; M15 model: create a mission with Room physics for breach sizes and airlocks"})</span></h3>
+      <h3>Experiments <span className="hint">(same simulation as the dashboard and 3D view{physics ? "" : "; basic room model: create a mission with Room physics for breach sizes and airlocks"})</span></h3>
       <div className="m-actions" role="group" aria-label="Life-support experiments">
         <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("fans")} aria-pressed={!on("fans")} onClick={() => run(on("fans") ? "Ventilation off" : "Ventilation on", { type: "toggle", system: "fans" })}>{on("fans") ? "Disable ventilation" : "Restore ventilation"}</button>
         <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("scrubber")} aria-pressed={!on("scrubber")} onClick={() => run(on("scrubber") ? "CO₂ scrubber off" : "CO₂ scrubber on", { type: "toggle", system: "scrubber" })}>{on("scrubber") ? "Disable CO₂ scrubber" : "Restore CO₂ scrubber"}</button>

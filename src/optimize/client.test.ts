@@ -147,7 +147,10 @@ describe("200-zone layout through the worker protocol", () => {
     const warmMs = performance.now() - t;
     if (second.kind !== "done") throw new Error(second.kind);
     if (first.result.status !== "partial-time") expect(second.result.steps.map((s) => s.move)).toEqual(first.result.steps.map((s) => s.move));
-    expect(warmMs).toBeLessThan(coldMs);
+    // On a slow machine both runs stop at the search's time limit, so they take the same wall time. The cache
+    // then shows up as more evaluations done in that time instead of a shorter run.
+    if (first.result.status === "partial-time") expect(second.result.evaluations).toBeGreaterThan(first.result.evaluations);
+    else expect(warmMs).toBeLessThan(coldMs);
     console.log(`200 zones via worker protocol: ${first.result.status}, ${first.result.evaluations} evaluations, ${first.result.steps.length} suggestions; cold ${Math.round(coldMs)} ms, warm ${Math.round(warmMs)} ms`);
   }, 40000);
 

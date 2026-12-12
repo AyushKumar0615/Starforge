@@ -2,6 +2,7 @@ import { CORE, MAX_MODULES, moduleProblems } from "./modules";
 import { MODULE_KINDS, type HabitatScenario } from "./types";
 import { openingFits, openingsOverlap } from "./envelope";
 import type { Habitat, Exit } from "./types";
+import { HULL_KINDS, HULL_LIMITS } from "./hull";
 import { ZONE_TYPES } from "./types";
 
 const STATES = ["open", "closed", "locked", "disabled", "failed"];
@@ -59,6 +60,18 @@ export function scenarioProblems(v: unknown): string[] {
   const ids = new Set<string>();
   zoneList(v.zones, ids, p);
   if (v.building !== undefined) buildingProblems(v.building, ids, p);
+  if (v.hull !== undefined) {
+    const x = v.hull, L = HULL_LIMITS;
+    const ok = obj(x) && HULL_KINDS.includes(x.kind) && inRange(x.diameter, L.diameter[0], L.diameter[1])
+      && (x.axisHeight === undefined || inRange(x.axisHeight, 0, LIMITS.clearHeight))
+      && (x.modules === undefined || (Number.isInteger(x.modules) && inRange(x.modules, L.modules[0], L.modules[1])))
+      && (x.hatchWidth === undefined || inRange(x.hatchWidth, L.hatch[0], L.hatch[1]))
+      && (x.wallHeight === undefined || inRange(x.wallHeight, L.wall[0], L.wall[1]));
+    if (!ok) p.push(`hull must be one of ${HULL_KINDS.join(", ")} with a diameter of ${L.diameter[0]}–${L.diameter[1]} m`);
+    // A horizontal tube (cylinder / segmented modules) lies on a flat rectangular deck; a round plan is a vertical
+    // cylinder footprint, which only dome and inflatable shells sit on.
+    else if (habitatOk && h.shape === "cylinder" && (x.kind === "cylinder" || x.kind === "modules")) p.push("a horizontal tube hull needs a rectangular deck (pick Rectangular footprint, or a dome / inflatable shell)");
+  }
   if (v.dailyTrips !== undefined) {
     const pairs = new Set<string>();
     if (!Array.isArray(v.dailyTrips) || v.dailyTrips.length > ZONE_TYPES.length ** 2) p.push("dailyTrips must be a list");

@@ -188,13 +188,27 @@ export function applySceneModel(model: SceneModel): Built {
   add(instanced(model.markers.map((m) => ({ box: { centre: m.position, size: { x: 0.35, y: 0.35, z: 0.35 } }, color: COLORS.error, zoneId: m.zoneId })), mat(1, { emissive: new THREE.Color("#5a1010") }), "markers"), "safety");
   add(instanced(by(model.volumes, "ghost").map((v) => ({ ...v, zoneId: v.zoneIds[0] })), mat(0.22), "ghosts"));
 
-  // Selected room: white edges around its volume.
+  // Selected room: a glowing cyan floor, a faint tinted volume and bright edges, so the pick reads at a glance
+  // against white walls. One group named "selected" (not raycast: picks test direct children only).
   for (const v of by(model.volumes, "selected")) {
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(unitBox()), new THREE.LineBasicMaterial({ color: COLORS.selected }));
-    e.name = "selected";
-    e.position.set(v.box.centre.x, v.box.centre.y, v.box.centre.z);
-    e.scale.set(v.box.size.x + 0.04, v.box.size.y + 0.04, v.box.size.z + 0.04);
-    add(e);
+    const g = new THREE.Group();
+    g.name = "selected";
+    g.position.set(v.box.centre.x, v.box.centre.y, v.box.centre.z);
+    g.scale.set(v.box.size.x + 0.04, v.box.size.y + 0.04, v.box.size.z + 0.04);
+    g.add(new THREE.LineSegments(new THREE.EdgesGeometry(unitBox()), new THREE.LineBasicMaterial({ color: "#5eead4" })));
+    g.add(new THREE.Mesh(unitBox(), new THREE.MeshBasicMaterial({ color: "#22d3ee", transparent: true, opacity: 0.14, depthWrite: false })));
+    // P3: bright corner posts (≈ 6 cm square whatever the room size) so the selection reads on any GPU.
+    for (const [px, pz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+      const m = new THREE.Mesh(unitBox(), new THREE.MeshBasicMaterial({ color: "#67e8f9" })); // own material: disposed once
+      m.scale.set(0.07 / Math.max(v.box.size.x, 0.1), 1, 0.07 / Math.max(v.box.size.z, 0.1));
+      m.position.set(px, 0, pz);
+      g.add(m);
+    }
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: "#22d3ee", transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = -0.5 + 0.02 / Math.max(v.box.size.y, 0.1);
+    g.add(glow);
+    add(g);
   }
 
   const pl = (...kinds: string[]) => by(model.lines, ...kinds).map((l) => l.points);

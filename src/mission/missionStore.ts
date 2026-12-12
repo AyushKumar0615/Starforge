@@ -6,6 +6,7 @@ import type { Mission } from "./mission";
 // are never touched). Schema-versioned; records that fail validation are kept unchanged under `unloadable`
 // (never dropped by a later save), like layouts.
 
+// Kept from the ORBITAL era so saved missions still load. Do not rename.
 export const MISSION_KEY = "orbital.missions";
 export const MISSION_SCHEMA = 1;
 type KV = Pick<Storage, "getItem" | "setItem">;

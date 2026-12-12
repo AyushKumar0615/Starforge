@@ -1,7 +1,8 @@
 {
-  "name": "orbital-habitat-designer",
+  "name": "habiterra",
   "private": true,
   "version": "0.1.0",
+  "description": "HABITERRA: Intelligent Space Habitat Design & Engineering Platform. Designing Humanity Beyond Earth.",
   "type": "module",
   "scripts": {
     "dev": "vite",

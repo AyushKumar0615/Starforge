@@ -72,7 +72,7 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
       <div className="lib-tools">
         <button className="btn small" onClick={() => fileRef.current?.click()}>Import JSON…</button>
         <button className="btn small" onClick={() => doExport(layouts)} disabled={!layouts.length}>Export all ({layouts.length})</button>
-        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => doImport(e.target.files?.[0])} aria-label="Choose an ORBITAL JSON file to import" />
+        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => doImport(e.target.files?.[0])} aria-label="Choose a HABITERRA layout JSON file to import" />
       </div>
       <div role="status" aria-live="polite">
         {msg && (

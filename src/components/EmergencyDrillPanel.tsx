@@ -48,9 +48,10 @@ function Trend({ history, metric, roomId, frame }: { history: DrillFrame[]; metr
   </figure>;
 }
 
-export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOverlay, onLocate, onShow3D }: {
+export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOverlay, onLocate, onShow3D, onWalkthrough }: {
   project: HabitatScenario; event: Emergency; disabled: boolean; selectedId: string | null;
   onOverlay: (overlay: DrillOverlay | null) => void; onLocate: (id: string) => void; onShow3D: () => void;
+  onWalkthrough?: () => void; // opens the 3D evacuation walk-through (crew agents, blocked exits, what-if exit)
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -107,6 +108,7 @@ export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOv
     </select></label>
     <p className="hint">Crew are distributed among selected rooms. With an empty selection they are distributed across the habitat.</p>
     {event.kind === "power" && <NumberField label="Starting battery charge" unit="%" min={0} max={100} value={batteryPercent} onCommit={setBatteryPercent} />}
+    {onWalkthrough && <p className="hint">To watch each crew member walk out in 3D, or test a blocked exit, a blocked stair or an extra exit, use the <button className="btn small" onClick={onWalkthrough}>3D evacuation walk-through</button></p>}
     <div className="drill-controls">
       <button className="btn primary" disabled={disabled} onClick={start}>Start simulation</button>
       <button className="btn small" disabled={!active || finished} onClick={() => setPlaying(!playing)}>{playing && !finished && active ? "Pause" : "Resume"}</button>
