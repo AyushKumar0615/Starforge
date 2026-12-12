@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HabitatScenario } from "../domain/types";
-import { advance, ENVIRONMENTS, habitatOf, hourOf, hoursToUnsafe, initialState, solarHourOf, isRunning, SYSTEMS, overall, ratesPerHour, readings, type Environment, type LsState, type SystemKey } from "./lifeSupport";
+import { advance, ENVIRONMENTS, habitatOf, hourOf, hoursToUnsafe, initialState, solarHourOf, isRunning, SYSTEMS, overall, ratesPerHour, readings, type Environment, type Limits, type LsState, type SystemKey } from "./lifeSupport";
 
 // LIFE-SUPPORT RUNNER (M12): owns the simulation state for the App, ticks it while running, keeps a short
 // history for the dashboard's trend lines, and exposes the crew's controls. One instance is shared by the
@@ -11,7 +11,7 @@ export const TICK_MS = 250;
 export const HISTORY = 240;
 export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; battery: number; batteryKWh: number; available: number; water: number };
 
-export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour: number) {
+export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour: number, limits?: Limits) { // limits: M21 threshold profile (classification only)
   const h = useMemo(() => habitatOf(scenario), [scenario.crewSize, scenario.habitat, scenario.building, scenario.modules]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${h.crew}|${h.volumeM3}|${h.floorAreaM2}|${h.hullAreaM2}`;
   const [state, setStateRaw] = useState<LsState>(() => initialState(h, hour, env));
@@ -47,7 +47,7 @@ export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour
     return () => clearInterval(id);
   }, [running, speed, h]);
 
-  const rs = useMemo(() => readings(state, h, env), [state, h, env]);
+  const rs = useMemo(() => readings(state, h, env, limits), [state, h, env, limits]);
   const actions = {
     toggleSystem: (k: SystemKey) => setState((s) => ({ ...s, systems: { ...s.systems, [k]: !s.systems[k] } })),
     setSetpoint: (c: number) => setState((s) => ({ ...s, setpointC: c })),
@@ -60,7 +60,7 @@ export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour
   return {
     habitat: h, state, readings: rs, status: overall(rs), hour: hourOf(state), solarHour: solarHourOf(state, env),
     rates: useMemo(() => ratesPerHour(state, h, env), [state, h, env]),
-    forecasts: useMemo(() => hoursToUnsafe(state, h, env), [state, h, env]),
+    forecasts: useMemo(() => hoursToUnsafe(state, h, env, limits), [state, h, env, limits]),
     running, setRunning, speed, setSpeed, history, resetNote, ...actions,
   };
 }
