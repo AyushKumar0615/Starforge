@@ -71,6 +71,10 @@ export const ASSUMPTIONS = {
     walkingMps: 1, responseS: 10, passagePeoplePerS: 0.65, exitPeoplePerS: 1,
     temperatureRiseC: 5,
   },
+  control: {
+    crewHealthCritical: 45, crewHealthWarning: 70, fatigueWarning: 75, // simulated percentages
+    reserveMarginDays: 3, telemetryStaleS: 2, comparisonHours: 6,
+  },
   deduction: { error: 15, warning: 5, info: 0 },
 };
 

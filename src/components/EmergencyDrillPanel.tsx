@@ -7,7 +7,7 @@ import { advanceDrill, containRoom, drillFrame, drillRooms, prepareDrill, type D
 import { LS, SYSTEM_LABEL } from "../sim/lifeSupport";
 import { NumberField } from "./NumberField";
 
-export type DrillOverlay = { drill: DrillSetup; frame: DrillFrame };
+export type DrillOverlay = { drill: DrillSetup; frame: DrillFrame; history: DrillFrame[] };
 type Session = { drill: DrillSetup; run: DrillSetup["initial"]; history: DrillFrame[] };
 const format = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const METRICS = {
@@ -81,7 +81,7 @@ export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOv
     const timer = window.setInterval(advance, 170);
     return () => window.clearInterval(timer);
   }, [playing, !!active, finished, project]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { onOverlay(active && frame ? { drill: active.drill, frame } : null); }, [active, frame, onOverlay]);
+  useEffect(() => { onOverlay(active && frame ? { drill: active.drill, frame, history: active.history } : null); }, [active, frame, onOverlay]);
   useEffect(() => () => onOverlay(null), [onOverlay]);
 
   const start = () => {

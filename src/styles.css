@@ -475,3 +475,110 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .drill-legend i { display: inline-block; width: .7rem; height: .7rem; border-radius: .15rem; }
 .drill-legend { position: absolute; right: .55rem; bottom: 4.8rem; z-index: 4; max-width: min(18rem, calc(100% - 1.1rem)); }
 .drill-legend .view3d-panel-body { left: auto; right: 0; max-height: 44vh; overflow-y: auto; }
+
+/* Mission Control uses the same stage and renderer as the editing workspace. */
+.mc-editor-slot:not([hidden]) { display: contents; }
+.mc-editor-slot[hidden], .right-col[hidden] { display: none; }
+.mc-navigation { display: flex; gap: 5px; }
+.mc-navigation .active, .mc-modebar .active { color: #a4d8ff; border-color: #479bdf; background: #153451; }
+.mission-console { --bg: #080d16; --surface: #0d1622; --surface-2: #142334; --line: #24364a; --text: #e7edf5; --muted: #95a9bf; background: var(--bg); height: auto; min-height: 100%; }
+.mc-workspace { grid-template-columns: minmax(210px, 1fr) minmax(0, 3.15fr) minmax(225px, 1.09fr); grid-template-areas: "left twin right" "bottom bottom bottom" "footer footer footer" "extra extra extra"; gap: 8px; padding: 9px; align-content: start; }
+.mc-workspace .stage { grid-area: twin; border: 1px solid var(--line); border-radius: 6px; background: #09121d; overflow: hidden; min-height: 465px; }
+.mc-workspace .canvas-wrap { min-height: 380px; padding: 0; }
+.mc-workspace .view3d { min-height: 380px; }
+.mc-workspace .view3d-top > .view3d-bar { display: none; }
+.mc-workspace .stage-bar { gap: 8px; padding: 4px 9px; }
+.mc-workspace .stage-bar > :not(.view-toggle):not(.floor-nav) { display: none; }
+.mc-workspace .stage-bar .floor-nav > button { display: none; }
+.mc-left { grid-area: left; }
+.mc-right { grid-area: right; }
+.mc-left, .mc-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mc-left > :last-child, .mc-right > :last-child { flex: 1; }
+.mc-bottom { grid-area: bottom; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.55fr) minmax(0, 1fr); gap: 8px; }
+.mc-footer { grid-area: footer; display: grid; grid-template-columns: 2fr 1fr 1.6fr; gap: 8px; }
+.mc-extra { grid-area: extra; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
+.mc-panel { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; background: var(--surface); font-size: 12px; overflow-wrap: anywhere; }
+.mc-panel h2, .mc-twin-header h2 { color: #d6e2f0; font-size: 11px; letter-spacing: .09em; margin: 0 0 7px; }
+.mc-panel h3 { font-size: 12px; margin: 7px 0 4px; }
+.mc-panel p { margin: 4px 0 7px; }
+.mc-panel ul, .mc-panel ol { margin: 5px 0; padding-inline-start: 16px; }
+.mc-panel .hint, .mc-panel small { color: var(--muted); }
+.mc-panel select, .mc-panel input:not([type=range]), .mc-twin-controls select { min-width: 0; max-width: 100%; color: var(--text); background: #0a1522; border: 1px solid var(--line); padding: 3px 5px; border-radius: 3px; }
+.mc-inline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-between { justify-content: space-between; }
+.mc-twin-header { padding: 9px 9px 5px; font-size: 11px; }
+.mc-twin-header h2 span { color: var(--muted); }
+.mc-modebar { display: flex; flex-wrap: wrap; gap: 3px; margin: 3px 0 6px; }
+.mc-modebar .btn { text-transform: uppercase; font-size: 10px; padding: 3px 6px; }
+.mc-twin-controls select { max-width: 14rem; }
+.mc-readiness { font-family: var(--mono); font-size: 14px; font-weight: 750; letter-spacing: .035em; margin-bottom: 7px; }
+.mc-workspace .nominal, .mc-ok { color: #36c982; }
+.mc-workspace .warning, .mc-caution { color: #f2b84b; }
+.mc-workspace .critical, .mc-unsafe { color: #f15b61; }
+.mc-workspace .unknown { color: var(--muted); }
+.mc-data { margin: 5px 0 8px; }
+.mc-data > div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #1b2b3b; padding: 3px 0; }
+.mc-data dt { color: var(--muted); }
+.mc-data dd { margin: 0; text-align: right; font-family: var(--mono); }
+.mc-systems { list-style: none; padding: 0 !important; }
+.mc-systems li + li { border-top: 1px solid #1b2b3b; }
+.mc-systems button { width: 100%; display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 6px; text-align: left; background: transparent; border: 0; padding: 4px 2px; cursor: pointer; }
+.mc-systems button:hover { background: var(--surface-2); }
+.mc-systems small { display: block; line-height: 1.2; font-family: var(--mono); }
+.mc-systems i { display: block; height: 6px; width: 6px; border-radius: 50%; background: currentColor; }
+.mc-coverage svg { display: block; width: 100%; height: 78px; border: 1px solid #182c40; background: #091726; }
+.mc-coverage svg g { cursor: pointer; }
+.mc-coverage svg circle, .mc-coverage svg rect { fill-opacity: .38; stroke: #73899d; stroke-width: .1; }
+.mc-coverage svg text { fill: #e7edf5; font-family: var(--mono); }
+.mc-coverage-key { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-block: 4px; border-top: 3px solid #45b9e8; }
+.mc-coverage-key span:nth-child(2) { color: #eab858; } .mc-coverage-key span:nth-child(3) { color: #ed6971; }
+.mc-meters { display: flex; gap: 12px; }
+.mc-meters strong { display: block; color: #45b9e8; font: 700 21px var(--mono); }
+.mc-meters span { font-size: 10px; color: var(--muted); }
+.mc-chart-scroll { overflow-x: auto; }
+.mc-chart-scroll svg { display: block; width: 100%; min-width: 230px; }
+.mc-chart-scroll text { font: 9px var(--mono); fill: #95a9bf; }
+.mc-chart-grid, .mc-series, .mc-baseline, .mc-threshold { fill: none; }
+.mc-chart-grid { stroke: #26384b; stroke-width: .65; }
+.mc-series { stroke: #45b9e8; stroke-width: 1.6; }
+.mc-baseline { stroke: #98aab8; stroke-dasharray: 4 3; }
+.mc-threshold { stroke: #f2b84b; stroke-dasharray: 3 3; }
+.mc-events, .mc-notes { max-height: 115px; overflow: auto; padding: 0 !important; list-style: none; }
+.mc-events li, .mc-notes li { padding: 4px 0; border-bottom: 1px solid #1b2b3b; }
+.mc-events time { display: block; font: 10px var(--mono); color: var(--muted); }
+.mc-log input { flex: 1; }
+.mc-log form { flex-wrap: nowrap; }
+.mc-table { overflow: auto; margin-top: 8px; max-height: 350px; }
+.mc-table th, .mc-table td { text-align: left; padding: 4px; border-top: 1px solid #26384b; }
+.mc-callouts { position: absolute; inset: 12px 8px auto; display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; pointer-events: none; }
+.mc-callout { background: #091523e8; border: 1px solid #355169; padding: 4px 6px; border-radius: 3px; font-size: 10px; }
+.mc-callout strong, .mc-callout small { display: block; } .mc-callout small { color: #adbed0; font-family: var(--mono); }
+.mc-workspace .view3d-top { top: 66px; }
+.mc-empty { min-height: 45px; color: var(--muted); }
+@media (max-width: 1100px) {
+  .mc-workspace { grid-template-columns: minmax(165px,.9fr) minmax(0,2.35fr) minmax(165px,.9fr); gap: 6px; }
+  .mc-bottom { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 850px) {
+  .mc-workspace { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-areas: "twin twin" "left right" "bottom bottom" "footer footer" "extra extra"; }
+  .mc-workspace .stage { min-height: 420px; }
+  .mc-footer { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 540px) {
+  .mc-workspace { grid-template-columns: minmax(0,1fr); grid-template-areas: "twin" "left" "right" "bottom" "footer" "extra"; padding: 6px; }
+  .mc-bottom, .mc-footer, .mc-extra { grid-template-columns: minmax(0,1fr); }
+  .mc-workspace .view3d, .mc-workspace .canvas-wrap { min-height: 335px; }
+  .mission-console .topbar { gap: 7px; padding: 6px 8px; }
+  .mc-navigation { order: 3; }
+}
+
+@media (min-width: 851px) {
+  .mc-workspace { grid-template-rows: minmax(490px, min(66vh, 560px)) auto auto auto; }
+  .mc-left, .mc-right { min-height: 0; overflow: auto; scrollbar-width: thin; }
+  .mc-left > .mc-panel, .mc-right > .mc-panel { flex-shrink: 0; }
+  .mc-workspace .view3d { height: 100%; min-height: 340px; }
+  .mc-workspace .canvas-wrap { flex: 1; min-height: 340px; }
+  .mc-left .mc-data > div { padding: 1px 0; }
+  .mc-systems button small { display: inline; margin-inline-start: .3rem; font-size: 9px; }
+  .mc-systems button { font-size: 11px; }
+}
