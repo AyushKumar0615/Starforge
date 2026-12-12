@@ -18,7 +18,7 @@ describe("App shell (server-rendered)", () => {
     expect(panel("optimize")).toBeDefined();
     expect(panel("audit")).not.toMatch(/hidden/);
     expect(panel("optimize")).toMatch(/hidden=""/);
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Audit &amp; routes/);
+    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Audit</);
   });
 
   it("the Optimize panel offers step-by-step suggestions and alternative layouts as sub-tabs", async () => {
@@ -34,8 +34,8 @@ describe("App shell (server-rendered)", () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">3D habitat<\/button>/);
-    expect(html).toMatch(/aria-pressed="false">2D plan editor<\/button>/);
+    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">3D<\/button>/);
+    expect(html).toMatch(/aria-pressed="false">2D plan<\/button>/);
     expect(html).toMatch(/<div class="canvas-2d" hidden="">/); // 2D editor stays mounted (same layout data), just hidden
     expect(html).toMatch(/Loading 3D view/); // the Three.js chunk loads lazily on first render
   });
@@ -51,7 +51,7 @@ describe("Life support tab (M12, server-rendered)", () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/role="tab"[^>]*>Life support</);
+    expect(html).toMatch(/role="tab"[^>]*>Life</);
     expect(html).toMatch(/<section[^>]*ls-panel[^>]*hidden=""[^>]*aria-label="Life support"/);
   });
   it("the dashboard shows the model's readings, thresholds, systems and the not-certified note", async () => {
@@ -163,5 +163,17 @@ describe("Mission tab (M13, server-rendered)", () => {
     expect(html).toMatch(/Airborne contaminants/);
     expect(html).toMatch(/Expected: /);
     expect(html).toMatch(/Other first steps considered/);
+  });
+});
+
+describe("Simpler navigation (2026-12-12)", () => {
+  it("opens in the editor, not Mission Control, with short tab labels and no intro paragraph", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).not.toMatch(/class="app mission-console"/);
+    expect(html).toMatch(/aria-pressed="true">Editor<\/button>/);
+    expect(html).not.toMatch(/class="tab-intro"/);
+    for (const t of ["Audit", "Safety", "Optimize", "Life", "Mission"]) expect(html).toMatch(new RegExp(`role="tab"[^>]*>${t}<`));
   });
 });
