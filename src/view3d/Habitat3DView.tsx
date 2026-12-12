@@ -1,6 +1,8 @@
 import { coverageColor, type Coverage, type TwinMode } from "../components/mission-control/MissionControl";
 import type { DrillOverlay } from "../components/EmergencyDrillPanel";
 import { DRILL_LAYER_IDS, DRILL_LAYERS, drillGeometry, type DrillLayer } from "./drillOverlay";
+import { buildOutpost } from "./outpost";
+import { overlaps } from "../domain/geometry";
 import { connectionGeometry, footprint, moduleGraph, modulesOf, moduleScenario } from "../domain/modules";
 import type { Exit } from "../domain/types";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,7 +31,7 @@ import { prng } from "../optimize/prng";
 import { EQUIPMENT, equipmentOf, nearestEquipment, statusColor, zoneOfItem, type EquipmentAction } from "./equipment";
 import { Immersive } from "./immersiveScene";
 import { BOOM, boomCamera, boomLength, stepBoom } from "./crewNav";
-import { airlocks, equipmentUnits, extendWorld, unitCommand, unitStatus, type UnitKind } from "./immersive";
+import { airlocks, antennaSpot, equipmentUnits, extendWorld, unitCommand, unitStatus, type UnitKind } from "./immersive";
 import type { ImmersiveInput } from "./immersiveInput";
 import type { MissionAction } from "../mission/mission";
 import { nodeStatus } from "../sim/atmosphere";
@@ -37,6 +39,7 @@ import { buildSceneModel, COLORS, type SceneModel } from "./sceneModel";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
 import { defaultWallSettings, itemBounds, LAYERS, type Structure, type WallSettings } from "./structure";
 import { look, routePose, WALK } from "./walker";
+import { fitHabitatExterior, loadHabitatExterior, type HabitatExterior } from "./habitatExterior";
 
 // 3D VIEW (ORBITAL M8 advanced, M9 multi-storey). Generated from the 2D model, which stays the source of truth.
 // One group per storey, placed at its elevation (plus the explode gap). A storey's architecture rebuilds only
@@ -56,6 +59,7 @@ type Props = {
   twinMode?: TwinMode;
   coverage?: Coverage;
   cameraReset?: number;
+  engineeringRequest?: number;
   cameraZoom?: { factor: number };
   drillOverlay?: DrillOverlay | null;
   project?: HabitatScenario;
@@ -87,16 +91,18 @@ type Props = {
 type Quality = "low" | "medium" | "high";
 type Motion = { kind: "walk" } | { kind: "route"; zoneId: string } | null;
 type FloorMode = "all" | "isolate" | "below";
-type FloorObjects = { group: THREE.Group; src: Structure | null; structure: BuiltStructure | null; overlays: Built | null; model: SceneModel | null; leaves: THREE.InstancedMesh | null };
+type FloorObjects = { group: THREE.Group; exterior?: THREE.Group; src: Structure | null; structure: BuiltStructure | null; overlays: Built | null; model: SceneModel | null; leaves: THREE.InstancedMesh | null };
 type Hud = { floor: string; x: number; y: number; heading: number; exit: number | null; hint: string; floorId?: string; zoneId?: string | null };
 
+const lunarSun = { x: -0.66, y: 0.58, z: 0.46 };
 const PRESETS: PresetName[] = ["plan", "iso", "front", "side", "fit"];
 const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull", roof: "Roof", walls: "Room walls", doors: "Doors", windows: "Windows", ceilings: "Ceilings", lighting: "Lighting", structure: "Columns", furniture: "Furniture", vertical: "Stairs, lifts & ladders", utilities: "Utility conduits", routes: "Evacuation routes", safety: "Safety findings", analysis: "Corridors & bottlenecks" };
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
+export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, engineeringRequest, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
+  const cameraMove = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; lamp: THREE.PointLight; grid: THREE.GridHelper;
@@ -104,6 +110,8 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     panels: { x: number; y: number; z: number; floorId: string; zoneId: string }[];
     floors: Map<string, FloorObjects>; chain: THREE.Line | null; outline: THREE.LineSegments | null; composer: EffectComposer | null; clip: THREE.Plane[]; render: () => void;
   } | null>(null);
+  const [presentationChoice, setPresentationChoice] = useState<boolean | null>(null);
+  const [asset, setAsset] = useState<HabitatExterior | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("cutaway");
   const [overrides, setOverrides] = useState<Partial<Record<LayerKey, boolean>>>({});
@@ -195,7 +203,9 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     return [id, model] as const;
   })), [storeys, building, findings, selectedId, preview, floorId]); // eslint-disable-line react-hooks/exhaustive-deps
   const everywhere = furnitureEverywhere(storeys, detail);
-  const layers = useMemo(() => visibleLayers(mode, overrides), [mode, overrides]);
+  const presentation = !motion && (presentationChoice ?? (twinMode === "Overview" && !drillOverlay && !coverage && !selectedId));
+  const renderMode = presentation ? "exterior" : drillOverlay && mode === "exterior" ? "cutaway" : mode;
+  const layers = useMemo(() => visibleLayers(renderMode, presentation ? {} : overrides), [renderMode, presentation, overrides]);
   // World height of each storey's floor surface: elevation plus the exploded-view gap.
   // (No exploded gap while walking: the astronaut moves through the real building.)
   const gap = motion ? 0 : explode;
@@ -207,9 +217,9 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     return floorMode === "all" || (floorMode === "isolate" ? id === floorId : me.elevation <= act.elevation);
   };
 
-  // Everything render() needs that changes without a rebuild.
-  const view = useRef({ mode, layers, section, walking: false, W: frame.width, L: frame.length, dims: new Map<string, [number, number]>(), lighting: effLighting, everywhere, floorId, lampOn, roomsOff: [] as string[] });
-  view.current = { mode, layers, section, walking: motion !== null, W: frame.width, L: frame.length, dims: new Map(fs.map((f) => [f.id, [f.width, f.length]])), lighting: effLighting, everywhere, floorId, lampOn, roomsOff };
+  // Presentation uses the exterior skin. Engineering keeps the plan-derived architecture and overlays.
+  const view = useRef({ mode: renderMode, layers, section, presentation, walking: false, W: frame.width, L: frame.length, dims: new Map<string, [number, number]>(), lighting: effLighting, everywhere, floorId, lampOn, roomsOff: [] as string[] });
+  view.current = { mode: renderMode, layers, section, presentation, walking: motion !== null, W: frame.width, L: frame.length, dims: new Map(fs.map((f) => [f.id, [f.width, f.length]])), lighting: effLighting, everywhere, floorId, lampOn, roomsOff };
 
   const heavy = useRef(false);
   heavy.current = storeys.reduce((n, st) => n + st.structure.parts.length, 0) > 20_000;
@@ -256,8 +266,15 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     // M17: procedural surface detail (regolith / sand / grass, switched per place) and a boulder field.
     const ground = new THREE.Mesh(groundGeo, withDetail(new THREE.MeshStandardMaterial({ color: "#8a8d93", roughness: 1, metalness: 0, vertexColors: true }), "regolith"));
     const rockGeo = new THREE.IcosahedronGeometry(1, 1);
-    { const rp = rockGeo.attributes.position, rnd = prng(5); for (let i = 0; i < rp.count; i++) rp.setXYZ(i, rp.getX(i) * (0.8 + 0.35 * rnd()), rp.getY(i) * (0.8 + 0.35 * rnd()), rp.getZ(i) * (0.8 + 0.35 * rnd())); rockGeo.computeVertexNormals(); }
-    const rockField = new THREE.InstancedMesh(rockGeo, withDetail(new THREE.MeshStandardMaterial({ color: "#8a8d93", roughness: 0.95, metalness: 0 }), "regolith", 1.5), ROCK_COUNT.mars);
+    // A position-derived fracture keeps coincident triangle vertices joined.
+    const rp = rockGeo.attributes.position;
+    for (let i = 0; i < rp.count; i++) {
+      const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i);
+      const scale = 0.88 + 0.16 * Math.sin(17 * x + 11 * y) * Math.cos(12 * z - 7 * x);
+      rp.setXYZ(i, x * scale + y * 0.18, y * scale, z * scale);
+    }
+    rockGeo.computeVertexNormals();
+    const rockField = new THREE.InstancedMesh(rockGeo, withDetail(new THREE.MeshStandardMaterial({ color: "#8a8d93", roughness: 0.98, metalness: 0 }), "regolith", 0.5), ROCK_COUNT.mars);
     rockField.name = "rocks"; rockField.castShadow = true; rockField.receiveShadow = true; rockField.count = 0;
     scene.add(rockField);
     // Drifting dust outside on Mars (an environmental animation; hidden elsewhere).
@@ -313,15 +330,22 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
         const cam = { x: camera.position.x + v.W / 2 - w / 2, z: camera.position.z + v.L / 2 - l / 2 };
         // Furniture detail: on every storey, or only on the edited one for very large buildings.
         const here = v.everywhere || id === v.floorId ? lay : { ...lay, furniture: false };
-        fo.structure?.apply(here, spec.cutaway && !v.walking ? cutawaySides(cam, w, l) : [], spec.shellOpacity, spec.wallOpacity);
-        if (fo.overlays) applyOverlayVisibility(fo.overlays, lay);
-        if (fo.leaves) fo.leaves.visible = lay.doors;
+        if (fo.exterior && fo.exterior.visible !== v.presentation) {
+          fo.exterior.visible = v.presentation;
+          t.shadowDirty = true;
+        }
+        fo.structure?.apply(here, spec.cutaway && !v.walking ? cutawaySides(cam, w, l) : [], spec.shellOpacity, spec.wallOpacity, fo.exterior?.visible);
+        if (fo.overlays) {
+          fo.overlays.group.visible = !v.presentation;
+          applyOverlayVisibility(fo.overlays, lay);
+        }
+        if (fo.leaves) fo.leaves.visible = lay.doors && !fo.exterior?.visible;
         // Emergency lighting recolours the evacuation routes.
         fo.overlays?.group.children.forEach((o) => { if (o.name === "routes") ((o as THREE.LineSegments).material as THREE.LineBasicMaterial).color.set(LIGHTING[v.lighting].route); });
       }
       lamp.intensity = v.walking && v.lampOn ? LIGHTING[v.lighting].lamp : 0;
       // Interior light pool: nearest lit panels on visible storeys.
-      const lit = t.panels.filter((q) => t.floors.get(q.floorId)?.group.visible && !v.roomsOff.includes(q.zoneId));
+      const lit = v.presentation ? [] : t.panels.filter((q) => t.floors.get(q.floorId)?.group.visible && !v.roomsOff.includes(q.zoneId));
       const pick = nearestLights(lit, camera.position, pool.length);
       const strength = v.lighting === "day" ? 1.2 : 2.4;
       pool.forEach((l, i) => {
@@ -330,21 +354,24 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
         if (q) { l.position.set(q.x, q.y + (t.floors.get(q.floorId)?.group.position.y ?? 0) - 0.25, q.z); l.color.set(v.lighting === "emergency" ? "#ff5a5a" : "#fff4e6"); }
       });
       if (t.shadowDirty) { renderer.shadowMap.needsUpdate = true; t.shadowDirty = false; }
-      if (t.chain) t.chain.visible = lay.routes;
+      if (t.chain) t.chain.visible = lay.routes && !v.presentation;
       // Section: one shared plane array on the habitat's materials only (the ground grid is never cut).
       t.clip.length = 0;
       if (spec.section && !v.walking) {
         const p = sectionPlane(v.section.axis, v.section.at, v.W, v.L);
         t.clip.push(new THREE.Plane(new THREE.Vector3(...p.normal), p.constant));
       }
-      for (const fo of t.floors.values()) fo.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && m.clippingPlanes !== t.clip) { m.clippingPlanes = t.clip; m.needsUpdate = true; } });
+      for (const fo of t.floors.values()) for (const child of fo.group.children) {
+        if (child === fo.exterior) continue;
+        child.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && m.clippingPlanes !== t.clip) { m.clippingPlanes = t.clip; m.needsUpdate = true; } });
+      }
       // M16: the sky dome stays centred under the camera (horizontally), so the far plane never cuts it.
       sky.position.x = camera.position.x; sky.position.z = camera.position.z;
       if (t.composer) t.composer.render(); else renderer.render(scene, camera);
     };
     controls.addEventListener("change", () => t.render());
     // Very large buildings: render at 1× pixels while the camera is being dragged, full resolution at rest.
-    controls.addEventListener("start", () => { if (heavy.current) renderer.setPixelRatio(1); });
+    controls.addEventListener("start", () => { cancelAnimationFrame(cameraMove.current); if (heavy.current) renderer.setPixelRatio(1); });
     controls.addEventListener("end", () => { if (heavy.current) { renderer.setPixelRatio(qualityRef.current === "low" ? 1 : Math.min(window.devicePixelRatio, 2)); const el = wrap.current; if (el?.clientWidth) renderer.setSize(el.clientWidth, el.clientHeight, false); t.render(); } });
     three.current = t;
     imm.current = new Immersive(() => t.floors);
@@ -361,6 +388,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     return () => {
       ro.disconnect();
       controls.dispose();
+      cancelAnimationFrame(cameraMove.current);
       for (const fo of t.floors.values()) { fo.structure?.dispose(); fo.overlays?.dispose(); fo.leaves?.geometry.dispose(); }
       imm.current?.dispose(); imm.current = null;
       materials.dispose(); leafMat.dispose();
@@ -423,21 +451,55 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   const envelope = { shape: "rectangle" as const, width, length, clearHeight: top - bottom };
   const frameX = complex ? left + width / 2 - complex.current.position.x - frame.width / 2 : 0;
   const frameZ = complex ? front + length / 2 - complex.current.position.y - frame.length / 2 : 0;
+  const moduleRects = useMemo(() => complex ? complex.modules.map((m) => {
+    const r = footprint(m);
+    return { ...r, x: r.x - complex.current.position.x - frame.width / 2, y: r.y - complex.current.position.y - frame.length / 2 };
+  }) : [{ x: -frame.width / 2, y: -frame.length / 2, width: frame.width, length: frame.length }], [complex, frame]);
+  const exteriorEquipment = useMemo(() => {
+    const spot = antennaSpot(scenario);
+    const pads = [...equipmentUnits(scenario).filter((u) => u.exterior).map((u) => ({ id: u.id, rect: u.kind === "radiator" ? { ...u.rect, y: u.rect.y - 0.45, length: 1 } : u.rect })),
+      { id: "antenna", rect: { x: spot.x - 0.8, y: spot.y - 0.8, width: 1.6, length: 1.6 } }];
+    const hatches = airlocks(scenario).map(({ exitId, rect }) => ({ id: `airlock:${exitId}`, rect }));
+    return [...pads, ...hatches].map(({ id, rect }) => ({ id, rect: { ...rect, x: rect.x - frame.width / 2, y: rect.y - frame.length / 2 } }));
+  }, [scenario, frame]);
+  const sitePassages = useMemo(() => (complex?.passages ?? []).map(({ geometry, connection, open }) => ({
+    rect: { ...geometry.rect, x: geometry.rect.x - complex!.current.position.x - frame.width / 2, y: geometry.rect.y - complex!.current.position.y - frame.length / 2 },
+    height: connection.height,
+    alongX: Math.abs(geometry.from.point.y - geometry.to.point.y) < 1e-6,
+    open,
+  })), [complex, frame]);
+  const obstructedEquipment = useMemo(() => new Set(exteriorEquipment.filter(({ rect }) => moduleRects.some((m) => overlaps(rect, m))
+    || sitePassages.some((p) => overlaps(rect, p.rect))).map(({ id }) => id)), [exteriorEquipment, moduleRects, sitePassages]);
+  const siteRects = [...moduleRects, ...exteriorEquipment.filter(({ id }) => !obstructedEquipment.has(id)).map(({ rect }) => rect)];
+  const siteLeft = Math.min(...siteRects.map((r) => r.x)), siteRight = Math.max(...siteRects.map((r) => r.x + r.width));
+  const siteFront = Math.min(...siteRects.map((r) => r.y)), siteBack = Math.max(...siteRects.map((r) => r.y + r.length));
+  const outpostBounds = { ...envelope, width: siteRight - siteLeft + 0.8, length: siteBack - siteFront + 0.8,
+    clearHeight: Math.max(3.5, envelope.clearHeight), x: (siteLeft + siteRight) / 2, z: (siteFront + siteBack) / 2 };
   const setPreset = (name: PresetName) => {
     const t = three.current;
     if (!t) return;
-    const pose = cameraPreset(envelope, name, t.camera.aspect || 16 / 9, t.camera.fov);
+    const bounds = name === "cinematic" ? outpostBounds : name === "inspect" ? frame : envelope;
+    const x = name === "cinematic" ? outpostBounds.x : name === "inspect" ? 0 : frameX;
+    const z = name === "cinematic" ? outpostBounds.z : name === "inspect" ? 0 : frameZ;
+    const corners = name === "cinematic" ? siteRects.flatMap((r) =>
+      [r.x - x, r.x + r.width - x].flatMap((px) =>
+        [-0.48, outpostBounds.clearHeight - 0.3].flatMap((y) =>
+          [r.y - z, r.y + r.length - z].map((pz) => ({ x: px, y, z: pz }))))) : undefined;
+    const viewport = wrap.current;
+    const aspect = viewport?.clientHeight ? viewport.clientWidth / viewport.clientHeight : t.camera.aspect;
+    const pose = cameraPreset(bounds, name, aspect || 16 / 9, t.camera.fov, corners);
     t.controls.maxDistance = 3 * Math.max(envelope.width, envelope.length, envelope.clearHeight) + 20;
     setFollow(false);
     // M16: a short eased camera move (instant with animations off or "reduce motion").
     const p0 = t.camera.position.clone(), q0 = t.controls.target.clone();
-    const p1 = new THREE.Vector3(pose.position.x + frameX, pose.position.y + bottom, pose.position.z + frameZ), q1 = new THREE.Vector3(pose.target.x + frameX, pose.target.y + bottom, pose.target.z + frameZ);
+    const p1 = new THREE.Vector3(pose.position.x + x, pose.position.y + bottom, pose.position.z + z), q1 = new THREE.Vector3(pose.target.x + x, pose.target.y + bottom, pose.target.z + z);
+    cancelAnimationFrame(cameraMove.current);
     const t0 = performance.now(), dur = animOn ? 600 : 0;
     const go = (now: number) => {
       const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       t.camera.position.lerpVectors(p0, p1, e); t.controls.target.lerpVectors(q0, q1, e);
       t.controls.update(); t.render();
-      if (k < 1) requestAnimationFrame(go);
+      if (k < 1) cameraMove.current = requestAnimationFrame(go);
     };
     go(t0);
   };
@@ -453,6 +515,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   };
 
   useEffect(() => {
+    setPresentationChoice(null);
     if (!twinMode) return;
     setMode(twinMode === "Structural" ? "structural" : twinMode === "Emergency" ? "transparent" : twinMode === "Power" ? "exterior" : twinMode === "Thermal" ? "section" : "cutaway");
     setOverrides(twinMode === "Emergency" ? { routes: true, safety: true, analysis: true } : {});
@@ -461,8 +524,13 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   }, [twinMode]);
 
   useEffect(() => {
+    if (engineeringRequest) setPresentationChoice(false);
+  }, [engineeringRequest]);
+
+  useEffect(() => {
     const t = three.current;
     if (!t || !cameraZoom || !t.controls.enabled) return;
+    cancelAnimationFrame(cameraMove.current);
     const offset = t.camera.position.clone().sub(t.controls.target);
     t.camera.position.copy(t.controls.target).addScaledVector(offset, cameraZoom.factor);
     t.controls.update();
@@ -470,12 +538,12 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   }, [cameraZoom]);
 
   useEffect(() => {
-    if (cameraReset) setPreset("iso");
+    if (cameraReset) setPreset(presentation ? "cinematic" : "iso");
   }, [cameraReset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = three.current;
-    if (!visible || !t || !coverage || !project) return;
+    if (!visible || !t || !coverage || !project || presentation) return;
     const modules = modulesOf(project), activeModule = modules.find((m) => m.id === moduleId) ?? modules[0];
     const group = new THREE.Group();
     group.name = "Monitoring coverage";
@@ -495,7 +563,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.scene.add(group);
     t.render();
     return () => { t.scene.remove(group); disposeObject(group); t.render(); };
-  }, [visible, coverage, project, moduleId, scenario.habitat]);
+  }, [visible, coverage, project, moduleId, scenario.habitat, presentation]);
 
   // Architecture: per storey; a storey is rebuilt only when its own structure changed (storeys.ts caches them).
   const firstFrame = useRef(true);
@@ -526,8 +594,31 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     // Ceiling light panels (storey-local positions) for the interior light pool.
     t.panels = storeys.flatMap((st) => st.structure.parts.filter((q) => q.mat === "light" && q.layer === "ceilings" && q.zoneId).map((q) => ({ x: q.box.centre.x, y: q.box.centre.y, z: q.box.centre.z, floorId: st.floor.id, zoneId: q.zoneId! })));
     t.shadowDirty = true;
-    if (firstFrame.current) { firstFrame.current = false; setPreset("iso"); } else t.render();
+    if (firstFrame.current) { firstFrame.current = false; setPreset(presentation ? "cinematic" : "iso"); } else t.render();
   }, [storeys]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const renderer = three.current?.renderer;
+    if (!visible || !renderer) return;
+    let current = true;
+    void loadHabitatExterior(renderer).then((loaded) => { if (current && loaded) setAsset(loaded); });
+    return () => { current = false; };
+  }, [visible]);
+
+  useEffect(() => {
+    const t = three.current, floor = t?.floors.get(fs[0].id);
+    if (!t || !floor || !asset || multi) return;
+    const exterior = fitHabitatExterior(asset, frame, moduleId);
+    floor.exterior = exterior;
+    floor.group.add(exterior);
+    t.render();
+    return () => {
+      // The cached GLTF owns geometry and materials. Only detach this clone.
+      exterior.removeFromParent();
+      floor.exterior = undefined;
+      t.shadowDirty = true;
+    };
+  }, [asset, frame, fs, moduleId, multi]);
 
   useEffect(() => {
     const t = three.current;
@@ -538,16 +629,23 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     const offset = complex.current.position;
     for (const m of complex.modules.filter((other) => other.id !== moduleId)) {
       const layout = moduleScenario(project, m);
-      for (const storey of buildStoreys({ ...layout, exits: [...layout.exits, ...complex.entrances(m.id)] }, defaultWallSettings(layout))) {
+      const moduleStoreys = buildStoreys({ ...layout, exits: [...layout.exits, ...complex.entrances(m.id)] }, defaultWallSettings(layout));
+      for (const storey of moduleStoreys) {
         const built = applyStructure(storey.structure, t.materials);
         built.group.position.set(m.position.x - offset.x + (m.habitat.width - frame.width) / 2, storey.floor.elevation, m.position.y - offset.y + (m.habitat.length - frame.length) / 2);
-        built.apply(layers, [], null, null);
+        const exterior = asset && moduleStoreys.length === 1 ? fitHabitatExterior(asset, m.habitat, m.id) : undefined;
+        if (exterior) {
+          exterior.position.copy(built.group.position);
+          exterior.visible = presentation;
+          group.add(exterior);
+        }
+        built.apply(layers, [], null, null, exterior?.visible);
         otherStructures.push(built);
         group.add(built.group);
       }
     }
     const passageParts: THREE.Mesh[] = [];
-    for (const { geometry, connection, open } of complex.passages) {
+    for (const { geometry, connection, open } of presentation ? [] : complex.passages) {
       const { rect: r } = geometry;
       const x = r.x - offset.x - frame.width / 2, z = r.y - offset.y - frame.length / 2;
       const add = (cx: number, cy: number, cz: number, w: number, h: number, l: number) => {
@@ -567,17 +665,19 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     }
     group.visible = motion?.kind !== "walk";
     t.scene.add(group);
+    t.shadowDirty = true;
     t.render();
     return () => {
       t.scene.remove(group);
       for (const built of otherStructures) built.dispose();
+      t.shadowDirty = true;
       for (const mesh of passageParts) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
     };
-  }, [complex, project, moduleId, frame, layers, motion]);
+  }, [complex, project, moduleId, frame, layers, motion?.kind, asset, presentation]);
 
   useEffect(() => {
     const t = three.current;
-    if (!visible || !t || !drillOverlay || !drillLayers.length) return;
+    if (!visible || !t || !drillOverlay || !drillLayers.length || presentation) return;
     const geometry = drillGeometry(drillOverlay.drill, drillOverlay.frame, scenario, moduleId, selectedId, yOf);
     const group = new THREE.Group();
     group.name = "Timed emergency simulation";
@@ -618,7 +718,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.scene.add(group);
     t.render();
     return () => { t.scene.remove(group); disposeObject(group); t.render(); };
-  }, [visible, drillOverlay, drillLayers, scenario, moduleId, selectedId, storeys, gap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visible, drillOverlay, drillLayers, scenario, moduleId, selectedId, storeys, gap, presentation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Overlays: rebuilt on selection, audit, preview or route changes (cheap).
   useEffect(() => {
@@ -653,7 +753,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       t.chain.name = "cross-storey-route";
       t.scene.add(t.chain);
     }
-    const r = Math.hypot(envelope.width, envelope.length) / 2 + 2;
+    const r = Math.hypot(envelope.width, envelope.length) / 2 + 8;
     t.grid.position.y = bottom - 0.47; // below the floor beams
     t.ground.position.y = bottom - 0.48;
     Object.assign(t.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: r * 4 + (top - bottom) * 2 });
@@ -663,15 +763,36 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.render();
   }, [storeys, gap, floorMode, hidden, floorId, chain, project, moduleId, showRoutes, motion?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const t = three.current;
+    if (!t || !presentation) return;
+    const supported = !asset ? [] : complex
+      ? moduleRects.filter((_, i) => !complex.modules[i].building?.floors.length)
+      : multi ? [] : moduleRects;
+    const outpost = buildOutpost(supported, exteriorEquipment.filter(({ id }) => !obstructedEquipment.has(id)),
+      sitePassages, surroundings !== "orbit", moduleRects);
+    outpost.group.position.y = fs[0].elevation;
+    t.scene.add(outpost.group);
+    t.shadowDirty = true;
+    t.render();
+    return () => {
+      outpost.group.removeFromParent();
+      outpost.dispose();
+      t.shadowDirty = true;
+      t.render();
+    };
+  }, [presentation, asset, complex, moduleRects, exteriorEquipment, obstructedEquipment, sitePassages, surroundings, fs, multi]);
+
   // Lighting and surroundings: change lights, sky, ground and the light/exit-sign colours in place.
   useEffect(() => {
     const t = three.current;
     if (!t) return;
     const L = LIGHTING[effLighting], S = SURROUNDINGS[surroundings];
+    const studioSun = presentation && surroundings === "lunar" && effLighting === "day";
     const day = effLighting === "day" ? sunAt(hour).daylight : 1;
-    t.sun.intensity = L.sun * day; t.sun.color.set(L.sunColor); t.sun.castShadow = L.sun * day > 0;
-    t.hemi.intensity = L.hemi * (effLighting === "day" ? 0.35 + 0.65 * day : 1); t.hemi.color.set(L.sky); t.hemi.groundColor.set(L.ground);
-    t.scene.environmentIntensity = L.env;
+    t.sun.intensity = studioSun ? 3.25 : L.sun * day; t.sun.color.set(L.sunColor); t.sun.castShadow = t.sun.intensity > 0;
+    t.hemi.intensity = (studioSun ? 0.48 : L.hemi) * (studioSun ? 1 : effLighting === "day" ? 0.35 + 0.65 * day : 1); t.hemi.color.set(L.sky); t.hemi.groundColor.set(L.ground);
+    t.scene.environmentIntensity = studioSun ? 0.64 : L.env;
     t.renderer.toneMappingExposure = L.exposure;
     (t.materials.materials.light as THREE.MeshBasicMaterial).color.set(L.panel);
     (t.materials.materials.exit as THREE.MeshBasicMaterial).color.set(L.exit);
@@ -692,7 +813,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     makeEnvironment();
     t.shadowDirty = true;
     t.render();
-  }, [effLighting, surroundings, hour]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [effLighting, surroundings, hour, presentation]); // eslint-disable-line react-hooks/exhaustive-deps
   // Sky dome colours and Earth for the current place (and darker skies at night on Mars).
   function paintSky() {
     const t = three.current;
@@ -739,8 +860,8 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     const t = three.current;
     if (!t) return;
     const r = Math.hypot(envelope.width, envelope.length) / 2 + 2, d = sunAt(hour).dir, dist = r * 2 + (top - bottom);
-    t.sun.position.set(d.x * dist, bottom + Math.max(d.y, 0.05) * dist, d.z * dist);
-    t.sun.target.position.set(0, bottom, 0);
+    t.sun.position.set(frameX + d.x * dist, bottom + Math.max(d.y, 0.05) * dist, frameZ + d.z * dist);
+    t.sun.target.position.set(frameX, bottom, frameZ);
     t.sun.target.updateMatrixWorld();
     // Visible sun disc far away along the same direction (hidden below the horizon).
     const far = r * 8.5;
@@ -763,7 +884,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     if (!t) return;
     for (const o of markerObjs.current) { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
     markerObjs.current = [];
-    for (const mk of mission?.markers ?? []) {
+    for (const mk of presentation ? [] : mission?.markers ?? []) {
       const ml = markerLayer(mk.kind);
       if (ml && !simLayers[ml]) continue; // M18: hidden layer
       if (immersiveOn && (mk.kind === "crew" || mk.kind === "fire")) continue; // M16: drawn as figures and flames
@@ -789,11 +910,11 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       markerObjs.current.push(g);
     }
     t.render();
-  }, [markerKey, storeys, immersiveOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [markerKey, storeys, immersiveOn, presentation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // M16 IMMERSIVE LAYER: equipment, airlocks, crew figures and effects follow the live input; one animation loop
   // (≈ 30 frames/s) while the view is shown, animations are on and no walkthrough runs (it animates itself).
-  const sunNow = sunAt(hour).dir;
+  const sunNow = presentation && surroundings === "lunar" && effLighting === "day" ? lunarSun : sunAt(hour).dir;
   // M16/M17: the walk world (airlocks walkable, units solid); also routes crew figures around obstacles.
   const walkWorld = useMemo(() => extendWorld(navWorld(scenario, storeys), scenario, equipmentUnits(scenario)), [scenario, storeys]);
   const storeysKey = storeys.map((x) => x.floor.id).join(",");
@@ -804,9 +925,11 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     I.selected = crewSel;
     I.setNav(walkWorld);
     // M18 layers: hidden visuals get empty input (the simulation itself is untouched).
-    I.setData({ ...input, flows: simLayers.airflow ? input.flows : [], breach: simLayers.hazards ? input.breach : null, fx: simLayers.haze, scenario, ls: immersive ? life.state : null, wallHeight: walls.wallHeight, sunDir: { x: sunNow.x, y: sunNow.y }, surroundings, overall: life.status }, storeysKey);
+    I.setData({ ...input, flows: simLayers.airflow && !presentation ? input.flows : [], breach: simLayers.hazards && !presentation ? input.breach : null,
+      fire: presentation ? null : input.fire, smokeFallback: presentation ? null : input.smokeFallback,
+      fx: simLayers.haze && !presentation, presentation, hiddenExterior: presentation ? obstructedEquipment : undefined, scenario, ls: immersive ? life.state : null, wallHeight: walls.wallHeight, sunDir: { x: sunNow.x, y: sunNow.y }, surroundings, overall: life.status }, storeysKey);
     t.render();
-  }, [immersive, life.state, life.status, storeys, hour, walls.wallHeight, crewSel, surroundings, walkWorld, simLayers]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [immersive, life.state, life.status, storeys, hour, walls.wallHeight, crewSel, surroundings, walkWorld, simLayers, presentation, obstructedEquipment]); // eslint-disable-line react-hooks/exhaustive-deps
   const followRef = useRef<string | null>(null);
   followRef.current = follow ? crewSel : null;
   const followStep = () => {
@@ -844,7 +967,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     if (!t) return;
     for (const o of airObjs.current) { o.parent?.remove(o); o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
     airObjs.current = [];
-    if (!airKey) { t.render(); return; }
+    if (!airKey || presentation) { t.render(); return; }
     const byFloor = new Map<string, THREE.Group>();
     const groupOn = (fid: string) => { let g = byFloor.get(fid); const fo = t.floors.get(fid); if (!g && fo) { g = new THREE.Group(); g.name = "mission-air"; fo.group.add(g); byFloor.set(fid, g); airObjs.current.push(g); } return g; };
     for (const r of airMetric === "off" ? [] : mission!.rooms!) {
@@ -865,7 +988,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       g.add(post);
     }
     t.render();
-  }, [airKey, storeys]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [airKey, presentation, storeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Equipment status lights follow the life-support simulation (recoloured only when a colour changes).
   const equipKey = storeys.length + ":" + ["Life-support unit", "Technical rack", "Emergency kit"].map((l) => statusColor(l, life.state, life.status)).join(",");
@@ -899,10 +1022,10 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   useEffect(() => { three.current?.render(); }, [everywhere, lampOn]);
 
   // Mode, layers and section changes only re-render.
-  useEffect(() => { three.current?.render(); }, [layers, mode, section]);
+  useEffect(() => { three.current?.render(); }, [layers, renderMode, section, presentation]);
 
   // A new building size: ground grid, fog, depth range, and a fresh framing.
-  const sizeKey = `${envelope.width}x${envelope.length}x${top - bottom}:${moduleId}`;
+  const sizeKey = `${envelope.width}x${envelope.length}x${top - bottom}:${frameX},${frameZ}:${moduleId}`;
   useEffect(() => {
     const t = three.current;
     if (!t) return;
@@ -914,14 +1037,14 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.scene.fog = new THREE.Fog(SURROUNDINGS[surroundings].fog, r * 4, r * 9);
     t.camera.far = r * 10; // tight depth range: sharper shadows and ambient occlusion
     t.camera.updateProjectionMatrix();
-    if (!firstFrame.current) setPreset("iso");
+    if (!firstFrame.current) setPreset(presentation ? "cinematic" : "iso");
   }, [sizeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = three.current; if (t) { buildTerrain(Math.hypot(envelope.width, envelope.length, top - bottom) / 2 + 2); t.shadowDirty = true; t.render(); } }, [surroundings]); // eslint-disable-line react-hooks/exhaustive-deps
   // Terrain around the building: flat pad under it, relief and craters (Moon) or dunes (Mars) beyond.
   function buildTerrain(r: number) {
     const t = three.current;
     if (!t) return;
-    const R2 = r * 4.5, n = 128, pad = Math.hypot(envelope.width, envelope.length) / 2 + 3;
+    const R2 = r * 4.5, n = 160, pad = Math.hypot(envelope.width, envelope.length) / 2 + 7;
     const g = new THREE.PlaneGeometry(2 * R2, 2 * R2, n, n);
     g.rotateX(-Math.PI / 2);
     const list = surroundings === "lunar" ? craters(7, R2, pad) : [];
@@ -931,22 +1054,27 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     for (let i = 0; i < pos.count; i++) {
       const hgt = terrainHeight(surroundings, pos.getX(i), pos.getZ(i), pad, list);
       pos.setY(i, hgt);
-      const v = shade[i] * (1 + Math.max(-0.25, Math.min(0.15, hgt * 0.08)));
+      const x = pos.getX(i), z = pos.getZ(i);
+      const veins = surroundings === "lunar" ? 0.055 * Math.sin(x * 0.46 + z * 0.19) * Math.cos(z * 0.27 - x * 0.13) : 0;
+      const v = shade[i] * (1 + veins + Math.max(-0.25, Math.min(0.15, hgt * 0.08)));
       col.push(v, v, v);
     }
     g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     g.computeVertexNormals();
     t.ground.geometry.dispose();
     t.ground.geometry = g;
+    t.ground.position.setX(frameX).setZ(frameZ);
     // Boulders sit on the terrain (half buried), deterministic per place and building size.
-    const field = rocks(surroundings, 31, R2 * 0.9, pad, list), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    const field = rocks(surroundings, 31, R2 * 0.9, pad, list), m = new THREE.Matrix4(), q = new THREE.Quaternion(), rotation = new THREE.Euler(), tint = new THREE.Color();
     field.forEach((rk, i) => {
       const y = terrainHeight(surroundings, rk.x, rk.z, pad, list);
-      m.compose(new THREE.Vector3(rk.x, y + rk.s * rk.flat * 0.35, rk.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rk.ry), new THREE.Vector3(rk.s, rk.s * rk.flat, rk.s * 1.2));
+      m.compose(new THREE.Vector3(rk.x, y + rk.s * rk.flat * 0.35, rk.z), q.setFromEuler(rotation.set(rk.tilt, rk.ry, rk.tilt * 0.42)), new THREE.Vector3(rk.s, rk.s * rk.flat, rk.s * rk.stretch));
       t.rockField.setMatrixAt(i, m);
+      t.rockField.setColorAt(i, tint.setScalar(rk.tone));
     });
     t.rockField.count = field.length; t.rockField.instanceMatrix.needsUpdate = true; t.rockField.computeBoundingSphere();
-    t.rockField.position.y = t.ground.position.y;
+    t.rockField.position.copy(t.ground.position);
+    if (t.rockField.instanceColor) t.rockField.instanceColor.needsUpdate = true;
     // Dust volume around the habitat (Mars).
     const dp = t.dust.geometry.attributes.position as THREE.BufferAttribute, rnd = prng(41);
     for (let i = 0; i < dp.count; i++) dp.setXYZ(i, (rnd() - 0.5) * r * 3, rnd() * 4, (rnd() - 0.5) * r * 3);
@@ -1254,7 +1382,10 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     ray.setFromCamera(ndc, t.camera);
     // Visible storeys only (the raycaster ignores visibility itself); pickers per storey.
     const shownFloors = [...t.floors.values()].filter((fo) => fo.group.visible);
-    const objects = shownFloors.flatMap((fo) => [...(fo.structure?.group.children ?? []), ...(fo.overlays?.group.children ?? [])]).filter((o) => o.visible);
+    const objects = shownFloors.flatMap((fo) => [
+      ...(fo.structure?.group.children ?? []).filter((o) => o.visible || (fo.exterior?.visible && o.userData.layer === "walls")),
+      ...(presentation ? [] : fo.overlays?.group.children ?? []).filter((o) => o.visible),
+    ]);
     const planes = t.clip;
     const hits = ray.intersectObjects(objects, false).filter((h) => planes.every((p) => p.distanceToPoint(h.point) >= 0));
     const pickers = shownFloors.flatMap((fo) => [fo.structure, fo.overlays]).filter(Boolean) as Built[];
@@ -1283,20 +1414,29 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   const selFloor = selectedId ? fs.find((f) => f.id === floorOfZone(scenario, selectedId)) : undefined;
   const totalRooms = fs.reduce((n, f) => n + floorScenario(scenario, f.id).zones.length, 0);
   const summary = !multi ? models.get(fs[0].id)?.summary ?? "" : `3D view of a ${fs.length}-storey habitat (${fs.map((f) => `${f.name} at ${f.elevation} m`).join(", ")}) with ${totalRooms} rooms and ${scenario.building?.connections.length ?? 0} vertical connections. ${[...building.floors.values()].reduce((n, e) => n + e.routes.length, 0)} evacuation routes, ${building.unreachable.length} rooms without a route${building.disconnectedFloors.length ? `, ${building.disconnectedFloors.length} storeys without a stair or ladder to the exit` : ""}${findings ? `, ${findings.filter((f) => f.severity === "error").length} rule errors from the last audit` : ""}.`;
-  const setMode2 = (m: ViewMode) => { setMode(m); setOverrides({}); };
+  const setMode2 = (m: ViewMode) => { setPresentationChoice(false); setMode(m); setOverrides({}); };
+  const changePresentation = (on: boolean) => {
+    setPresentationChoice(on);
+    setPreset(on ? "cinematic" : "iso");
+  };
   return (
-    <div className="view3d" ref={wrap} hidden={!visible}>
+    <div className="view3d" data-presentation={presentation} ref={wrap} hidden={!visible}>
       {error ? <p className="view3d-error" role="alert">{error}</p> : (
         <canvas ref={canvas} tabIndex={0} role="img" aria-label={summary} onKeyDown={onKeyDown}
           onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })} onPointerUp={onPointerUp}
           onClick={() => { if (motion?.kind === "walk" && document.pointerLockElement !== canvas.current) canvas.current?.requestPointerLock()?.catch?.(() => {}); }} />
       )}
       {!motion && <div className="view3d-top">
-        <div className="view3d-bar" role="toolbar" aria-label="View mode">
-          {VIEW_MODES.map((m) => <button key={m} className={`btn small${m === mode ? " active" : ""}`} aria-pressed={m === mode} title={MODE_HELP[m]} onClick={() => setMode2(m)}>{MODE_LABELS[m]}</button>)}
+        <div className="view3d-bar view3d-presentation" role="group" aria-label="Scene presentation">
+          <button className="btn small" aria-pressed={presentation} onClick={() => changePresentation(true)}>Presentation</button>
+          <button className="btn small" aria-pressed={!presentation} onClick={() => changePresentation(false)}>Engineering</button>
         </div>
-        <div className="view3d-bar" role="toolbar" aria-label="Camera presets">
-          {PRESETS.map((p, i) => <button key={p} className="btn small" onClick={() => setPreset(p)} aria-keyshortcuts={String(i + 1)} title={`${PRESET_LABELS[p]} (key ${i + 1})`}>{PRESET_LABELS[p]}</button>)}
+        {!presentation && <div className="view3d-bar" role="toolbar" aria-label="View mode">
+          {VIEW_MODES.map((m) => <button key={m} className={`btn small${m === renderMode ? " active" : ""}`} aria-pressed={m === renderMode} title={MODE_HELP[m]} onClick={() => setMode2(m)}>{MODE_LABELS[m]}</button>)}
+        </div>}
+        <div className="view3d-bar view3d-camera" role="toolbar" aria-label="Camera presets">
+          {(["cinematic", "inspect"] as const).map((p) => <button key={p} className="btn small" onClick={() => setPreset(p)}>{PRESET_LABELS[p]}</button>)}
+          {(twinMode || presentation ? PRESETS.slice(0, 1) : PRESETS).map((p, i) => <button key={p} className="btn small" onClick={() => setPreset(p)} aria-keyshortcuts={String(i + 1)} title={`${PRESET_LABELS[p]} (key ${i + 1})`}>{PRESET_LABELS[p]}</button>)}
         </div>
         {multi && (
         <div className="view3d-levels" role="group" aria-label="Storeys: elevation and navigation">
@@ -1319,10 +1459,10 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
         {unitSel && (() => { const u = imm.current?.unitInfo(unitSel); if (!u) return null; const c = commandAt(u.unit.kind); return <div className="view3d-label" aria-live="polite"><b>{u.unit.label}</b>{u.unit.zoneId ? ` · ${allZones(scenario).find((z) => z.id === u.unit.zoneId)?.name ?? ""}` : u.unit.exterior ? " · exterior" : " · circulation"} · {unitStatus(u.unit.kind, life.state, { repairs: immersive?.repairs, roomTempC: mission?.rooms?.find((r) => r.zoneId === u.unit.zoneId)?.values.temp ?? null, generationKW: (immersive?.generationKW ?? 0) / 2, batteryFrac: immersive?.batteryFrac }).note}{c.cmd && <> <button className="btn small" onClick={() => onCommand?.(c.cmd!)}>{c.verb[0].toUpperCase() + c.verb.slice(1)}</button></>}</div>; })()}
         {sel && <div className="view3d-label" aria-live="polite">{item?.label ? <><b>{item.label}</b> · </> : null}<b>{sel.name}</b> · {ZONE_META[sel.type].label} · {sel.rect.width} × {sel.rect.length} m{multi && selFloor ? ` · ${selFloor.name}` : ""}{sel.locked ? " · locked" : ""}</div>}
         {!sel && item?.connId && <div className="view3d-label" aria-live="polite"><b>{item.label}</b> · {(() => { const c = scenario.building?.connections.find((x) => x.id === item.connId); const sf = c ? servedFloors(scenario, c) : []; return sf.length ? `${sf[0].name} → ${sf[sf.length - 1].name}` : ""; })()}</div>}
-        {!motion && showRoutes && routeModules.length > 1 && <p className="view3d-label">Evacuation route · {routeModules.map((m) => m.name).join(" → ")} → emergency exit</p>}
+        {!motion && !presentation && showRoutes && routeModules.length > 1 && <p className="view3d-label">Evacuation route · {routeModules.map((m) => m.name).join(" → ")} → emergency exit</p>}
         {notice && <p className="view3d-notice" role="status">{notice} <button className="btn small" onClick={() => setNotice(null)}>Dismiss</button></p>}
       </div>}
-      {drillOverlay && !motion && <details className="view3d-panel drill-legend">
+      {drillOverlay && !motion && !presentation && <details className="view3d-panel drill-legend">
         <summary className="btn small">Simulation layers · {drillOverlay.frame.seconds} s</summary>
         <div className="view3d-panel-body">
           <fieldset><legend>Safety overlay legend</legend>{DRILL_LAYER_IDS.map((layer) => <label key={layer}>
@@ -1386,7 +1526,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
             </div>
           </details>
         </div>}
-        <p className="view3d-note">Schematic 3D: wall heights, windows and furniture are illustrative and do not affect any check. All measurements come from the 2D plan. {MODE_HELP[mode]}</p>
+        {!presentation && <p className="view3d-note">Schematic 3D: wall heights, windows and furniture are illustrative and do not affect any check. All measurements come from the 2D plan. {MODE_HELP[renderMode]}</p>}
       </div>
       {motion?.kind === "walk" && helmet && !thirdPerson && <div className="helmet-visor" aria-hidden />}
       {motion?.kind === "walk" && mission && <div className="helmet-mission" role="status">{mission.phase} · {mission.clock} · crew {mission.health.toFixed(0)} % (sim){mission.markers.some((m) => m.kind !== "crew") ? ` · ${mission.markers.filter((m) => m.kind !== "crew").map((m) => m.label).join(" · ")}` : ""}</div>}

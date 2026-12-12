@@ -18,7 +18,7 @@ export type Built = { group: THREE.Group; pick: (object: THREE.Object3D, instanc
 export type BuiltStructure = Built & {
   materials: Record<Mat, THREE.Material>;
   // Show/hide layers, cut away hull sides, set see-through opacity, without rebuilding.
-  apply: (layers: Record<LayerKey, boolean>, cutSides: string[], shellOpacity: number | null, wallOpacity: number | null) => void;
+  apply: (layers: Record<LayerKey, boolean>, cutSides: string[], shellOpacity: number | null, wallOpacity: number | null, exterior?: boolean) => void;
 };
 
 const unitBox = () => new THREE.BoxGeometry(1, 1, 1);
@@ -119,6 +119,7 @@ export function applyStructure(st: Structure, shared?: MaterialSet): BuiltStruct
     const mesh = instanced(b.parts, material, `${b.layer}:${b.mat}${b.side ? `:${b.side}` : ""}`);
     mesh.userData.layer = b.layer;
     mesh.userData.side = b.side;
+    mesh.userData.exteriorPortal = b.mat === "exit";
     mesh.castShadow = !NO_SHADOW.has(b.mat) && b.layer !== "floor";
     mesh.receiveShadow = !NO_SHADOW.has(b.mat);
     group.add(mesh);
@@ -157,8 +158,12 @@ export function applyStructure(st: Structure, shared?: MaterialSet): BuiltStruct
     group,
     materials: { ...materials },
     pick: (object, instanceId) => (PICKABLE.has(object.userData.layer) && instanceId !== undefined ? (object.userData.ids?.[instanceId] ?? null) : null),
-    apply: (layers, cutSides, shellOpacity, wallOpacity) => {
-      for (const o of group.children) o.visible = layers[o.userData.layer as Layer] !== false && !(o.userData.side && cutSides.includes(o.userData.side));
+    apply: (layers, cutSides, shellOpacity, wallOpacity, exterior = false) => {
+      for (const o of group.children) {
+        o.visible = layers[o.userData.layer as Layer] !== false
+          && !(o.userData.side && cutSides.includes(o.userData.side))
+          && (!exterior || o.userData.exteriorPortal);
+      }
       setOpacity(fading.shell, shellOpacity); setOpacity(roofMat, shellOpacity);
       setOpacity(fading.wall, wallOpacity); setOpacity(ceilingMat, wallOpacity);
     },

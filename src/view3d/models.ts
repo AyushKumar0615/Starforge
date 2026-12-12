@@ -185,7 +185,15 @@ export function batteryBank(g: THREE.Group, w: number, h: number, l: number, M: 
     k.box(w - 0.16, 0.02, 0.01, M.steel, [0, y + mh / 2 - 0.05, l / 2 - 0.045]);
     for (let j = 0; j < 4; j++) k.box(0.03, 0.03, 0.01, M.screen, [-w / 2 + 0.15 + j * 0.06, y, l / 2 - 0.045]);
   }
-  k.box(w, 0.06, l, M.steel, [0, h + 0.03, 0]);
+  // Shield the rack on three sides and leave the service face accessible.
+  k.box(w, 0.075, l, M.steel, [0, h + 0.03, 0]);
+  k.box(w, h - 0.12, 0.04, M.steel, [0, h / 2, -l / 2]);
+  for (const side of [-1, 1]) {
+    k.box(0.04, h - 0.12, l - 0.07, M.steel, [side * w / 2, h / 2, 0]);
+    k.box(0.045, 0.055, l - 0.12, M.dark, [side * w / 2, h * 0.26, 0]);
+  }
+  k.box(w * 0.64, h * 0.32, 0.025, M.dark, [0, h * 0.28, l / 2]);
+  k.box(w * 0.28, 0.035, 0.02, M.steel, [0, h * 0.4, l / 2 + 0.02]);
   k.tube([w / 2 - 0.1, h, 0], [w / 2 - 0.1, h + 0.4, 0], 0.03, M.dark);
   k.build(g, tag);
   const gauge = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 0.08, 0.02), M.light);
@@ -196,7 +204,11 @@ export function batteryBank(g: THREE.Group, w: number, h: number, l: number, M: 
 // Heat radiator: two panels with coolant tubes and manifolds on struts.
 export function radiator(g: THREE.Group, w: number, h: number, M: UnitMats, tag: Record<string, unknown>) {
   const k = new Kit(), y0 = 0.3;
-  k.box(w, h, 0.04, M.body, [0, y0 + h / 2, 0]);
+  k.box(w, h, 0.045, M.body, [0, y0 + h / 2, 0]);
+  // The pump and valves sit below the radiator face to keep the emitting surface exposed.
+  k.box(w * 0.32, 0.25, 0.42, M.dark, [0, 0.125, 0.07]);
+  k.box(w * 0.32, 0.04, 0.42, M.steel, [0, 0.25, 0.07]);
+  for (const side of [-1, 1]) k.tube([side * w * 0.12, 0.22, 0.15], [side * (w / 2 - 0.04), y0 + 0.05, 0.04], 0.023, M.steel);
   for (let y = y0 + 0.1; y < y0 + h - 0.05; y += 0.12) k.tube([-w / 2 + 0.05, y, 0.03], [w / 2 - 0.05, y, 0.03], 0.008, M.steel);
   for (const x of [-w / 2 + 0.04, w / 2 - 0.04]) k.tube([x, y0 + 0.05, 0.04], [x, y0 + h - 0.05, 0.04], 0.025, M.steel); // manifolds
   for (const x of [-w / 2 + 0.2, w / 2 - 0.2]) { k.box(0.08, y0, 0.08, M.dark, [x, y0 / 2, 0]); k.tube([x, y0, 0.0], [x * 0.5, y0 + h * 0.5, -0.05], 0.015, M.steel); }
