@@ -27,6 +27,7 @@ const TARGETS: Record<string, Target> = {
   "ls.recyclerRecovery": { obj: LS as unknown as Record<string, number>, key: "recyclerRecovery" },
   "ls.hullUA": { obj: LS as unknown as Record<string, number>, key: "hullUA_WPerM2K" },
   "ls.solarPeak": { obj: LS as unknown as Record<string, number>, key: "solarPeakFactor" },
+  "ls.surfaceMargin": { obj: LS as unknown as Record<string, number>, key: "surfaceSizingMargin" },
   "ops.mtbf": { obj: MISSION.ops as unknown as Record<string, number>, key: "mtbfDays" },
   "ops.food": { obj: MISSION.ops as unknown as Record<string, number>, key: "foodPerCrewKgDay" },
 };

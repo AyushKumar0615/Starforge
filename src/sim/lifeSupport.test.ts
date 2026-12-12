@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoBuilding, demoScenario } from "../domain/sample";
-import { advance, batteryCapacity, nominalLoadKW, habitatOf, hoursToUnsafe, initialState, LS, outsideTempC, overall, pressures, ratesPerHour, readings, step, type LsState } from "./lifeSupport";
+import { advance, atmosphereFactor, batteryCapacity, generationKW, meanSunlight, solarPeakKW, nominalLoadKW, habitatOf, hoursToUnsafe, initialState, LS, outsideTempC, overall, pressures, ratesPerHour, readings, step, type LsState } from "./lifeSupport";
 import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
@@ -97,10 +97,20 @@ describe("life-support model (M12): power and heat", () => {
     expect(offT.tempC).toBeGreaterThan(27); // caution: internal heat has nowhere to go
     expect(readings(offT, h, "lunar").find((r) => r.key === "temp")!.status).not.toBe("nominal");
   });
-  it("Mars gets less solar power than orbit", () => {
+  it("Mars gets less sunlight than orbit, so its array is sized larger (surface sizing)", () => {
+    expect(meanSunlight("mars") * atmosphereFactor("mars")).toBeLessThan(meanSunlight("orbit"));
+    expect(solarPeakKW(h, "mars")).toBeGreaterThan(solarPeakKW(h, "orbit"));
+    // per kW of array, Mars still generates less than orbit at noon
     const s = initialState(h, 12);
-    expect(advance(s, h, "mars", 3600).batteryKWh).toBeLessThan(advance(s, h, "orbit", 3600).batteryKWh);
+    expect(generationKW(s, h, "mars") / solarPeakKW(h, "mars")).toBeLessThan(generationKW(s, h, "orbit") / solarPeakKW(h, "orbit"));
   });
+  it("surface sizing: a healthy lunar and Mars habitat stay within limits for 30 days", () => {
+    for (const env of ["lunar", "mars"] as const) {
+      let s = initialState(h, 6, env), tMax = -Infinity, bMin = Infinity;
+      for (let i = 0; i < 30 * 24; i++) { s = advance(s, h, env, 3600); tMax = Math.max(tMax, s.tempC); bMin = Math.min(bMin, s.batteryKWh / batteryCapacity(h, env)); }
+      expect(tMax).toBeLessThan(27); expect(bMin).toBeGreaterThan(0.2); expect(s.shed).toEqual([]);
+    }
+  }, 60000);
 });
 
 describe("life-support model (M12): readings, rates and forecasts", () => {

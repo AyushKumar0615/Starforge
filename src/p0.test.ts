@@ -11,7 +11,7 @@ import { MISSION } from "./mission/mission";
 import { evaluateFull, gate, lifeSupportSignature } from "./optimize/constraints";
 import { planEvacuation } from "./sim/crewEvacuation";
 import { advanceDrill, drillFrame, prepareDrill } from "./safety/emergencyDrill";
-import { batteryCapacity, daylightAt, ENVIRONMENTS, generationKW, habitatOf, initialState, LIMITS_LS, readings, solarHourOf, step, sunlightAt, type Environment } from "./sim/lifeSupport";
+import { batteryCapacity, designLoadKW, nominalLoadKW, daylightAt, ENVIRONMENTS, generationKW, habitatOf, initialState, LIMITS_LS, readings, solarHourOf, step, sunlightAt, type Environment } from "./sim/lifeSupport";
 
 // P0 FIXES from the 12 Dec 2026 audit: honest score (SC-01), optimizer safety invariants (OP-01), day/night per
 // environment (PH-01), environment plumbing (PH-02), one fire and one response time (PH-03, EV-01), CO₂ caution (UX-01).
@@ -113,7 +113,8 @@ describe("P0-3 day and night follow the environment", () => {
     expect(samples[0]).toBeGreaterThan(0);
   });
   it("energy storage is sized for the night: a lunar habitat keeps its systems through the first lunar night", () => {
-    expect(batteryCapacity(h, "lunar") / batteryCapacity(h, "orbit")).toBeCloseTo(450 / 24, 6);
+    // Surface sizing (2026-12-12): lunar storage = 450 h of DESIGN load (nominal + heat-rejection power); orbit keeps nominal.
+    expect(batteryCapacity(h, "lunar") / batteryCapacity(h, "orbit")).toBeCloseTo((designLoadKW(h) * 450) / (nominalLoadKW(h) * 24), 6);
     // Start at sunset with the store full (after a lunar day) and run 15 days of darkness on it, heating included.
     let s = { ...initialState(h, 18, "lunar") };
     s.batteryKWh = batteryCapacity(h, "lunar");

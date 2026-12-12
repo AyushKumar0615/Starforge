@@ -77,7 +77,7 @@ export function judge(list: Event[], l: Link, groundMin = GROUND_RESPONSE_MIN): 
   const loopS = l.blackout ? Infinity : 2 * l.oneWayS + groundMin * 60;
   return list.map((e) => {
     const t = e.timeToUnsafeS ?? Infinity;
-    const verdict: Verdict = loopS * 4 <= t ? "ground" : loopS < t ? "advise" : "crew";
+    const verdict: Verdict = !Number.isFinite(loopS) ? "crew" : loopS * 4 <= t ? "ground" : loopS < t ? "advise" : "crew"; // no contact = crew alone, even with no deadline
     return { ...e, loopS, verdict };
   });
 }
