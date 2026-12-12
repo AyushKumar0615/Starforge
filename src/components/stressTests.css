@@ -98,3 +98,8 @@
 .right-col > .panel.m30b-maint.open { flex: 3 1 0; }
 .m30b-maint h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
 .m30b-maint input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+/* M30c ISRU */
+.right-col > .panel.m30c-isru { flex: 0 0 auto; }
+.right-col > .panel.m30c-isru.open { flex: 3 1 0; }
+.m30c-isru h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m30c-isru select, .m30c-isru input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
