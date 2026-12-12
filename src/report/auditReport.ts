@@ -1,9 +1,10 @@
 import type { Assumptions } from "../domain/assumptions";
+import { CATEGORY_LABEL, unscoredCategories, unscoredFindings } from "../domain/audit";
 import { allZones, floorOfZone, floorScenario, floorsOf } from "../domain/building";
 import { exitWall } from "../domain/egress";
 import type { AuditResult, Finding, HabitatScenario, ZoneType } from "../domain/types";
 import { DESTINATION_LABEL } from "../mission/mission";
-import { RATING_LABEL, STRESS_LABEL, windowFor, type StressConfig, type StressResult } from "../mission/stressTest";
+import { RATING_LABEL, STRESS_LABEL, windowFor, type StressConfig, type StressResult } from "../safety/stressTest";
 import type { Status } from "../sim/lifeSupport";
 import { DEFAULT_THRESHOLDS, display, FIELDS, getPath, type Thresholds } from "../thresholds";
 
@@ -12,7 +13,11 @@ import { DEFAULT_THRESHOLDS, display, FIELDS, getPath, type Thresholds } from ".
 // Nothing is re-simulated or invented here; every number comes from those inputs or from a stated formula.
 // The model is rendered to Markdown (markdown.ts) and to PDF (pdf.ts).
 
-export const REPORT_VERSION = "1.0"; // report format version (bump when sections or columns change)
+export const REPORT_VERSION = "1.2"; // report format version (bump when sections or columns change)
+// 1.1 (D-044): the summary names findings whose category scores 0 points, so the score cannot be read as a
+// verdict on its own. No section was removed or renumbered; 1.0 readers lose only the two new summary lines.
+// 1.2 (D-08): section 7 gains the egress emergencies (exit, doors, vertical links) when the stress result
+// carries them. A result saved before M24 has none and the section ends where it did in 1.1.
 export const REPORT_FORMAT = `ORBITAL audit report ${REPORT_VERSION}`;
 
 export type Block =
@@ -84,11 +89,19 @@ export function buildAuditReport(x: ReportInput): AuditReport {
 
   // 1. Summary
   const errors = audit.findings.filter((f) => f.severity === "error"), warnings = audit.findings.filter((f) => f.severity === "warning"), infos = audit.findings.filter((f) => f.severity === "info");
+  // D-044: findings whose category is worth 0 points. The score cannot show them, so the report states the
+  // count, which categories, and that the status — not the score — is the verdict.
+  const unscored = unscoredFindings(audit.findings, a);
+  const unscoredWhere = unscoredCategories(audit.findings, a).map((c) => CATEGORY_LABEL[c]).join(", ");
+  const unscoredErrors = unscored.filter((f) => f.severity === "error").length;
   const summary: Block[] = [
-    { kind: "kv", rows: [["Overall score", `${audit.score} / 100`], ["Status", STATUS_WORD[audit.overallStatus]], ["Findings", `${errors.length} error(s), ${warnings.length} warning(s), ${infos.length} info`], ["Rooms", String(zones.length)], ["Rooms with an evacuation route", `${audit.metrics.reachableZoneCount} / ${audit.metrics.totalZoneCount}`]] },
+    { kind: "kv", rows: [["Overall score", `${audit.score} / 100${unscored.length ? " (does not include the unscored findings below)" : ""}`], ["Status", STATUS_WORD[audit.overallStatus]], ["Findings", `${errors.length} error(s), ${warnings.length} warning(s), ${infos.length} info`],
+      ...(unscored.length ? [["Reported but not scored", `${unscored.length} finding(s)${unscoredErrors ? `, ${unscoredErrors} error(s)` : ""} in ${unscoredWhere}`] as [string, string]] : []),
+      ["Rooms", String(zones.length)], ["Rooms with an evacuation route", `${audit.metrics.reachableZoneCount} / ${audit.metrics.totalZoneCount}`]] },
     { kind: "table", columns: ["Category", "Score", "Max", "How it was scored"], widths: [2, 0.7, 0.7, 4.6], align: ["l", "r", "r", "l"], rows: audit.scoreBreakdown.map((b) => [b.label, String(b.score), String(b.maxScore), b.explanation]) },
     { kind: "note", tone: "info", text: "Status rule: UNSAFE if any error, CAUTION if any warning, otherwise SAFE. The score and status are prototype heuristics computed from configurable assumptions; they are not a certification." },
   ];
+  if (unscored.length) summary.push({ kind: "note", tone: "warning", text: `${unscoredWhere} is reported but carries 0 points in this prototype's scoring, so ${unscored.length} finding(s)${unscoredErrors ? `, including ${unscoredErrors} error(s),` : ""} do not lower the score above. They are listed in full in section 4 and they do set the status. Read the status, not the score, as the verdict. Rules: ${[...new Set(unscored.map((f) => f.ruleId))].sort().join(", ")}.` });
   if (x.auditStale) summary.unshift({ kind: "note", tone: "warning", text: "The layout or the thresholds changed after this audit. Everything below describes the layout as it was audited; re-run the audit for the current layout." });
   sections.push({ title: "1. Summary", blocks: summary });
 
@@ -162,6 +175,18 @@ export function buildAuditReport(x: ReportInput): AuditReport {
     { kind: "table", columns: ["Scenario", "Window (h)", "Score", "With response", "Rooms affected", "Lowest crew health", "Notes"], widths: [1.6, 0.8, 0.7, 1, 1, 1.1, 3.6], align: ["l", "r", "r", "r", "r", "r", "l"],
       rows: st.result.scenarios.map((s) => [`${STRESS_LABEL[s.kind]}${s.target ? ` (${s.target.name})` : ""}`, String(windowFor(s.kind, st.config)), String(s.score), s.response ? `${s.response.score}` : "-", `${s.affected.length} / ${s.rooms.length}`, `${s.impact.lowestHealth} %${s.impact.crewLost ? ` (lost after ${s.impact.crewLostH} h)` : ""}`,
         [s.response ? `Response: ${s.response.label}.` : "", s.impact.shed.length ? `Load-shed: ${s.impact.shed.join(", ")}.` : "", s.evacuation ? `Evacuation: lowest health ${s.evacuation.lowestHealth} %${s.evacuation.lastOutS !== null ? `, last out ~${s.evacuation.lastOutS} s` : ""}.` : ""].filter(Boolean).join(" ")]) },
+    // D-08: the egress emergencies, when the result carries them. A result saved before M24 has no `egress`
+    // block and the section simply ends after the simulated scenarios.
+    ...(st.result.egress ? [
+      { kind: "p" as const, text: `Way out of the habitat — ${st.result.egress.score} / 100 (${RATING_LABEL[st.result.egress.status]}), the worst of the emergencies below. These change the route out, not the air, so they are measured on the layout with the audit's egress model rather than simulated, and they are NOT included in the habitat resilience score above.` },
+      { kind: "table" as const, columns: ["Emergency", "What was assumed", "Rooms reaching an exit", "Rooms stranded"], widths: [1.6, 4.0, 1.6, 2.8], align: ["l" as const, "l" as const, "r" as const, "l" as const],
+        // "before" appears only when rooms were already cut off in the saved layout, so the reader can tell a
+        // shortfall this emergency caused from one it merely inherited.
+        rows: st.result.egress.scenarios.map((e) => [e.label, e.what,
+          `${e.reachable} / ${e.totalRooms}${e.baselineReachable < e.totalRooms ? ` (${e.baselineReachable} before)` : ""}`,
+          e.stranded.length ? `${e.stranded.length}: ${e.stranded.slice(0, 4).join(", ")}${e.stranded.length > 4 ? ", …" : ""}` : e.reachable < e.totalRooms ? `None by this emergency; ${e.totalRooms - e.reachable} already stranded` : "None"]) },
+      { kind: "list" as const, items: st.result.egress.scenarios.map((e) => `${e.label}: ${e.recommendation}`) },
+    ] : []),
     ...(st.result.recommendations.length ? [{ kind: "list" as const, items: st.result.recommendations }] : []),
     { kind: "p", text: "Simulated with the mission engine (room-level physics); crew health is a simulated exposure score, not a medical model." },
   ] });

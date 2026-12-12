@@ -349,3 +349,185 @@ in module state because a tab has one `localStorage` and this file is its only w
 **Not covered:** `orbital.missions`, `orbital.results` and `orbital.thresholds` have the same weakness. They
 were left alone deliberately — each store has a different shape, and saved layouts are what a user would
 actually lose.
+
+## D-043 — One group-evacuation model, keeping the 30 s response delay (M24)
+
+**Status: approved 2026-12-12, NOT yet implemented.** It is step 5 of the M24 integration sequence and
+depends on merging `origin/main`, which has not happened. The behaviour described below is the agreed target,
+not what the code does today. See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-03.
+
+**Decision:** the queued model (`sim/crewEvacuation.planEvacuation`, from `origin/main`) becomes the single
+group-evacuation calculation. EGR-06 and the stress test both call it; the flat
+`responseTime + longestWalk + (crew − 1) × exitHeadway` formula in `egress.ts` goes. Three constants are
+unified on the existing editable ones: the response delay stays **30 s** (`a.responseTime`, not the drill's
+10 s), the walking speed stays `a.walkingSpeed`, and `a.exitHeadway` (s/person) becomes `exitPeoplePerS`
+(people/s) — reciprocals, so the default exit term is unchanged. The drill may pass a per-run response
+override so it keeps its faster start. EGR-06 assumes the **conservative crew placement**: all crew in the
+longest-route room.
+
+**Reason:** the queued model finds and names bottlenecks — a narrow corridor halfway along a route, a narrow
+module passage, the exit — which a flat per-person term structurally cannot. Measured on the demo scenario
+(crew 4, longest route 10.31 m): ours 43.31 s, the queued model with these constants **44.3 s**, a +1.0 s
+change. The 30 s choice is what keeps that small: adopting the drill's 10 s would have given 22.0 s, a
+−21.3 s change that would make every layout now estimating 120–140 s **stop warning** — a safety screen
+switching itself off. Conservative placement makes the new estimate `30 + L + crew × 1` against the old
+`30 + L + (crew − 1) × 1`, exactly one headway more plus any bottleneck delay, so it is provably never lower
+and **no layout that warns today can stop warning**.
+
+**Both numbers are prototype assumptions.** Neither 30 s nor 1 person/s comes from NASA, ESA or any
+standard, and both stay editable in the Thresholds panel.
+
+**Consequences to handle when it is implemented:** stored results in `orbital.results` produced under the old
+formula will not match a fresh run even by 1 s, so they must be shown with a note rather than silently
+re-rendered; `Mission.evacuation` snapshots taken before the change need `exitPeoplePerS = 1 / exitHeadway`
+on read; the `FIELDS` row and the report's thresholds table change with the constant; and the existing tests
+that assert specific evacuation seconds need new expected values — legitimate here, because the calculation
+changed by decision, and nowhere else.
+
+**Not covered:** whether a crew member can be assigned to a specific room in the audit UI. EGR-06 keeps one
+fixed placement assumption; per-crew assignment stays a stress-test and drill input only.
+
+## D-044 — A full score with an UNSAFE status is stated, not scored away (M24)
+
+**Status: implemented 2026-12-12.** See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-09b.
+
+**Decision:** `ASSUMPTIONS.categoryMax.structure` stays **0**, the existing scoring calculation is untouched,
+and the contradiction is made visible instead. Every surface that shows a score now also shows the findings
+that carry no points: the results panel (a note under the score card, and a line under the breakdown naming
+the missing category), the layout comparison (an "Of those, unscored" row), and the report's summary (a
+qualified score, a "Reported but not scored" row, and a note listing the rule IDs). `unscoredFindings` and
+`unscoredCategories` in `domain/audit.ts` are the single definition, driven by `categoryMax`, not by category
+name. Report format goes to **1.1**; no section was renumbered.
+
+**Reason:** this is our defect and it has been live since M9, not something the merge introduces. Seven of
+our eight `STR` rules are `severity: "error"` in the unscored `structure` category, so a layout with two
+structural errors can read `UNSAFE` at `100/100`. CLAUDE.md #9 forbids a misleading success state. Rescoring
+was the obvious alternative and was rejected: giving `structure` a weight changes every saved score and every
+comparison a user has already made, to fix a presentation problem. The status rule was already correct — any
+error means UNSAFE regardless of score — so only the presentation was wrong.
+
+**Nothing is hidden, removed or downgraded.** The findings keep their severity and their recommendation and
+stay in the findings list and in report section 4. The per-room score in the report already counted them
+(it deducts per finding naming the room, in any category), so the room table needed no change.
+
+**Tests:** `domain/audit.test.ts` pins the full-score-and-UNSAFE case on a real audit, that the findings are
+the same objects with the same severity, that `scoreBreakdown` is byte-identical with and without them, that
+the helper follows `categoryMax` rather than the name, and that the status never reads safe while an error
+exists. `report/report.test.ts` pins the summary, both hazard tables, Markdown and PDF.
+
+**Not covered:** after the merge, 21 of 39 rule IDs land in the unscored category (13 of them new, including
+pressure and resilience errors). Whether that many unscored rules is the right design is a separate question
+for the merge, not something this change decides.
+
+## D-045 — `src/safety/` is the layer that drives the engines (M24)
+
+**Status: partially implemented 2026-12-12.** See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-02.
+
+**Decision:** the engine layers are `domain` → `sim` → `mission` → `safety`, and imports may only go
+downward. `safety/` holds anything that orchestrates a scenario across the engines. `mission/stressTest.ts`
+moved to `safety/stressTest.ts` (no logic changed; 9 import sites updated), and
+`safety/layering.test.ts` enforces the rule over the shipped files.
+
+**Reason:** an upward import is not a build error in Vite. It becomes a cycle that surfaces at runtime as an
+undefined export or a TDZ error, usually somewhere no test looks. The guard is the point of the decision; the
+directory is just where the dependency-free place to put orchestration is.
+
+**Only part of this is done, and the rest is not independent work.** The other three files the decision
+moves — `resilience.ts`, `emergencyDrill.ts` and `crewEvacuation.ts` — are on `origin/main` and do not exist
+here. There is nothing to move until the merge, and writing them here would be the replacement engine the
+milestone forbids. Measured on the merged tree, this move set leaves **0 upward edges of 236 crossing
+edges**; the test will hold them to it.
+
+**Test files are exempt, deliberately.** The rule keeps cycles out of the bundle and no test is in it. The
+milestone test files are named by milestone, not by layer, so `sim/m18.test.ts` drives the mission engine.
+
+## D-046 — `SCHEMA_VERSION` stays 1, and a new scenario field cannot arrive unkeyed (M24)
+
+**Status: implemented 2026-12-12.** See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-11.
+
+**Decision:** all four stored schemas stay at version **1** when the module fields arrive, because every new
+field is optional and an older build reads a newer file correctly by ignoring them. Bumping would be a
+one-way door: old builds would reject the file outright. Separately, `src/staleKeys.test.ts` classifies every
+field of `HabitatScenario` against the three stale-key functions (`auditInputKey`, `stressKey`,
+`evaluationKey`), so adding a field to the type is a **compile error** until someone decides which keys it
+belongs in, and a change case then proves it reaches them.
+
+**Reason:** a field that changes the layout but is missing from a stale-key function makes a saved result
+silently wrong — it keeps the old numbers and is never marked stale. Nothing catches that: not the compiler,
+not any behavioural test. This is the defect to prevent when `modules`, `moduleConnections` and
+`coreIsolated` land, and a compile error is the only guard that cannot be forgotten.
+
+**The keys were not refactored.** A shared `layoutKey` was considered and dropped for now: the three keys
+have deliberately different field sets (the optimizer's omits `building` per D-039, the stress test's omits
+`missionDurationDays` because it runs a fixed window), and `orbital.results` stores the `stressKey` string,
+so changing its format would mark every saved stress result stale on upgrade. With no new fields on this
+branch there is nothing to gain for that cost.
+
+**Not covered:** the optimizer's `evaluationKey` still omits `building` (D-039). The test records this as a
+deliberate omission with its reason rather than changing it.
+
+## D-047 — Emergencies that change the way out are measured, not simulated (M24)
+
+**Status: implemented 2026-12-12 for the three families this branch can express.** See
+[M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-08 and `src/safety/scenarios.ts`.
+
+**Decision:** the stress test gains a second set of emergencies that degrade the *route out* rather than the
+air: the emergency exit unusable, every internal door failing shut, and a vertical connection blocked. Each
+is one degraded layout measured with `analyseBuildingEgress` — the model the audit already uses — so there is
+no window, no physics and no second copy of any calculation. Measured at **0.5 ms for the whole set** on the
+three-storey demo, against a 929 ms simulated suite.
+
+**They are reported beside the habitat score, never folded into it.** A habitability score over a 24 h window
+and a share-of-rooms-still-reachable are different quantities; averaging them would also make every result
+saved before M24 incomparable with a fresh run. The panel and report show both, and say which is which. This
+follows D-044: when two true numbers disagree, state both rather than blend them.
+
+**Scoring is the share of rooms that still reach an exit**, not the audit's 100 − deductions scale. That
+choice is measured, not assumed: removing the only exit replaces seven per-room route errors with one "no
+exit defined" error, so the audit score does not move at all (65 before, 65 after) while every room is in
+fact cut off. Reachability is what the degradation changes, and the egress engine already computes it.
+
+**The habitat's egress rating is the worst scenario, not the mean.** "All doors fail shut" is total by
+construction for any layout where every room is behind a door, so averaging it in would flatten the
+scenarios that do tell layouts apart.
+
+**Only three of Mohit's five new families are buildable here.** "Module passage closed" and "module isolated"
+need `modules` and `moduleConnections`, which are on `origin/main` and do not exist on this branch. They are
+not stubbed, faked or approximated — they are absent, and the suite reports the families it can express
+rather than empty rows. With the five simulated families this branch now runs **8 of the 10**.
+
+**One exit, one scenario.** The editor allows exactly one exit (`validate.ts`), so "primary exit blocked" and
+"emergency exit unavailable" are the same measurement here and are reported once. The code picks the worst
+exit per layout, so it stays correct if a layout ever holds more than one.
+
+**Exactly what the last two families need** (all from `origin/main`, none of it on this branch):
+
+| Scenario | Types | Engines |
+|---|---|---|
+| Module passage closed | `ModuleConnection` (`{ id, from, to, kind, width, height, state }`), `OperationalState` (`"open" \| "closed" \| "locked" \| "disabled" \| "failed"`), `HabitatScenario.moduleConnections?` | `domain/modules.ts` (`modulesOf`, `moduleGraph`, `connectionGeometry`, `CORE`), `domain/moduleEgress.ts` (`analyseModuleEgress`) |
+| Module isolated | the same, plus `HabitatModule.isolated?` and `HabitatScenario.coreIsolated?` | the same |
+
+`analyseModuleEgress(s, a, includeChains)` returns `Map<moduleId, ReturnType<analyseBuildingEgress>>` — per
+module, the shape `scenarios.ts` already reads. So the integration is small and local: the private
+`measure()` helper sums `unreachable` and zone counts across modules instead of reading one building, and
+each degradation is one line (set the worst connection's `state` to `"closed"`, or the worst module's
+`isolated` to `true`). The `add()` helper, the scoring and the status rules do not change, and no
+calculation is duplicated.
+
+**Four defects were found in this file after it was written, and fixed 2026-12-12.** All four produced a row
+that read as a measurement and was not one, which is the failure this decision exists to avoid:
+
+| Defect | What it produced | Fix |
+|---|---|---|
+| Every vertical connection was offered as blockable | A deck whose only links were a lift and a service riser reported *"The Cargo lift (elevator) is blocked … the other 1 vertical connection(s) still work"* at status **nominal**, with 7 of 17 rooms reaching an exit. Blocking a lift cannot change an evacuation. | Filter candidates with the egress engine's own rule — `ESCAPE_KINDS` plus `servedFloors(s, c).length >= 2`, the same line `analyseBuildingEgress` uses. A layout with no escape route now gets no row. |
+| Doors already saved locked counted as doors that "fail shut" | With every door locked the row still appeared, claiming all 17 had failed, while the degradation was a no-op. | Count only openable doors; omit the scenario when none remain. |
+| A scenario could read **nominal** while rooms could not reach an exit | A saved layout with every door locked showed **0 / 100 — Resilient**, because no room was *newly* stranded. | A room that cannot reach an exit keeps the status off nominal. It stays `caution`, not `unsafe`: the emergency is still not blamed for a failure it did not cause. **A nominal scenario now always scores 100**, and the test holds that invariant. |
+| `egressSummary` ranked on score alone | A `caution` scenario hid behind an equal-scoring `nominal` one, so the panel showed the better status — the exact defect D-044 exists to prevent. | Rank by status severity first, then by score. The summary may never report a status better than the worst one it was given. |
+
+The test that covered the summary re-used the implementation's own comparison, so it passed with the fourth
+defect in place. It now asserts the property instead. `EgressScenarioResult` also gained
+`baselineReachable`, so a reader can tell a shortfall this emergency caused from one it inherited; the panel
+and the PDF both show it.
+
+**Not covered:** a layout whose rooms have no door set is left alone by the door scenario. The egress model
+treats such a room as leavable from any side, and choosing a side to lock would be inventing the result.

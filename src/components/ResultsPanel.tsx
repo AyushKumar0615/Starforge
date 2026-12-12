@@ -1,4 +1,5 @@
 import { ASSUMPTIONS as DEFAULT_ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
+import { CATEGORY_LABEL, unscoredCategories, unscoredFindings } from "../domain/audit";
 import type { AuditResult, Finding } from "../domain/types";
 
 import type { ReactNode } from "react";
@@ -37,6 +38,11 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
   const errors = result.findings.filter((f) => f.severity === "error");
   const warnings = result.findings.filter((f) => f.severity !== "error");
   const m = result.metrics;
+  // D-044: findings in a category worth 0 points. They are in the list below and set the status above, but
+  // the number in the score card cannot show them, so say so rather than let the score imply they are absent.
+  const unscored = unscoredFindings(result.findings, ASSUMPTIONS);
+  const unscoredErrors = unscored.filter((f) => f.severity === "error").length;
+  const unscoredWhere = unscoredCategories(result.findings, ASSUMPTIONS).map((c) => CATEGORY_LABEL[c]).join(", ");
   return (
     <>
       {stale && (
@@ -51,6 +57,11 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
         </div>
         <div className="score"><span className="score-num">{result.score}</span><span className="score-max">/100</span></div>
       </div>
+      {unscored.length > 0 && (
+        <p className="unscored" role="note">
+          <strong>{unscored.length} finding{unscored.length === 1 ? "" : "s"} carry no points</strong>{unscoredErrors > 0 ? `, ${unscoredErrors} of them error${unscoredErrors === 1 ? "" : "s"}` : ""} — {unscoredWhere} {unscored.length === 1 ? "is" : "are"} reported but not scored, so the score above does not reflect {unscored.length === 1 ? "it" : "them"}. The status does: <strong>{STATUS_TEXT[result.overallStatus]}</strong> is the verdict, not the number.
+        </p>
+      )}
       {onExport && (
         <div className="report-export" role="group" aria-label="Export audit report">
           <span className="hint">Audit report{stale ? " (for the audited layout; re-run for the current one)" : ""}:</span>
@@ -68,6 +79,9 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
             <div className="bar-note">{b.explanation}</div>
           </div>
         ))}
+        {unscored.length > 0 && (
+          <p className="bar-note">Not in this breakdown: {unscoredWhere} — {unscored.length} finding{unscored.length === 1 ? "" : "s"} worth 0 points by design, listed in full below.</p>
+        )}
       </section>
 
       <section>

@@ -4,8 +4,9 @@ import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { scenarioProblems } from "../domain/validate";
 import type { HabitatScenario, ZoneType } from "../domain/types";
 import { batteryCapacity, hoursToUnsafe, LS, readings, type LifeLimits, type Status, type SystemKey } from "../sim/lifeSupport";
-import { ACTIVITY_ROOM, scheduledActivity } from "./crew";
-import { advanceMission, applyAction, createMission, habitatFor, MISSION, opsStart, roomStates, type Destination, type Mission, type MissionAction, type MissionState } from "./mission";
+import { egressScenarios, egressSummary, type EgressScenarioResult } from "./scenarios";
+import { ACTIVITY_ROOM, scheduledActivity } from "../mission/crew";
+import { advanceMission, applyAction, createMission, habitatFor, MISSION, opsStart, roomStates, type Destination, type Mission, type MissionAction, type MissionState } from "../mission/mission";
 
 // HABITAT STRESS TEST (M19; hardened in M20; pure, deterministic). Runs the existing mission engine (M15
 // room-level air, M18 physics, M20 route-timed evacuation) on the current layout, headless, once per emergency
@@ -67,7 +68,10 @@ export type ScenarioResult = {
 };
 export type StressResult =
   | { ok: false; reason: string }
-  | { ok: true; destination: Destination; mode: StressMode | "room"; target: { zoneId: string; name: string; why: string }; score: number; status: Status; scenarios: ScenarioResult[]; rooms: { zoneId: string; name: string; floorId: string; score: number; status: Status; worstScenario: StressKind }[]; recommendations: string[]; notes: string[]; ms: number };
+  | { ok: true; destination: Destination; mode: StressMode | "room"; target: { zoneId: string; name: string; why: string }; score: number; status: Status; scenarios: ScenarioResult[]; rooms: { zoneId: string; name: string; floorId: string; score: number; status: Status; worstScenario: StressKind }[]; recommendations: string[]; notes: string[]; ms: number;
+      // M24 (D-08): emergencies that change the way out, not the air. Optional because results saved before
+      // M24 do not have it; every reader must handle its absence rather than assume an empty suite.
+      egress?: { scenarios: EgressScenarioResult[]; score: number; status: Status; worst: string } };
 
 export const rating = (score: number, C: StressConfig = STRESS): Status => (score >= C.ratings.resilient ? "nominal" : score >= C.ratings.degraded ? "caution" : "unsafe");
 export const RATING_LABEL: Record<Status, string> = { nominal: "Resilient", caution: "Degraded", unsafe: "Fragile" };
@@ -241,7 +245,19 @@ export function* stressTestSteps(layout: HabitatScenario, opts: StressOptions = 
   if (destination === "earth") notes.push("At an Earth analog site the outside air is at cabin pressure, so a hull breach does not depressurise the habitat.");
   notes.push(mode === "types" ? `Room-based emergencies were tested in ${locs.map((l) => l.name).join(", ")}; each scenario reports its worst location.` : `Room-based emergencies happen in ${target.name}: ${target.why}.`);
   notes.push("Baseline: nobody responds (no repairs). The tested response adds the crew's repairs and one action.");
-  return { ok: true, destination, mode, target, score, status: rating(score, C), scenarios, rooms, recommendations, notes, ms: Date.now() - t0 };
+  // Egress emergencies run on the layout, not the mission engine, so they are measured here rather than
+  // simulated: no window, no physics, about a millisecond for the set. The habitat score above is unchanged
+  // by design — mixing a room-habitability score with a reachability score in one mean would make every
+  // result saved before M24 incomparable with a fresh one. They are reported side by side instead (D-044).
+  const egressRuns = egressScenarios(layout, x.a);
+  const egSummary = egressSummary(egressRuns);
+  const egress = egSummary ? { scenarios: egressRuns, ...egSummary } : undefined;
+  if (egress) {
+    const bad = egressRuns.filter((e) => e.status === "unsafe");
+    if (bad.length) recommendations.push(`Way out: ${bad.map((e) => `${e.label.toLowerCase()} strands ${e.stranded.length} room(s)`).join("; ")}. These are layout failures, not atmosphere failures, and the habitat score above does not include them.`);
+    notes.push("Egress emergencies (exit, doors, vertical links) are scored on the share of rooms that still reach an exit, not on room habitability, so they are reported separately from the habitat score.");
+  }
+  return { ok: true, destination, mode, target, score, status: rating(score, C), scenarios, rooms, recommendations, notes, ms: Date.now() - t0, ...(egress ? { egress } : {}) };
 }
 
 export function runStressTest(layout: HabitatScenario, opts: StressOptions = {}): StressResult {

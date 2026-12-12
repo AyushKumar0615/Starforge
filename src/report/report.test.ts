@@ -7,7 +7,7 @@ import { auditBuilding } from "../domain/buildingAudit";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { demoBuilding, demoScenario } from "../domain/sample";
 import type { HabitatScenario } from "../domain/types";
-import { runStressTest, STRESS } from "../mission/stressTest";
+import { runStressTest, STRESS } from "../safety/stressTest";
 import { DEFAULT_THRESHOLDS, setPath, toAssumptions } from "../thresholds";
 import { ResultsPanel } from "../components/ResultsPanel";
 import { buildAuditReport, evacuationSummary, REPORT_FORMAT, roomRisks, type AuditReport, type Block, type ReportInput } from "./auditReport";
@@ -193,5 +193,47 @@ describe("export UI", () => {
   it("file names are safe", () => {
     expect(reportFileName("Demo — Lunar outpost (with issues)", "pdf")).toBe("Demo_Lunar_outpost_with_issues-audit-report.pdf");
     expect(reportFileName("///", "md")).toBe("habitat-audit-report.md");
+  });
+});
+
+// D-044 — a report must not show a score that reads as a verdict when findings carry no points.
+describe("unscored findings in the report (D-044)", () => {
+  const bad: HabitatScenario = { ...single, building: { floors: [{ id: "upper", name: "Upper deck", elevation: 1, clearHeight: 2.2, width: single.habitat.width, length: single.habitat.length, zones: [] }], connections: [] } };
+  const x = input(bad), r = buildAuditReport(x);
+
+  it("the summary names the count, the categories and the rules, and qualifies the score", () => {
+    expect(x.audit.overallStatus).toBe("unsafe");
+    const rows = kv(r, 1);
+    expect(rows["Overall score"]).toContain("does not include the unscored findings");
+    expect(rows["Reported but not scored"]).toMatch(/^2 finding\(s\), 2 error\(s\) in Floors & vertical links$/);
+    const notes = section(r, 1).blocks.filter((b): b is Extract<Block, { kind: "note" }> => b.kind === "note");
+    const warning = notes.find((n) => n.tone === "warning" && n.text.includes("0 points"))!;
+    expect(warning.text).toContain("STR-01, STR-08");
+    expect(warning.text).toContain("Read the status, not the score");
+  });
+
+  it("every unscored finding still appears in the hazards section, in full", () => {
+    const [grouped, detail] = tables(r, 4);
+    for (const id of ["STR-01", "STR-08"]) {
+      expect(grouped.rows.some((row) => row[0].startsWith(`${id}:`))).toBe(true);
+      const row = detail.rows.find((x) => x[1] === id)!;
+      expect(row[2]).toBe("Error"); // severity as emitted, not softened
+      expect(row[6].length).toBeGreaterThan(0); // the recommendation survives
+    }
+  });
+
+  it("Markdown and PDF both carry it", () => {
+    const md = reportMarkdown(r);
+    expect(md).toContain("Reported but not scored");
+    expect(md).toContain("STR-01, STR-08");
+    const text = pdfText(reportPdf(r));
+    expect(text).toContain("Reported but not scored");
+  });
+
+  it("a layout with no unscored findings gains no extra lines", () => {
+    const plain = buildAuditReport(input(deck));
+    expect(kv(plain, 1)["Overall score"]).toBe(`${input(deck).audit.score} / 100`);
+    expect(kv(plain, 1)["Reported but not scored"]).toBeUndefined();
+    expect(section(plain, 1).blocks.filter((b) => b.kind === "note" && b.text.includes("0 points"))).toHaveLength(0);
   });
 });

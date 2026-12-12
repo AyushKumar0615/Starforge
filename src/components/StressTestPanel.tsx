@@ -3,13 +3,13 @@ import { allZones } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { DESTINATION_LABEL, type Destination } from "../mission/mission";
 import type { Assumptions } from "../domain/assumptions";
-import { RATING_LABEL, representativeRooms, STRESS, STRESS_LABEL, stressKey, stressProblems, stressTestSteps, windowFor, type StressConfig, type StressOptions, type StressResult } from "../mission/stressTest";
+import { RATING_LABEL, representativeRooms, STRESS, STRESS_LABEL, stressKey, stressProblems, stressTestSteps, windowFor, type StressConfig, type StressOptions, type StressResult } from "../safety/stressTest";
 import type { LifeLimits, Status } from "../sim/lifeSupport";
 import type { StressSummary } from "../report/auditReport";
 import type { SavedStress } from "../results";
 
 // HABITAT STRESS TEST (M19, hardened in M20): one click runs every emergency on the current layout with the
-// mission engine (src/mission/stressTest.ts). Work is split into short slices so the page stays responsive; the
+// mission engine (src/safety/stressTest.ts). Work is split into short slices so the page stays responsive; the
 // run can be cancelled; a result is stale when the layout or the options it depends on change (M20: by content,
 // not by object identity). Affected rooms can be highlighted on the plan.
 
@@ -101,6 +101,35 @@ export function StressTestPanel({ layout, destination: envDestination, onHighlig
             </div>
             <div className="score"><span className="score-num">{r.score}</span><span className="score-max">/100</span></div>
           </div>
+
+          {/* D-08: emergencies that change the way out. Guarded on `r.egress` because a result saved before
+              M24 does not have the block; an old result simply shows no section. */}
+          {r.egress && <>
+            <h3>Way out of the habitat</h3>
+            <div className={`status-card ${BADGE[r.egress.status]}`}>
+              <div>
+                <div className={`status-badge ${BADGE[r.egress.status]}`}>{RATING_LABEL[r.egress.status]}</div>
+                <div className="status-sub">Worst egress emergency · not included in the habitat score above</div>
+              </div>
+              <div className="score"><span className="score-num">{r.egress.score}</span><span className="score-max">/100</span></div>
+            </div>
+            <table className="cmp-table stress-egress">
+              <thead><tr><th>Emergency</th><th>Rooms still reaching an exit</th><th>Result</th></tr></thead>
+              <tbody>
+                {/* A room can be stranded before the emergency (a door saved locked, no stair to the ground).
+                    Such a room is not counted against this scenario, so the cell says who was already cut
+                    off rather than reading "0 stranded" beside a caution badge. */}
+                {r.egress.scenarios.map((e) => (
+                  <tr key={e.kind}>
+                    <td title={e.what}>{e.label}</td>
+                    <td className="mono">{e.reachable}/{e.totalRooms}{e.baselineReachable < e.totalRooms ? ` (${e.baselineReachable}/${e.totalRooms} before)` : ""}</td>
+                    <td><span className={`status-badge small ${BADGE[e.status]}`}>{e.stranded.length ? `${e.stranded.length} stranded` : e.reachable < e.totalRooms ? `${e.totalRooms - e.reachable} already stranded` : "no room stranded"}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ul className="hint stress-notes">{r.egress.scenarios.map((e) => <li key={e.kind}><strong>{e.label}:</strong> {e.what} {e.recommendation}</li>)}</ul>
+          </>}
 
           <h3>Scenarios</h3>
           {r.scenarios.map((s) => {

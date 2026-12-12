@@ -10,7 +10,7 @@ import { evaluationKey } from "./optimize/cache";
 import { evaluateFull } from "./optimize/constraints";
 import { advanceMission, applyAction, createMission, habitatFor, healthRatePerH, missionStatus, opsStart, roomStates, type Mission } from "./mission/mission";
 import { missionProblems } from "./mission/missionStore";
-import { runStressTest, STRESS, stressKey, type StressResult } from "./mission/stressTest";
+import { runStressTest, STRESS, stressKey, type StressResult } from "./safety/stressTest";
 import { habitatOf, hoursToUnsafe, initialState, LIMITS_LS, readings } from "./sim/lifeSupport";
 import { ThresholdsDialog } from "./components/ThresholdsDialog";
 import {

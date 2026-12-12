@@ -1,4 +1,4 @@
-import type { StressResult } from "./mission/stressTest";
+import type { StressResult } from "./safety/stressTest";
 
 // SAVED STRESS-TEST RESULTS (M23). Stored beside the layouts under their own key and schema, never inside
 // a layout: the layout format, the JSON export and layout comparison are unchanged, and old data loads as

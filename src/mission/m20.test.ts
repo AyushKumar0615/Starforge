@@ -7,7 +7,7 @@ import { demoBuilding, demoScenario } from "../domain/sample";
 import { advanceMission, applyAction, createMission, crewNode, netOf, opsStart, roomStates, type Mission, type MissionState, type Ops } from "./mission";
 import { activityOf } from "./crew";
 import { missionProblems } from "./missionStore";
-import { representativeRooms, runStressTest, STRESS, stressKey, windowFor, type StressResult } from "./stressTest";
+import { representativeRooms, runStressTest, STRESS, stressKey, windowFor, type StressResult } from "../safety/stressTest";
 import { StressTestPanel } from "../components/StressTestPanel";
 import { hourOf } from "../sim/lifeSupport";
 import { perfIt } from "../testing/perf";

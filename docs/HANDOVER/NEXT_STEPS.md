@@ -4,6 +4,32 @@
 > build succeeds, and the browser checklist in §4 has been walked in full. Nothing is committed. The items
 > below are what comes *after* M23, and need the owner's agreement first.
 
+> ## M24 is in progress and partly blocked (2026-12-12)
+>
+> **Read §0 of [CURRENT_STATUS.md](CURRENT_STATUS.md) first** — it has the four tiers (done / partial /
+> approved-not-started / blocked) and the verified figures. In short:
+>
+> - **The independent work is finished.** Nothing approved for M24 can still be built here. 646 tests pass
+>   on three consecutive runs; `tsc --noEmit` and `npm run build` are clean.
+> - **Everything still open needs Mohit's branch**, which is unavailable. D-02's last three file moves,
+>   D-08's last two scenario families and D-043 all need files that do not exist in this tree.
+> - **Do not write those engines here.** A replacement module, egress or evacuation engine is forbidden for
+>   this milestone, and `src/safety/contracts.test.ts` fails if one appears under any name.
+> - **What he must supply is specified**, per export and per assumption, in
+>   [../M24_CONTRACTS.md](../M24_CONTRACTS.md). The contract tests turn themselves on when the files land.
+> - **Do not merge, commit, push or deploy.** `HEAD` is still `7ea0446`; `main...origin/main` is ahead 1,
+>   behind 7, and the conflict set is nine files, three of which M24 has edited.
+>
+> **M24 is parked as PARTIALLY COMPLETE (2026-12-12).** Both new UI controls were driven by hand in a
+> browser and the results are in `CURRENT_STATUS.md` §0.5; two states could not be reached there and are
+> flagged in `../UI_REGRESSION_CHECKLIST.md` §T as "walk by hand before the demo".
+>
+> **The next step is a decision for the owner, not a coding task:** commit the M24 work or leave it
+> uncommitted, and then either get the branch or proceed without it. **A proposed M25 that needs none of
+> Mohit's code is in [../M25_PLAN.md](../M25_PLAN.md)** — finish the two unverified UI states, remove the
+> `confirm()` that blocks automated testing of the Floors dialog, and lift the one-exit restriction in
+> `validate.ts`, which is what currently stops the egress scenarios telling good layouts from bad ones.
+
 For every task:
 1. Inspect the relevant files.
 2. Make the smallest complete change.

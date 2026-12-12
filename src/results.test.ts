@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoScenario } from "./domain/sample";
-import { runStressTest, stressKey } from "./mission/stressTest";
+import { runStressTest, stressKey } from "./safety/stressTest";
 import { loadResults, RESULTS_BACKUP_KEY, RESULTS_KEY, saveResults, type SavedStress } from "./results";
 
 const mem = () => { const m = new Map<string, string>(); return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };

@@ -3,7 +3,7 @@ import { analyseEgress, exitClearance, type EgressAnalysis } from "./egress";
 import { area, gap, insideBounds, overlapArea, overlaps, round } from "./geometry";
 import { ZONE_TYPES, type AuditResult, type Category, type Finding, type HabitatScenario, type HabitatZone, type Severity } from "./types";
 
-const CATEGORY_LABEL: Record<Category, string> = {
+export const CATEGORY_LABEL: Record<Category, string> = {
   geometry: "Bounds & overlap",
   space: "Habitable space",
   adjacency: "Neighbour conflicts",
@@ -24,6 +24,17 @@ export function scoreFindings(f: Finding[], a: Assumptions = ASSUMPTIONS): Audit
   });
 }
 export const overallStatus = (f: Finding[]): AuditResult["overallStatus"] => (f.some((x) => x.severity === "error") ? "unsafe" : f.some((x) => x.severity === "warning") ? "caution" : "safe");
+
+// Findings in a category whose categoryMax is 0 ("structure" since M9). They set the overall status like any
+// other finding, but cost no points, so a layout can read UNSAFE at full score — which looks like a scoring
+// bug and is not one (D-044). The score answers "how good is this layout against the scored categories";
+// the status answers "is anything wrong". Every caller that shows a score must show these next to it.
+// Nothing is hidden, removed or downgraded here: this is a view of findings the audit already reports.
+// `<= 0`, not `=== 0`, so this stays the exact complement of scoreFindings' `categoryMax[c] > 0` filter: if the
+// two predicates ever disagree the UI names the wrong findings as unscored, which is worse than either rule.
+export const unscoredFindings = (f: Finding[], a: Assumptions = ASSUMPTIONS): Finding[] => f.filter((x) => (a.categoryMax[x.category] ?? 0) <= 0);
+// The unscored categories actually present, for naming them to the user.
+export const unscoredCategories = (f: Finding[], a: Assumptions = ASSUMPTIONS): Category[] => [...new Set(unscoredFindings(f, a).map((x) => x.category))];
 
 // M9 options for auditing one storey of a multi-storey building (all default off = single-floor behaviour):
 // skipSpace — volume/required-type/sleep/storage rules are checked once for the whole building instead;

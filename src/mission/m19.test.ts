@@ -5,7 +5,7 @@ import { allZones } from "../domain/building";
 import { demoBuilding, demoScenario } from "../domain/sample";
 import type { HabitatScenario } from "../domain/types";
 import { createMission, scenarioTarget } from "./mission";
-import { mostOccupiedRoom, rating, runStressTest, STRESS, STRESS_KINDS, stressProblems, stressTestSteps, windowFor, type StressResult } from "./stressTest";
+import { mostOccupiedRoom, rating, runStressTest, STRESS, STRESS_KINDS, stressProblems, stressTestSteps, windowFor, type StressResult } from "../safety/stressTest";
 import { StressTestPanel } from "../components/StressTestPanel";
 import { perfIt } from "../testing/perf";
 

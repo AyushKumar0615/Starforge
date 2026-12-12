@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { audit } from "./audit";
+import { audit, overallStatus, scoreFindings, unscoredCategories, unscoredFindings } from "./audit";
+import { ASSUMPTIONS } from "./assumptions";
+import { auditBuilding } from "./buildingAudit";
 import { demoScenario } from "./sample";
-import type { HabitatScenario } from "./types";
+import type { Finding, HabitatScenario, Severity } from "./types";
 import { best, perfIt } from "../testing/perf";
 
 const T = new Date("2026-01-01T00:00:00Z");
@@ -114,5 +116,91 @@ describe("performance at the limits", () => {
     const ms = best(() => audit(s, undefined, T), 5);
     expect(r.metrics.reachableZoneCount).toBe(200);
     expect(ms).toBeLessThan(1000); // generous for slow CI; typically well under 100 ms
+  });
+});
+
+// D-044 — the score and the status must not contradict each other silently.
+// `categoryMax.structure` is 0 (since M9), so a structural finding sets the status and costs no points: the
+// audit can report a full score and UNSAFE at once. The scoring is deliberately left as it is; what these
+// tests pin down is that the unscored findings are reported, keep their severity, and are discoverable by
+// every surface that shows a score. Nothing here may be "fixed" by hiding or downgrading a finding.
+describe("unscored findings (D-044)", () => {
+  const T2 = new Date("2026-01-01T00:00:00Z");
+  // The clean demo plus an upper storey whose floor surface collides with the ground floor's clear height
+  // (STR-01, error) and which has no stair or ladder (STR-08, error). Both are category "structure".
+  const withBadStorey = (): HabitatScenario => ({
+    ...fixed(),
+    building: { floors: [{ id: "upper", name: "Upper deck", elevation: 1, clearHeight: 2.2, width: 12, length: 8, zones: [] }], connections: [] },
+  });
+  const f = (ruleId: string, severity: Severity, category: Finding["category"]): Finding =>
+    ({ id: ruleId, ruleId, severity, category, title: ruleId, message: "", recommendation: "", affectedZoneIds: [] });
+
+  it("REGRESSION: a layout can score 100 and still be UNSAFE, and says so", () => {
+    const clean = auditBuilding(fixed(), ASSUMPTIONS, T2);
+    expect(clean.score).toBe(100);
+    expect(clean.overallStatus).toBe("safe");
+    expect(unscoredFindings(clean.findings)).toEqual([]);
+
+    const r = auditBuilding(withBadStorey(), ASSUMPTIONS, T2);
+    const unscored = unscoredFindings(r.findings);
+    expect(r.overallStatus).toBe("unsafe"); // the status reflects the errors
+    expect(r.score).toBe(100); // the score cannot: structure is worth 0 points
+    expect(unscored.map((x) => x.ruleId).sort()).toEqual(["STR-01", "STR-08"]);
+    expect(unscored.every((x) => x.severity === "error")).toBe(true);
+    expect(unscoredCategories(r.findings)).toEqual(["structure"]);
+  });
+
+  it("does not hide, remove or downgrade anything: the unscored findings are still in the result", () => {
+    const r = auditBuilding(withBadStorey(), ASSUMPTIONS, T2);
+    for (const u of unscoredFindings(r.findings)) {
+      const inResult = r.findings.find((x) => x.id === u.id);
+      expect(inResult).toBe(u); // the same object, not a copy with a softened severity
+      expect(inResult!.severity).toBe("error");
+      expect(inResult!.recommendation.length).toBeGreaterThan(0);
+    }
+    expect(r.findings.filter((x) => x.severity === "error").length).toBe(2);
+  });
+
+  it("leaves the existing scoring calculation untouched", () => {
+    const clean = auditBuilding(fixed(), ASSUMPTIONS, T2);
+    const withUnscored = auditBuilding(withBadStorey(), ASSUMPTIONS, T2);
+    // Adding two structural errors changes no scored category and no total.
+    expect(withUnscored.scoreBreakdown).toEqual(clean.scoreBreakdown);
+    expect(withUnscored.score).toBe(clean.score);
+    // And "structure" is still absent from the breakdown, so the bars still sum to the score.
+    expect(withUnscored.scoreBreakdown.map((b) => b.category)).not.toContain("structure");
+    expect(withUnscored.scoreBreakdown.reduce((t, b) => t + b.score, 0)).toBe(withUnscored.score);
+  });
+
+  it("an unscored warning alone leaves CAUTION at a full score", () => {
+    const findings = [f("STR-02", "warning", "structure")];
+    expect(overallStatus(findings)).toBe("caution");
+    expect(scoreFindings(findings).reduce((t, b) => t + b.score, 0)).toBe(100);
+    expect(unscoredFindings(findings)).toHaveLength(1);
+  });
+
+  it("the status never reads safe while an error exists, whatever the category", () => {
+    for (const category of ["geometry", "space", "adjacency", "noise", "egress", "structure"] as const) {
+      expect(overallStatus([f("X-01", "error", category)])).toBe("unsafe");
+      expect(overallStatus([f("X-01", "warning", category)])).toBe("caution");
+      expect(overallStatus([f("X-01", "info", category)])).toBe("safe");
+    }
+  });
+
+  it("is driven by categoryMax, not by the category name", () => {
+    const findings = [f("STR-01", "error", "structure"), f("GEO-01", "error", "geometry")];
+    expect(unscoredFindings(findings).map((x) => x.ruleId)).toEqual(["STR-01"]);
+    // Give structure points and it stops being unscored; take geometry's away and it starts.
+    const scored = { ...ASSUMPTIONS, categoryMax: { ...ASSUMPTIONS.categoryMax, structure: 10 } };
+    expect(unscoredFindings(findings, scored)).toEqual([]);
+    const flipped = { ...ASSUMPTIONS, categoryMax: { ...ASSUMPTIONS.categoryMax, structure: 10, geometry: 0 } };
+    expect(unscoredFindings(findings, flipped).map((x) => x.ruleId)).toEqual(["GEO-01"]);
+  });
+
+  it("reports nothing to show when every finding is scored", () => {
+    const r = audit(demoScenario("t"), undefined, T2); // 3 intentional issues, all in scored categories
+    expect(r.findings.length).toBe(3);
+    expect(unscoredFindings(r.findings)).toEqual([]);
+    expect(unscoredCategories(r.findings)).toEqual([]);
   });
 });

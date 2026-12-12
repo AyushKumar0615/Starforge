@@ -5,7 +5,7 @@ Status: implemented. No new dependency, no backend, no external API, no AI-gener
 ## 1. Use
 After **Run habitat audit**, the audit card shows **Export PDF** and **Export Markdown**. The file is generated in the browser and saved locally as `<layout>-audit-report.pdf` or `.md`. If the layout or thresholds have changed since the audit, the button says so, and the report states it at the top.
 
-## 2. Contents (report format 1.0)
+## 2. Contents (report format 1.2)
 
 | Section | What it shows | Source |
 |---|---|---|

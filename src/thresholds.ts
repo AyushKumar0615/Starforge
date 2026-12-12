@@ -1,6 +1,6 @@
 import { ASSUMPTIONS, type Assumptions } from "./domain/assumptions";
 import { LIMITS_LS, type LifeLimits } from "./sim/lifeSupport";
-import { STRESS, type StressConfig } from "./mission/stressTest";
+import { STRESS, type StressConfig } from "./safety/stressTest";
 
 // EDITABLE SAFETY THRESHOLDS (M21). One place for the numbers the audit, evacuation routes, optimizer, life-support
 // status, missions and the stress test compare against. EVERY value here is a PROTOTYPE ASSUMPTION chosen by the
