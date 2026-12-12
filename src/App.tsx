@@ -67,6 +67,7 @@ import { asNewLayout } from "./optimize/alternatives";
 import { EvidencePanel } from "./components/EvidencePanel";
 import { SitePanel } from "./components/SitePanel";
 import { DiagnosisPanel } from "./components/DiagnosisPanel";
+import { ReliabilityPanel } from "./components/ReliabilityPanel";
 import { projectFootprint, sceneHeightFn, useSite } from "./planet/useSite";
 import { useEvidence } from "./science/useEvidence";
 import { evidenceSectionsForReport } from "./science/report";
@@ -717,7 +718,7 @@ export function App() {
             <span className="legend right" role="status">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} zones reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
           </div>}
         </section>
-        <div className="right-col" hidden={consoleView}>
+        <div className={`right-col tab-${tab}`} hidden={consoleView}>
         {tabBar}
         <aside className="panel right" role="tabpanel" aria-labelledby="tab-inspect" hidden={tab !== "inspect"}>
           {inspected?.kind === "exit" && inspectCommon ? <ExitFacts {...inspectCommon} id={inspected.id} onBack={() => setInspected(null)} />
@@ -766,6 +767,7 @@ export function App() {
           lifeSupport: { source: `life-support sandbox, ${ls.running ? "running" : "paused"} at export`, status: ls.status, readings: ls.readings },
         }} />
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
+        {tab === "mission" && <ErrorBoundary label="Mission reliability" resetKey={json}><ReliabilityPanel project={projectSource.current} destination={env.surroundings} /></ErrorBoundary>}
         <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel project={project} layoutId={project.id} hidden={tab !== "audit"} volume={tab === "audit" && <VolumeBreakdown scenario={project} moduleId={moduleId} />} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} /></ErrorBoundary>
         {tab === "site" && <ErrorBoundary label="Lunar site" resetKey={json}><SitePanel site={site} project={projectSource.current} onPlace={(p) => { site.setPlacement(p); changeEnv({ surroundings: "lunar" }); setViewMode("3d"); setOpened3d(true); }} /></ErrorBoundary>}
         {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}

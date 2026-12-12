@@ -1,3 +1,4 @@
+import { downloadText } from "../report/output";
 import { useEffect, useState } from "react";
 import { floorsOf } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
@@ -16,11 +17,7 @@ import { SYSTEM_LABEL, SYSTEMS } from "../sim/lifeSupport";
 
 type Props = { hidden?: boolean; mission: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void; onLocate?: (zoneId: string) => void };
 // Saves a text file locally (no upload anywhere).
-function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = (name: string, text: string, type: string) => downloadText(name, text, type);
 const fileName = (n: string, ext: string) => `${n.replace(/[^\w-]+/g, "_").slice(0, 60) || "mission"}-report.${ext}`;
 const BADGE = { nominal: "safe", caution: "caution", unsafe: "unsafe" } as const;
 const SPEED_LABEL: Record<number, string> = { 60: "1 min/s", 600: "10 min/s", 3600: "1 h/s", 21600: "6 h/s", 86400: "1 day/s" };

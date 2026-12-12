@@ -1,3 +1,4 @@
+import { downloadText } from "../report/output";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { EVENTS, type SafetyEvent } from "../domain/resilience";
 import type { HabitatScenario } from "../domain/types";
@@ -60,10 +61,9 @@ export function StressTestPanel({ project, profile, environment = "orbit", onRep
   const chosen = rows.find((r) => r.id === selected) ?? null;
   const download = () => {
     if (!report) return;
-    const blob = new Blob([JSON.stringify({ format: "orbital-stress-tests", version: 1, generatedAt: new Date().toISOString(), layout: { id: project.id, name: project.name }, ...report }, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `orbital-stress-tests-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    // The format id keeps its original ORBITAL name (like the storage keys); the file name says HABITERRA.
+    downloadText(`habiterra-stress-tests-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify({ format: "orbital-stress-tests", version: 1, generatedAt: new Date().toISOString(), layout: { id: project.id, name: project.name }, ...report }, null, 2), "application/json");
   };
 
   return <section className="m19-stress" aria-labelledby={`${id}-h`}>
