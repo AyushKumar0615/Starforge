@@ -2,25 +2,28 @@ import type { HabitatScenario } from "./domain/types";
 import { scenarioProblems, withSuffix } from "./domain/validate";
 import { newId as makeId } from "./scenarioOps";
 import { describeMergeNotes, mergeById, type MergeNote } from "./persist/merge";
+import { LATEST_VERSION, migrateScenarios, normalizeZoneText, OLDEST_VERSION } from "./persist/migrations";
 
 // Storage keys keep the original ORBITAL names so layouts saved before the HABITERRA rebrand still load. Do not rename.
 export const STORAGE_KEY = "orbital.layouts";
-// M23: version 2. The layout shape is unchanged, but version-2 files and records may carry the multi-module
-// fields added on 12 Dec 2026 (modules, moduleConnections, coreIsolated, supports, exit hatches/state/kind,
-// door state, equipmentKg). Builds that read only version 1 refuse them instead of loading the core module and
-// writing it back without its modules. Version 1 data is upgraded on read (no field changes are needed).
-export const SCHEMA_VERSION = 2;
-export const OLDEST_SCHEMA = 1;
+// Format history (each step lives in persist/migrations.ts and runs on read, for stored data and imported files):
+//   1 → 2 (M23): multi-module fields (modules, moduleConnections, coreIsolated, supports, exit hatches/state/kind,
+//          door state, equipmentKg). Builds that read only version 1 refuse version 2 instead of loading the core
+//          module and writing it back without its modules. No field changes.
+//   2 → 3: zone ids and names are trimmed and never blank; createdAt/updatedAt are strict ISO 8601.
+// A later format change adds one step to MIGRATIONS; SCHEMA_VERSION follows it automatically.
+export const SCHEMA_VERSION = LATEST_VERSION;
+export const OLDEST_SCHEMA = OLDEST_VERSION;
 export const BACKUP_KEY = "orbital.layouts.unreadable-backup";
-export const V1_BACKUP_KEY = "orbital.layouts.v1-backup";
+// Before older data is first rewritten in the current version, an untouched copy is kept under this key.
+export const backupKeyFor = (version: number) => `orbital.layouts.v${version}-backup`;
+export const V1_BACKUP_KEY = backupKeyFor(1);
 type KV = Pick<Storage, "getItem" | "setItem">;
 
-// Upgrades the scenarios of a version `from` record or file to the current version. Each step is explicit so
-// a later version adds one case here. Returns null for a version this build does not know.
-export function upgradeScenarios(from: unknown, scenarios: unknown[]): unknown[] | null {
-  if (from === SCHEMA_VERSION) return scenarios;
-  if (from === 1) return scenarios; // 1 → 2: no field changes; the new fields are optional and absent in v1 data
-  return null;
+// Upgrades the scenarios of a version `from` record or file to the current version, step by step.
+// Returns null for a version this build does not know.
+export function upgradeScenarios(from: unknown, scenarios: unknown[], newId: () => string = makeId): unknown[] | null {
+  return migrateScenarios(from, scenarios, { newId });
 }
 export const isNewerSchema = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > SCHEMA_VERSION;
 
@@ -68,7 +71,8 @@ export function loadLayouts(storage: KV = localStorage): { scenarios: HabitatSce
   }
   if (st.version !== SCHEMA_VERSION) {
     // First read of older data: keep an untouched copy before any save rewrites it in the new version.
-    try { if (!storage.getItem(V1_BACKUP_KEY)) storage.setItem(V1_BACKUP_KEY, storage.getItem(STORAGE_KEY) ?? ""); } catch { /* best effort */ }
+    const key = backupKeyFor(st.version);
+    try { if (!storage.getItem(key)) storage.setItem(key, storage.getItem(STORAGE_KEY) ?? ""); } catch { /* best effort */ }
   }
   const { scenarios, kept } = st;
   return { scenarios, kept, warning: kept.length ? `${kept.length} saved layout(s) could not be loaded because they fail validation. They are kept unchanged in browser storage and are not deleted by saving.` : undefined };
@@ -99,6 +103,9 @@ export function commitLayouts(base: HabitatScenario[], next: HabitatScenario[], 
   const theirs = st.kind === "ok" ? st.scenarios : base;
   const kept = st.kind === "ok" ? st.kept : [];
   const now = new Date().toISOString();
+  // Zone names and ids are stored trimmed (a blank one gets its type's label or a fresh id), so what is saved
+  // always passes validation on the next read.
+  next = next.map((s) => normalizeZoneText(s, newId));
   const merged = mergeById(base, next, theirs, (s) => ({ ...s, id: newId(), name: withSuffix(s.name, " (conflict copy)"), updatedAt: now }));
   const err = saveLayouts(merged.list, storage, kept);
   if (err) return { ok: false, error: err };

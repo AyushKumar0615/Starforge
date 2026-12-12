@@ -107,13 +107,13 @@ describe("M23 file-format version 2", () => {
     expect(s.m.get(V1_BACKUP_KEY)).toBe(v1);
     commitLayouts(loaded.scenarios, [...loaded.scenarios, layout("b")], s, newId);
     expect(JSON.parse(s.m.get(STORAGE_KEY)!).schemaVersion).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(2);
+    expect(SCHEMA_VERSION).toBe(3);
     loadLayouts(s);
     expect(s.m.get(V1_BACKUP_KEY)).toBe(v1); // the backup is written once
   });
   it("data from a newer version is never overwritten", () => {
     const s = mem();
-    const v3 = JSON.stringify({ schemaVersion: 3, scenarios: [{ future: true }] });
+    const v3 = JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, scenarios: [{ future: true }] });
     s.setItem(STORAGE_KEY, v3);
     const loaded = loadLayouts(s);
     expect(loaded.readOnly).toBe(true);
@@ -122,12 +122,12 @@ describe("M23 file-format version 2", () => {
     expect(r.ok).toBe(false);
     expect(s.m.get(STORAGE_KEY)).toBe(v3);
   });
-  it("imports version 1 and version 2 files and exports version 2", () => {
+  it("imports version 1 and version 2 files and exports the current version", () => {
     const v1 = JSON.stringify({ format: "orbital-layouts", schemaVersion: 1, exportedAt: T, scenarios: [layout("a")] });
     const r1 = parseImport(v1, [], newId);
     expect(r1.ok && ids(r1.added)).toEqual(["a"]);
     const out = JSON.parse(exportJson([demoBuilding()]));
-    expect(out.schemaVersion).toBe(2);
+    expect(out.schemaVersion).toBe(SCHEMA_VERSION);
     const r2 = parseImport(JSON.stringify(out), [], newId);
     expect(r2.ok).toBe(true);
   });

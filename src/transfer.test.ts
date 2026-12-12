@@ -15,7 +15,7 @@ describe("export", () => {
   it("is pretty-printed JSON with format and schema version", () => {
     const text = exportJson([a()], new Date(T));
     expect(text).toContain('\n  "format": "orbital-layouts"');
-    expect(JSON.parse(text)).toMatchObject({ format: "orbital-layouts", schemaVersion: 2, exportedAt: T });
+    expect(JSON.parse(text)).toMatchObject({ format: "orbital-layouts", schemaVersion: 3, exportedAt: T });
   });
   it("names files", () => {
     expect(exportFileName([{ ...a(), name: "Lunar / Outpost #2!" }], new Date(T))).toBe("habiterra-lunar-outpost-2-2026-01-01.json");
@@ -74,7 +74,7 @@ describe("import", () => {
   });
 
   it("rejects unsupported schema versions", () => {
-    expect(err(file([a()], { schemaVersion: 3 }))).toMatch(/newer version of HABITERRA \(format version 3\)/);
+    expect(err(file([a()], { schemaVersion: 4 }))).toMatch(/newer version of HABITERRA \(format version 4\)/);
     expect(err(file([a()], { schemaVersion: 0 }))).toMatch(/Unsupported schema version 0/);
     expect(err(file([a()], { schemaVersion: "1" }))).toMatch(/Unsupported schema version "1"/);
   });
