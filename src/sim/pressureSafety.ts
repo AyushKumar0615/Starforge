@@ -4,7 +4,7 @@ import { allZones, GROUND_ID } from "../domain/building";
 import { CORE, moduleFloorId, modulesOf } from "../domain/modules";
 import type { Finding, HabitatScenario } from "../domain/types";
 import { buildNetwork, hatchOpen, initialAir, linkFlow, nodeValues, zonalFor } from "./atmosphere";
-import { advance, habitatOf, initialState } from "./lifeSupport";
+import { advance, habitatOf, initialState, type Environment } from "./lifeSupport";
 
 export type BoundaryState = "open" | "closed" | "isolated" | "failed" | "leaking";
 export function pressureSafety(s: HabitatScenario) {
@@ -77,7 +77,8 @@ export function pressureSafety(s: HabitatScenario) {
   return { findings, boundaries, zones, net, habitat, ls, air, nodeModules, zoneOf };
 }
 
-export function pressureLoss(s: HabitatScenario, moduleId: string, a: Assumptions = ASSUMPTIONS) {
+// `env` (P0-3): outside pressure (Mars 0.6 kPa) and hull sink of the chosen surroundings (was always "orbit").
+export function pressureLoss(s: HabitatScenario, moduleId: string, a: Assumptions = ASSUMPTIONS, env: Environment = "orbit") {
   const p = pressureSafety(s);
   const breachAt = p.net.hall.get(moduleFloorId(moduleId, GROUND_ID));
   if (breachAt === undefined) return null;
@@ -92,8 +93,8 @@ export function pressureLoss(s: HabitatScenario, moduleId: string, a: Assumption
       const node = net.nodes.findIndex((n) => n.exitId === id);
       return [id, p.nodeModules[node] === moduleId ? { inner: false, outer: value.outer } : value];
     })) : p.air.locks;
-    const reference = advance({ ...p.ls, air: { ...p.air, locks } }, habitat, "orbit", seconds);
-    const result = advance({ ...p.ls, air: { ...p.air, locks, breachAt }, events: { ...p.ls.events, breach: true } }, habitat, "orbit", seconds);
+    const reference = advance({ ...p.ls, air: { ...p.air, locks } }, habitat, env, seconds);
+    const result = advance({ ...p.ls, air: { ...p.air, locks, breachAt }, events: { ...p.ls.events, breach: true } }, habitat, env, seconds);
     return net.nodes.flatMap((n, i) => n.kind === "airlock" ? [] : [{
       name: n.name, moduleId: p.nodeModules[i], pressureZone: p.zoneOf.get(i)!, roomId: n.zoneId,
       pressureKPa: nodeValues(result.air!, net, i).total,

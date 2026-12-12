@@ -8,7 +8,9 @@ import { categoryOf, compareEmergency, EVENTS, type Emergency, type SafetyEvent 
 import { structuralSafety } from "../domain/structuralSafety";
 import type { AuditResult, Finding, HabitatScenario, Point, SafetyCategory, Severity } from "../domain/types";
 import { pressureSafety } from "../sim/pressureSafety";
+import type { Environment } from "../sim/lifeSupport";
 import { NumberField } from "./NumberField";
+import { ASSUMPTIONS } from "../domain/assumptions";
 
 export type SafetyComparison = ReturnType<typeof compareEmergency>;
 const categories: SafetyCategory[] = ["Structural Integrity", "Pressure Integrity", "Emergency Evacuation", "Module Connectivity", "Life Support"];
@@ -31,12 +33,13 @@ type Props = {
   onShow3D: () => void;
   onWalkthrough?: () => void;
   onCompare: (event: Emergency) => void;
+  environment?: Environment; // P0-3: surroundings used by the drill (default orbit)
   onClearComparison: () => void;
   onFinding: (finding: Finding) => void;
   onSupports: (supports: Point[] | undefined) => void;
 };
 
-export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D, onWalkthrough }: Props) {
+export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, environment, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D, onWalkthrough }: Props) {
   const [severity, setSeverity] = useState<Severity | "all">("all");
   const [category, setCategory] = useState<SafetyCategory | "all">("all");
   const [kind, setKind] = useState<SafetyEvent>("primary");
@@ -101,7 +104,7 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
         {categories.map((c) => <button className="btn small" key={c} onClick={() => setCategory(category === c ? "all" : c)} aria-pressed={category === c}>{c}{result ? ` · ${findings.filter((f) => categoryOf(f) === c).length}` : ""}</button>)}
       </div>
       <p className="hint">Summary totals include all layout-audit findings. The filters below show safety-related findings.</p>
-      <p className="hint">Layout score {result ? `${result.score}/100` : "pending"}. Existing rule weights determine the score. New structural, pressure and scenario findings can change safety status and contribute zero points.</p>
+      <p className="hint">Layout score {result ? `${result.score}/100` : "pending"}. Structural, pressure and module findings cost points in the Structure & pressure category, and the score is capped at {ASSUMPTIONS.unsafeScoreCap} while the status is unsafe. Emergency scenario results below change the scenario status, not the layout score.</p>
     </section>
 
     <section>
@@ -188,7 +191,7 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
         <p><b>Recovery</b> {comparison.recovery}</p>
       </>}
     </section>
-    <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId}
+    <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId} environment={environment}
       onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} onWalkthrough={onWalkthrough} />
   </aside>;
 }

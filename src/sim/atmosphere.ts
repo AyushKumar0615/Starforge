@@ -4,7 +4,7 @@ import { storeyVolumes } from "../domain/volume";
 import { allZones, GROUND_ID, servedFloors } from "../domain/building";
 import { doorSegment, exitWall, roomDoors } from "../domain/egress";
 import type { HabitatScenario, ZoneType } from "../domain/types";
-import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
+import { solarHourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
 
 // SPATIAL LIFE SUPPORT (M15, pure, deterministic). A ZONAL model: every room is a well-mixed node, plus one
 // circulation node ("hall") per storey for the floor space outside rooms. Nodes are linked through each room's
@@ -253,7 +253,7 @@ export function zonalFor(net: Network): Zonal {
       }
       if (m18) for (const i of net.airlocks!) if (hatchOpen(air, net.nodes[i].exitId!, "outer")) vent(i, PHYS.hatchM2);
       // Heat per node: crew, equipment and hull shares by volume, ducted thermal control towards the set point.
-      const out = outsideTempC(env, hourOf(s)), tcap = thermalCapacityW(h), therm = isRunning(s, "thermal");
+      const out = outsideTempC(env, solarHourOf(s, env)), tcap = thermalCapacityW(h), therm = isRunning(s, "thermal");
       // M18: running equipment heats its own room (cold plates take most of it while thermal control runs);
       // the rest of the load (base, lighting) is spread by volume. Air-side control needs the ducts (fans).
       const local = m18 ? net.nodes.map(() => 0) : null;

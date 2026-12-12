@@ -162,7 +162,8 @@ describe("M18 life support: equipment state drives the air", () => {
     expect((x.ls!.failed ?? []).length).toBeGreaterThan(0);
   });
   it("power failure propagates: no generation drains the battery, systems are shed, and the shed equipment stops producing", () => {
-    const m = make({ days: 10 }), s = start(m, 6 * H);
+    // P0-3: a lunar site now stores energy for its ≈ 14.8-day night, so this runs on Mars (24 h store, as every site before P0).
+    const m = make({ days: 10, dest: "mars" }), s = start(m, 6 * H);
     const x = advanceMission(m, applyAction(m, s, { type: "experiment", event: "power", on: true }), D); // the battery is empty within ≈ 12 h
     expect(x.outcome).toBe("running");
     expect(x.ls!.shed.length).toBeGreaterThan(0);

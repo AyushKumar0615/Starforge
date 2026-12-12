@@ -12,10 +12,10 @@ const CATEGORY_LABEL: Record<Category, string> = {
   adjacency: "Neighbour conflicts",
   noise: "Noise separation",
   egress: "Emergency egress",
-  structure: "Floors & vertical links",
+  structure: "Structure & pressure",
 };
 
-// Score per category from findings. Categories with max 0 (structure) are not scored and not listed.
+// Score per category from findings. A category with max 0 is not scored and not listed.
 export function scoreFindings(f: Finding[], a: Assumptions = ASSUMPTIONS): AuditResult["scoreBreakdown"] {
   return (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => a.categoryMax[c] > 0).map((c) => {
     const mine = f.filter((x) => x.category === c);
@@ -27,6 +27,16 @@ export function scoreFindings(f: Finding[], a: Assumptions = ASSUMPTIONS): Audit
   });
 }
 export const overallStatus = (f: Finding[]): AuditResult["overallStatus"] => (f.some((x) => x.severity === "error") ? "unsafe" : f.some((x) => x.severity === "warning") ? "caution" : "safe");
+
+// P0-1: the one place where findings become score + status. The score is the category sum, capped at
+// `unsafeScoreCap` while any error makes the status unsafe, so the headline number cannot look acceptable
+// for an unsafe layout. Every audit path (single floor, building, modules, building + safety) uses this.
+export function summarise(f: Finding[], a: Assumptions = ASSUMPTIONS): Pick<AuditResult, "overallStatus" | "score" | "scoreBreakdown" | "scoreCappedFrom"> {
+  const scoreBreakdown = scoreFindings(f, a), status = overallStatus(f);
+  const sum = scoreBreakdown.reduce((t, b) => t + b.score, 0);
+  const capped = status === "unsafe" && sum > a.unsafeScoreCap;
+  return { overallStatus: status, score: capped ? a.unsafeScoreCap : sum, scoreBreakdown, ...(capped ? { scoreCappedFrom: sum } : {}) };
+}
 
 // M9 options for auditing one storey of a multi-storey building (all default off = single-floor behaviour):
 // skipSpace — volume/required-type/sleep/storage rules are checked once for the whole building instead;
@@ -159,16 +169,12 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
         f.push(finding("EGR-02", "error", "egress", [z], `${z.name} obstructs the exit`, `${z.name} intrudes into the ${a.exitClearanceDepth} m keep-clear area in front of the exit.`, `Move ${z.name} out of the shaded exit clearance area.`, { overlapM2: round(overlapArea(z.rect, c)), clearanceDepthM: a.exitClearanceDepth }));
   }
 
-  const scoreBreakdown = scoreFindings(f, a);
-
   // Sum of clipped zone areas minus pairwise overlaps (exact unless three zones overlap one spot).
   const clipped = s.zones.reduce((t, z) => t + overlapArea(z.rect, { x: 0, y: 0, width: W, length: L }), 0);
   const occupiedArea = round(clipped - pairs(s.zones).reduce((t, [x, y]) => t + overlapArea(x.rect, y.rect), 0));
 
   return {
-    overallStatus: overallStatus(f),
-    score: scoreBreakdown.reduce((t, b) => t + b.score, 0),
-    scoreBreakdown,
+    ...summarise(f, a),
     findings: f,
     metrics: { totalFloorArea: round(floorArea(s.habitat)), occupiedArea, areaPerCrewMember: round(floorArea(s.habitat) / s.crewSize), volumePerCrewMember: volumePerCrew, reachableZoneCount: eg.reachable.size, totalZoneCount: s.zones.length },
     routes: eg.routes,

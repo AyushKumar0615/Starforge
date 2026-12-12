@@ -1,3 +1,4 @@
+import type { Environment } from "../sim/lifeSupport";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { Emergency } from "../domain/resilience";
 import { EVENTS } from "../domain/resilience";
@@ -48,8 +49,8 @@ function Trend({ history, metric, roomId, frame }: { history: DrillFrame[]; metr
   </figure>;
 }
 
-export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOverlay, onLocate, onShow3D, onWalkthrough }: {
-  project: HabitatScenario; event: Emergency; disabled: boolean; selectedId: string | null;
+export function EmergencyDrillPanel({ project, event, disabled, selectedId, environment, onOverlay, onLocate, onShow3D, onWalkthrough }: {
+  project: HabitatScenario; event: Emergency; disabled: boolean; selectedId: string | null; environment?: Environment;
   onOverlay: (overlay: DrillOverlay | null) => void; onLocate: (id: string) => void; onShow3D: () => void;
   onWalkthrough?: () => void; // opens the 3D evacuation walk-through (crew agents, blocked exits, what-if exit)
 }) {
@@ -61,7 +62,7 @@ export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOv
   const [inspectRoom, setInspectRoom] = useState("");
   const [metric, setMetric] = useState<Metric>("tox");
   const rooms = useMemo(() => drillRooms(project), [project]);
-  const active = session?.drill.project === project ? session : null;
+  const active = session?.drill.project === project && session.drill.env === (environment ?? "orbit") ? session : null;
   const frame = useMemo(() => active ? drillFrame(active.drill, active.run) : null, [active]);
   const inspectId = rooms.find((r) => r.id === inspectRoom)?.id ?? rooms.find((r) => r.id === selectedId)?.id ?? event.zoneIds?.[0] ?? rooms[0]?.id ?? "";
   const inspected = frame?.rooms.find((r) => r.id === inspectId);
@@ -89,7 +90,7 @@ export function EmergencyDrillPanel({ project, event, disabled, selectedId, onOv
     const chosen = rooms.filter((r) => startingRooms.includes(r.id));
     const pool = chosen.length ? chosen : rooms;
     const assignments = Array.from({ length: project.crewSize }, (_, i) => pool[i % pool.length]?.id ?? "");
-    const drill = prepareDrill(project, { event, minutes, assignments, batteryPercent: event.kind === "power" ? batteryPercent : undefined });
+    const drill = prepareDrill(project, { event, minutes, assignments, batteryPercent: event.kind === "power" ? batteryPercent : undefined, environment });
     setSession({ drill, run: drill.initial, history: [drillFrame(drill, drill.initial)] });
     setPlaying(true);
   };

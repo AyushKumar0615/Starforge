@@ -1,26 +1,56 @@
-import { GROUND_ID } from "../domain/building";
+import { allZones, GROUND_ID } from "../domain/building";
 import { analyseModuleEgress } from "../domain/moduleEgress";
 import { connectionGeometry, moduleGraph, modulesOf } from "../domain/modules";
+import { structuralSafety } from "../domain/structuralSafety";
+import { pressureSafety } from "../sim/pressureSafety";
+import { SYSTEM_ROOM } from "../sim/atmosphere";
+import { SYSTEMS } from "../sim/lifeSupport";
 import { overlapArea, overlaps, round } from "../domain/geometry";
 import { optimizationContext, optimizationProject } from "./moduleContext";
 import { audit } from "../domain/audit";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
-import { analyseEgress, type EgressAnalysis } from "../domain/egress";
-import type { AuditResult, HabitatScenario } from "../domain/types";
+import { analyseEgress, roomDoors, type EgressAnalysis } from "../domain/egress";
+import type { AuditResult, Finding, HabitatScenario } from "../domain/types";
 import { scenarioProblems } from "../domain/validate";
 import { evaluate, type Metrics } from "./metrics";
 
 // SAFETY GATE (ORBITAL 2.1, M2). Hard constraints: a candidate that fails any of these is rejected
 // outright. They are never weighed against efficiency.
 
-export type Evaluation = { scenario: HabitatScenario; audit: AuditResult; egress: EgressAnalysis; metrics: Metrics; networkRoutes?: AuditResult["routes"]; networkEvacuation?: EgressAnalysis["evacuation"] };
+// `safety` (P0-2): project-level findings the single-floor audit cannot see: structural screening (STR-09…14),
+// pressure boundaries (PRE-*, when hatches or junction states are configured, as in auditBuilding) and a
+// life-support placement signature. The gate never trades any of them for efficiency.
+export type SafetyView = { findings: Finding[]; lifeSupport: string };
+export type Evaluation = { scenario: HabitatScenario; audit: AuditResult; egress: EgressAnalysis; metrics: Metrics; networkRoutes?: AuditResult["routes"]; networkEvacuation?: EgressAnalysis["evacuation"]; safety: SafetyView };
+
+// Which room holds each life-support system (the zonal model's rule: the first room of the system's type,
+// atmosphere.ts SYSTEM_ROOM), with that room's volume inputs and whether its door/duct link stays open.
+// The zonal model depends on these, not on room positions, so an unchanged signature means unchanged life support.
+export function lifeSupportSignature(project: HabitatScenario): string {
+  const zones = allZones(project);
+  return JSON.stringify(SYSTEMS.map((k) => {
+    const z = zones.find((q) => q.type === SYSTEM_ROOM[k]);
+    if (!z) return [k, null];
+    const doors = roomDoors(z);
+    const open = !doors.length || doors.some((d) => !d.state || ["normal", "open"].includes(d.state));
+    return [k, z.id, [z.rect.width, z.rect.length].sort((p, q) => p - q), open];
+  }));
+}
+
+export function safetyView(project: HabitatScenario, a: Assumptions = ASSUMPTIONS): SafetyView {
+  const pressureConfigured = modulesOf(project).some((m) => m.exits.some((e) => e.hatches)) || project.moduleConnections?.some((c) => c.state === "failed" || c.state === "open");
+  return {
+    findings: [...structuralSafety(project, a).findings, ...(pressureConfigured ? pressureSafety(project).findings : [])],
+    lifeSupport: lifeSupportSignature(project),
+  };
+}
 
 export function evaluateFull(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): Evaluation {
   const context = optimizationContext(s);
   if (!context) {
     const egress = analyseEgress(s, a);
     const result = audit(s, a, new Date(0), egress);
-    return { scenario: s, audit: result, egress, metrics: evaluate(s, a, { audit: result, egress }) };
+    return { scenario: s, audit: result, egress, metrics: evaluate(s, a, { audit: result, egress }), safety: safetyView(s, a) };
   }
 
   const project = optimizationProject(s);
@@ -46,7 +76,7 @@ export function evaluateFull(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): 
   const groupEstimateS = networkRoutes.length && [...network.values()].every((m) => !m.unreachable.length) ? round(a.responseTime + longestTimeS + (project.crewSize - 1) * a.exitHeadway) : null;
   const networkEvacuation = { longestRouteM, longestTimeS, groupEstimateS };
   const metrics = evaluate(s, a, { audit: result, egress: { ...egress, evacuation: networkEvacuation } });
-  return { scenario: s, audit: result, egress, metrics, networkRoutes, networkEvacuation };
+  return { scenario: s, audit: result, egress, metrics, networkRoutes, networkEvacuation, safety: safetyView(project, a) };
 }
 
 const routeRank = (e: Evaluation, zoneId: string) => {
@@ -80,6 +110,13 @@ export function gate(before: Evaluation, after: Evaluation, strictEvacuation: bo
   for (const id of errIds(after)) if (!was.has(id)) reasons.push(`new error ${id}`);
   for (const [rule, size] of Object.entries(after.metrics.violationSizes))
     if (/^(GEO|EGR-0[1238])/.test(rule) && size > (before.metrics.violationSizes[rule] ?? 0) + EPS) reasons.push(`${rule} grows`);
+
+  // P0-2 structural, pressure and life-support invariants (never traded for score): no new error or warning,
+  // no finding gets more severe, and every life-support system stays in the same, still ventilated, room.
+  const rank = { info: 0, warning: 1, error: 2 } as const;
+  const prior = new Map(before.safety.findings.map((f) => [f.id, rank[f.severity]]));
+  for (const f of after.safety.findings) if (f.severity !== "info" && rank[f.severity] > (prior.get(f.id) ?? 0)) reasons.push(`new ${f.severity} ${f.id}`);
+  if (after.safety.lifeSupport !== before.safety.lifeSupport) reasons.push("changes life-support equipment rooms");
 
   // Evacuation access: no zone's route may get worse (clear → narrow → none). Covers newly blocked doors.
   for (const z of b.zones) if (routeRank(after, z.id) < routeRank(before, z.id)) reasons.push(`worsens ${z.name}'s evacuation route`);

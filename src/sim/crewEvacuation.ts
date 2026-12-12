@@ -58,7 +58,7 @@ export function planEvacuation(layout: HabitatScenario, assignments: string[], a
     options.sort((p, q) => p.time - q.time);
     options.push({ id: JSON.stringify([destination.id, exit.id]), label: "Emergency exit", at: exit.position, floorId: last!.floorId,
       moduleId: destination.id, time: duration, rate: a.drill.exitPeoplePerS });
-    return { index, roomId, time: a.drill.responseS + options[0].time, options, next: 0, delay: 0 };
+    return { index, roomId, time: a.responseTime + options[0].time, options, next: 0, delay: 0 };
   });
   const pending = crew.filter((c) => c.options.length);
   // Process arrivals in time order, with stable crew ordering for simultaneous arrivals.
@@ -73,7 +73,7 @@ export function planEvacuation(layout: HabitatScenario, assignments: string[], a
     gates.set(gate.id, queue);
     member.delay += end - member.time;
     const next = member.options[member.next];
-    member.time = next ? a.drill.responseS + next.time + member.delay : end;
+    member.time = next ? a.responseTime + next.time + member.delay : end;
     if (next) pending.push(member);
   }
   return { paths, crew: crew.map(({ roomId, time }) => ({ roomId, finishS: time })),
