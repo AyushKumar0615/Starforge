@@ -1,3 +1,4 @@
+import { habitatOf } from "../sim/lifeSupport";
 import { ACTIVITY_LABEL, type Activity } from "./crew";
 import { DESTINATION_LABEL, missionClock, SCENARIO_LABEL, type Mission } from "./mission";
 
@@ -6,6 +7,7 @@ import { DESTINATION_LABEL, missionClock, SCENARIO_LABEL, type Mission } from ".
 
 export type Report = {
   name: string; model: "M13" | "M14" | "M15"; destination: string; crew: number; durationDays: number; scenario: string; seed: number;
+  habitat?: { modules: number; cylinders: number; pressurizedM3: number };
   outcome: string; elapsed: string; opsHours: number;
   objectives: { label: string; status: string; detail: string }[]; objectivesMet: number;
   unsafeShare: number; cautionShare: number | null; lowestHealth: number; finalHealth: number;
@@ -29,6 +31,7 @@ export function missionReport(m: Mission): Report {
   const firstAction = at === null ? undefined : s.log.find((l) => l.kind === "action" && l.t >= at);
   return {
     name: m.name, model: m.ops?.spatial ? "M15" : m.ops ? "M14" : "M13", destination: DESTINATION_LABEL[m.destination], crew: m.crew, durationDays: m.durationDays, scenario: SCENARIO_LABEL[m.emergency.kind], seed: m.seed,
+    habitat: { modules: 1 + (m.layout.modules?.length ?? 0), cylinders: Number(m.layout.habitat.shape === "cylinder") + (m.layout.modules?.filter((module) => module.habitat.shape === "cylinder").length ?? 0), pressurizedM3: r1(habitatOf(m.layout).volumeM3) },
     outcome: s.outcome === "running" ? "in progress" : s.outcome, elapsed: missionClock(s.t), opsHours: r1(ops / 3600),
     objectives: s.objectives.map((o) => ({ label: o.label, status: o.status, detail: o.detail })), objectivesMet: s.objectives.filter((o) => o.status === "met").length,
     unsafeShare: ops ? s.unsafeSeconds / ops : 0, cautionShare: st && ops ? st.cautionS / ops : null, lowestHealth: r1(s.lowestHealth), finalHealth: r1(s.health),
@@ -53,6 +56,7 @@ export function reportMarkdown(r: Report): string {
     `- Objectives met: ${r.objectivesMet}/${r.objectives.length}`, "",
     "## Objectives", ...r.objectives.map((o) => `- [${o.status === "met" ? "x" : " "}] ${o.label} (${o.status}${o.detail ? `: ${o.detail}` : ""})`), "",
     "## Life support",
+    ...(r.habitat ? [`- Habitat: ${r.habitat.modules} modules · ${r.habitat.cylinders} cylindrical · ${r.habitat.pressurizedM3} m³ pressurized internal volume`] : []),
     `- Time unsafe: ${pct(r.unsafeShare)} · in caution: ${pct(r.cautionShare)}`,
     r.peaks ? `- Extremes${r.peaks.sampled ? " (from 30-min samples)" : ""}: O₂ min ${r.peaks.o2Min} kPa · CO₂ max ${r.peaks.co2Max} kPa · pressure min ${r.peaks.pressureMin} kPa · temperature ${r.peaks.tempMin}–${r.peaks.tempMax} °C` : "- Extremes: n/a (operations not started)",
     `- Crew health (simulated): lowest ${r.lowestHealth} %, final ${r.finalHealth} %`, "",

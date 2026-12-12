@@ -1,3 +1,4 @@
+import { contains, radialPoint } from "./domain/envelope";
 import { ASSUMPTIONS } from "./domain/assumptions";
 import { analyseEgress, defaultDoor, exitClearance, exitWall } from "./domain/egress";
 import { overlaps } from "./domain/geometry";
@@ -14,8 +15,7 @@ export function blankScenario(): HabitatScenario {
 }
 
 // Exit as (wall, offset of its centre along that wall), clamped so the opening stays on the wall.
-export function exitSpec(s: HabitatScenario) {
-  const e = s.exits[0];
+export function exitSpec(s: HabitatScenario, e = s.exits[0] ?? { id: "", position: { x: 0, y: s.habitat.length / 2 }, width: Math.min(1, s.habitat.length) }) {
   const wall = exitWall(e, s.habitat.width, s.habitat.length);
   return { wall, offset: wall === "west" || wall === "east" ? e.position.y : e.position.x, width: e.width };
 }
@@ -26,7 +26,8 @@ export function placeExit(s: HabitatScenario, wall: Wall, offset: number, width:
   const w = Math.min(width, wallLen);
   const o = Math.min(Math.max(offset, w / 2), wallLen - w / 2);
   const position = { west: { x: 0, y: o }, east: { x: W, y: o }, north: { x: o, y: 0 }, south: { x: o, y: L } }[wall];
-  return [{ id: s.exits[0]?.id ?? "exit-1", position, width: w }];
+  const angle = { east: 0, south: Math.PI / 2, west: Math.PI, north: -Math.PI / 2 }[wall];
+  return [{ ...s.exits[0], id: s.exits[0]?.id ?? "exit-1", position: s.habitat.shape === "cylinder" ? radialPoint(s.habitat, angle) : position, width: w }, ...s.exits.slice(1)];
 }
 
 // Placement preference: spots along the habitat walls first (keeps the centre open as a corridor),
@@ -41,7 +42,7 @@ export function addZone(s: HabitatScenario, type: ZoneType, avoid: Rect[] = []):
   const [w, l] = ZONE_META[type].size;
   const { width: W, length: L } = s.habitat;
   const step = ASSUMPTIONS.gridStep;
-  const blocked = [...s.zones.map((z) => z.rect), ...s.exits.map((e) => exitClearance(e, W, L)), ...avoid];
+  const blocked = [...s.zones.map((z) => z.rect), ...s.exits.map((e) => exitClearance(e, W, L, ASSUMPTIONS, s.habitat.shape)), ...avoid];
   const n = s.zones.filter((z) => z.type === type).length;
   const id = newId();
   const withZone = (rect: Rect, side: Side): HabitatScenario => ({ ...s, zones: [...s.zones, { id, type, name: ZONE_META[type].label + (n ? ` ${n + 1}` : ""), rect, door: defaultDoor(rect, side) }] });
@@ -62,7 +63,7 @@ export function addZone(s: HabitatScenario, type: ZoneType, avoid: Rect[] = []):
   const wallGap = (r: Rect) => Math.min(r.x, r.y, W - r.x - r.width, L - r.y - r.length);
   spots.sort((p, q) => wallGap(p) - wallGap(q)); // stable: row-major within equal wall distance
   for (const r of spots) {
-    if (blocked.some((b) => overlaps(b, r))) continue;
+    if (!contains(s.habitat, r) || blocked.some((b) => overlaps(b, r))) continue;
     for (const side of sidesFacingCentre(r)) {
       if (++tries > maxTries) return { id, scenario: fallback! };
       const next = withZone(r, side);
@@ -73,5 +74,5 @@ export function addZone(s: HabitatScenario, type: ZoneType, avoid: Rect[] = []):
       if (score > fallbackScore) { fallback = next; fallbackScore = score; }
     }
   }
-  return { id, scenario: fallback ?? withZone({ x: 0, y: 0, width: Math.min(w, W), length: Math.min(l, L) }, "south") };
+  return { id, scenario: fallback ?? (s.habitat.shape === "cylinder" ? s : withZone({ x: 0, y: 0, width: Math.min(w, W), length: Math.min(l, L) }, "south")) };
 }

@@ -14,7 +14,7 @@ import type { HabitatScenario, Point, VerticalConnection } from "./types";
 //    passages and blocked doors are found exactly as on a single floor.
 // Elevators and utility shafts are obstacles, never routes. Same limits as egress.ts (no congestion, smoke…).
 
-export type Leg = { floorId: string; points: Point[] };
+export type Leg = { floorId: string; points: Point[]; moduleId?: string; via?: string };
 export type BuildingEgress = {
   floors: Map<string, EgressAnalysis>;
   landingCost: Map<string, number>; // `${connectionId}@${floorId}` → metres to the exterior exit (Infinity = none)
@@ -41,10 +41,10 @@ const remember = <T,>(m: Map<string, T>, k: string, make: () => T): T => {
   return v;
 };
 
-export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): BuildingEgress {
+export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, groundPortals: Portal[] = []): BuildingEgress {
   if (!isMultiFloor(s) && !s.building?.connections.length) {
-    const eg = analyseEgress(s, a);
-    return { floors: new Map([[GROUND_ID, eg]]), landingCost: new Map(), chains: new Map(eg.routes.map((r) => [r.zoneId, [{ floorId: GROUND_ID, points: r.points }]])), disconnectedFloors: [], unreachable: [...eg.unreachable.keys()].map((zoneId) => ({ floorId: GROUND_ID, zoneId })), evacuation: eg.evacuation };
+    const eg = analyseEgress(s, a, { portals: groundPortals });
+    return { floors: new Map([[GROUND_ID, eg]]), landingCost: new Map(), chains: new Map(eg.routes.map((r) => [r.zoneId, [{ floorId: GROUND_ID, points: r.points, via: r.via }]])), disconnectedFloors: [], unreachable: [...eg.unreachable.keys()].map((zoneId) => ({ floorId: GROUND_ID, zoneId })), evacuation: eg.evacuation };
   }
   const fs = floorsOf(s);
   const conns = s.building!.connections;
@@ -58,12 +58,16 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
   const keyOf = new Map<string, string>();
   for (const f of fs) {
     const v = floorScenario(s, f.id);
-    const base = JSON.stringify([v.habitat, v.exits, v.zones, blockersOn(f.id), a === ASSUMPTIONS ? 0 : a]);
+    const external = f.isGround ? groundPortals.filter((p) => Number.isFinite(p.cost)) : [];
+    const base = JSON.stringify([external, v.habitat, v.exits, v.zones, blockersOn(f.id), a === ASSUMPTIONS ? 0 : a]);
     keyOf.set(f.id, base);
     runs.set(f.id, remember(runCache, base + JSON.stringify(escapeOn(f.id).map((c) => [c.id, c.rect])), () => {
       const grid = buildGrid(v, a, blockersOn(f.id));
       const targets = new Map<string, { cells: number[]; run: ReturnType<typeof shortestPaths> }>();
-      if (grid.exitCells.length) targets.set(EXIT, { cells: grid.exitCells, run: shortestPaths(grid, grid.free, grid.exitCells) });
+      const terminalCosts = new Map(grid.exitCells.map((k) => [k, 0]));
+      for (const p of external) for (const k of rectCells(grid, p.rect)) terminalCosts.set(k, Math.min(terminalCosts.get(k) ?? Infinity, p.cost));
+      const terminals = [...terminalCosts.keys()];
+      if (terminals.length) targets.set(EXIT, { cells: terminals, run: shortestPaths(grid, grid.free, terminals, (k) => terminalCosts.get(k)!) });
       for (const c of escapeOn(f.id)) {
         const cells = rectCells(grid, c.rect);
         if (cells.length) targets.set(c.id, { cells, run: shortestPaths(grid, grid.free, cells) });
@@ -104,6 +108,7 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
   const floors = new Map<string, EgressAnalysis>();
   for (const f of fs) {
     const portals: Portal[] = escapeOn(f.id).map((c) => ({ id: c.id, rect: c.rect, cost: cost.get(key(c.id, f.id)) ?? Infinity }));
+    if (f.isGround) portals.push(...groundPortals);
     floors.set(f.id, remember(egressCache, keyOf.get(f.id)! + JSON.stringify(portals), () => analyseEgress(floorScenario(s, f.id), a, { portals, blockers: blockersOn(f.id) })));
   }
 
@@ -121,7 +126,7 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
   const chains = new Map<string, Leg[]>();
   for (const [floorId, eg] of floors)
     for (const r of eg.routes) {
-      const legs: Leg[] = [{ floorId, points: r.points }];
+      const legs: Leg[] = [{ floorId, points: r.points, via: groundPortals.some((p) => p.id === r.via) ? r.via : undefined }];
       let at = r.via ? key(r.via, floorId) : null, guard = 0;
       while (at && guard++ < 1000) {
         const nx = next.get(at);
@@ -131,8 +136,11 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
           const p = pathBetween(f, c, EXIT);
           const e = runs.get(f)!.grid;
           const last = p.length ? p[p.length - 1] : null;
-          const out = last && e.exitCells.length ? [...e.exitPoint.values()].reduce((m, q) => (Math.hypot(q.x - last.x, q.y - last.y) < Math.hypot(m.x - last.x, m.y - last.y) ? q : m)) : null;
-          legs.push({ floorId: f, points: out ? [...p, out] : p });
+          const out = last ? e.exitPoint.get(e.exitCells.find((k) => { const p = cellCentre(e, k); return p.x === last.x && p.y === last.y; }) ?? -1) : null;
+          const terminal = last && !out && f === GROUND_ID
+            ? groundPortals.filter((portal) => Number.isFinite(portal.cost) && last.x >= portal.rect.x && last.x <= portal.rect.x + portal.rect.width && last.y >= portal.rect.y && last.y <= portal.rect.y + portal.rect.length).sort((a, b) => a.cost - b.cost)[0]
+            : undefined;
+          legs.push({ floorId: f, points: out ? [...p, out] : p, via: terminal?.id });
           break;
         }
         const [c2, f2] = nx.split("@");
@@ -144,8 +152,8 @@ export function analyseBuildingEgress(s: HabitatScenario, a: Assumptions = ASSUM
       const merged: Leg[] = [];
       for (const l of legs) {
         const prev = merged[merged.length - 1];
-        if (prev && prev.floorId === l.floorId) prev.points = [...prev.points, ...l.points];
-        else merged.push({ floorId: l.floorId, points: [...l.points] });
+        if (prev && prev.floorId === l.floorId) { prev.points = [...prev.points, ...l.points]; prev.via = l.via; }
+        else merged.push({ ...l, points: [...l.points] });
       }
       chains.set(r.zoneId, merged.filter((l) => l.points.length));
     }

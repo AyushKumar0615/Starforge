@@ -51,7 +51,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
     const e = f.evidence ?? {};
     switch (f.ruleId) {
       case "GEO-01": add(f.ruleId, num(e.outsideM2)); break;
-      case "GEO-02": case "EGR-02": add(f.ruleId, num(e.overlapM2)); break;
+      case "GEO-02": case "EGR-02": case "EGR-08": add(f.ruleId, num(e.overlapM2)); break;
       case "NOISE-01": add(f.ruleId, (num(e.targetM) - num(e.gapM)) / num(e.targetM)); break;
       case "ADJ-01": add(f.ruleId, (num(e.thresholdM) - num(e.gapM)) / num(e.thresholdM)); break;
       case "CREW-01": add(f.ruleId, (num(e.targetM2) - num(e.sleepAreaM2)) / num(e.targetM2)); break;
@@ -63,7 +63,7 @@ export function evaluate(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, preco
       default: add(f.ruleId, 1); // EGR-01, EGR-03: no natural size; count
     }
   }
-  const errorSize = round((sizes["GEO-01"] ?? 0) + (sizes["GEO-02"] ?? 0) + (sizes["EGR-02"] ?? 0));
+  const errorSize = round((sizes["GEO-01"] ?? 0) + (sizes["GEO-02"] ?? 0) + (sizes["EGR-02"] ?? 0) + (sizes["EGR-08"] ?? 0));
   const warningSize = round(result.findings.filter((f) => f.severity === "warning").reduce((t, f, i, all) => (all.findIndex((x) => x.ruleId === f.ruleId) === i ? t + (sizes[f.ruleId] ?? 0) : t), 0));
 
   // ---- E: evacuation ----

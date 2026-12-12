@@ -1,3 +1,4 @@
+import { contains } from "../domain/envelope";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import type { Door, HabitatScenario, HabitatZone, Rect, Side } from "../domain/types";
 
@@ -22,11 +23,12 @@ export function rotateZone(z: HabitatZone, a: Assumptions = ASSUMPTIONS): Habita
   const { x, y, width: W, length: L } = z.rect;
   const cx = x + W / 2, cy = y + L / 2;
   const rect: Rect = { x: snap(cx - L / 2, a.gridStep), y: snap(cy - W / 2, a.gridStep), width: L, length: W };
-  if (!z.door) return { ...z, rect };
-  const o = z.door.offset;
-  // north (o, 0) → east offset o; east (W, o) → south offset L − o; south (o, L) → west offset o; west (0, o) → north offset L − o.
-  const offset = z.door.side === "east" || z.door.side === "west" ? L - o : o;
-  return { ...z, rect, door: { ...z.door, side: CW[z.door.side], offset } }; // keeps width/state (M11)
+  const turn = (door: Door): Door => ({
+    ...door,
+    side: CW[door.side],
+    offset: door.side === "east" || door.side === "west" ? L - door.offset : door.offset,
+  });
+  return { ...z, rect, ...(z.door ? { door: turn(z.door) } : {}), ...(z.additionalDoors ? { additionalDoors: z.additionalDoors.map(turn) } : {}) };
 }
 
 // Exchange the centres of two zones (each snapped to the grid); each keeps its size and door.
@@ -39,7 +41,7 @@ function swapZones(p: HabitatZone, q: HabitatZone, a: Assumptions): [HabitatZone
 export function applyMove(s: HabitatScenario, m: Move, a: Assumptions = ASSUMPTIONS): HabitatScenario {
   const zones = s.zones.map((z): HabitatZone => {
     if (m.kind === "move" && z.id === m.zoneId) return { ...z, rect: { ...z.rect, x: m.x, y: m.y } };
-    if (m.kind === "door" && z.id === m.zoneId) return { ...z, door: { ...(z.door?.width !== undefined ? { width: z.door.width } : {}), ...(z.door?.state ? { state: z.door.state } : {}), ...m.door } }; // keeps width/state (M11)
+    if (m.kind === "door" && z.id === m.zoneId) return { ...z, door: { ...z.door, ...m.door } }; // keeps width/state (M11)
     if (m.kind === "rotate" && z.id === m.zoneId) return rotateZone(z, a);
     return z;
   });
@@ -50,7 +52,6 @@ export function applyMove(s: HabitatScenario, m: Move, a: Assumptions = ASSUMPTI
   return { ...s, zones };
 }
 
-const inside = (r: Rect, W: number, L: number) => r.x >= -1e-9 && r.y >= -1e-9 && r.x + r.width <= W + 1e-9 && r.y + r.length <= L + 1e-9;
 const SIDES: Side[] = ["north", "east", "south", "west"];
 const STEPS = [0.5, 1, 2, 3];
 const SWAP_PARTNERS = 8;
@@ -67,7 +68,7 @@ export function generateMoves(s: HabitatScenario, opts: MoveOptions, focusIds?: 
   const push = (m: Move) => { const k = JSON.stringify(m); if (!seen.has(k)) { seen.add(k); out.push(m); } };
   for (const z of focus) {
     const r = z.rect;
-    if (opts.allowDoor)
+    if (opts.allowDoor && !z.additionalDoors?.length)
       for (const side of SIDES) {
         const len = side === "north" || side === "south" ? r.width : r.length;
         for (const f of [0.5, 0.25, 0.75]) {
@@ -82,10 +83,10 @@ export function generateMoves(s: HabitatScenario, opts: MoveOptions, focusIds?: 
       targets.push([0, r.y], [W - r.width, r.y], [r.x, 0], [r.x, L - r.length]); // against each wall
       for (const [x, y] of targets) {
         const t = { x: snap(x, a.gridStep), y: snap(y, a.gridStep) };
-        if ((t.x !== r.x || t.y !== r.y) && inside({ ...r, ...t }, W, L)) push({ kind: "move", zoneId: z.id, ...t });
+        if ((t.x !== r.x || t.y !== r.y) && contains(s.habitat, { ...r, ...t })) push({ kind: "move", zoneId: z.id, ...t });
       }
     }
-    if (opts.allowRotate && r.width !== r.length && inside(rotateZone(z, a).rect, W, L)) push({ kind: "rotate", zoneId: z.id });
+    if (opts.allowRotate && r.width !== r.length && contains(s.habitat, rotateZone(z, a).rect)) push({ kind: "rotate", zoneId: z.id });
     if (opts.allowSwap) {
       // Partners: the SWAP_PARTNERS nearest unlocked zones (by centre distance, then layout order) with a
       // similar footprint (±25 %). Keeps the candidate count linear in the number of zones.
@@ -99,7 +100,7 @@ export function generateMoves(s: HabitatScenario, opts: MoveOptions, focusIds?: 
         const [p, q] = swapZones(z, o, a);
         // Canonical order (layout order) so (A, B) and (B, A) are the same candidate.
         const ids: [string, string] = movable.indexOf(z) < movable.indexOf(o) ? [z.id, o.id] : [o.id, z.id];
-        if (inside(p.rect, W, L) && inside(q.rect, W, L)) push({ kind: "swap", zoneIds: ids });
+        if (contains(s.habitat, p.rect) && contains(s.habitat, q.rect)) push({ kind: "swap", zoneIds: ids });
       }
     }
   }

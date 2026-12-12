@@ -9,7 +9,7 @@ import type { Collider, DoorLeaf } from "./structure";
 export type DoorMode = "auto" | "open" | "closed";
 export const DOOR = { reach: 1.6, speed: 1.6, passable: 0.85 }; // m, open fraction per second, fraction a walker fits through
 
-export const leafKey = (floorId: string, d: DoorLeaf) => `${floorId}:${d.zoneId}`;
+export const leafKey = (floorId: string, d: DoorLeaf) => `${floorId}:${d.zoneId}${d.id ? ":" + d.id : ""}`;
 const centre = (d: DoorLeaf) => ({ x: d.box.centre.x, z: d.box.centre.z });
 
 // Target openness for one leaf. `walker` is the astronaut's position on this storey (null = not walking here).

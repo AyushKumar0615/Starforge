@@ -1,3 +1,4 @@
+import { optimizationContext } from "./moduleContext";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import type { HabitatScenario } from "../domain/types";
 import { evaluateFull, type Evaluation } from "./constraints";
@@ -16,7 +17,7 @@ const fingerprint = (a: Assumptions) => {
 };
 
 export function evaluationKey(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): string {
-  return fingerprint(a) + "\u0000" + JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.dailyTrips ?? null]);
+  return fingerprint(a) + "\u0000" + JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.dailyTrips ?? null, ...(optimizationContext(s) ? [optimizationContext(s)] : [])]);
 }
 
 // Policy (measured ≈ 80 bytes per grid cell per evaluation, ≈ 1.2 MB at 60 m with 200 zones):

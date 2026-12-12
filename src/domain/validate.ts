@@ -1,6 +1,11 @@
+import { CORE, MAX_MODULES, moduleProblems } from "./modules";
+import { MODULE_KINDS, type HabitatScenario } from "./types";
+import { openingFits, openingsOverlap } from "./envelope";
+import type { Habitat, Exit } from "./types";
 import { ZONE_TYPES } from "./types";
 
-const DOOR_STATES = ["normal", "self-closing", "locked"];
+const STATES = ["open", "closed", "locked", "disabled", "failed"];
+const DOOR_STATES = ["normal", "self-closing", ...STATES];
 const CONNECTION_KINDS = ["stair", "elevator", "ladder", "shaft"];
 const UTILITIES = ["power", "water", "air", "comms"];
 
@@ -23,28 +28,30 @@ const date = (v: unknown) => str(v, 100) && !Number.isNaN(Date.parse(v));
 export function scenarioProblems(v: unknown): string[] {
   if (!obj(v)) return ["not an object"];
   const p: string[] = [];
+  if (v.optimizationContext !== undefined) p.push("layout contains an optimizer session snapshot");
   if (!str(v.id, 200) || !v.id) p.push("missing id");
   if (!str(v.name)) p.push(`name must be text of at most ${LIMITS.textLength} characters`);
   if (!pos(v.crewSize) || !Number.isInteger(v.crewSize) || v.crewSize > LIMITS.crew) p.push(`crew size must be a whole number from 1 to ${LIMITS.crew}`);
   if (!pos(v.missionDurationDays) || v.missionDurationDays > LIMITS.missionDays) p.push(`mission duration must be 1 to ${LIMITS.missionDays} days`);
   if (!date(v.createdAt) || !date(v.updatedAt)) p.push("createdAt/updatedAt must be ISO dates");
   const h = v.habitat;
-  const habitatOk = obj(h) && h.shape === "rectangle" && pos(h.width) && pos(h.length) && pos(h.clearHeight) && h.width <= LIMITS.habitatSide && h.length <= LIMITS.habitatSide && h.clearHeight <= LIMITS.clearHeight;
-  if (!habitatOk) p.push(`habitat must be a rectangle with positive width/length up to ${LIMITS.habitatSide} m and clear height up to ${LIMITS.clearHeight} m`);
-  // shortcut: the editor reads and writes exactly one exit (exits[0]); allow more once the UI can edit them.
-  if (!Array.isArray(v.exits) || v.exits.length !== 1) p.push("exactly one exit is required");
-  else {
-    const e = v.exits[0];
-    if (!obj(e) || !str(e.id, 200) || !e.id || !pos(e.width) || e.width > LIMITS.exitWidth || !obj(e.position) || !num(e.position.x) || !num(e.position.y))
-      p.push(`exit needs an id, a position and a width above 0 up to ${LIMITS.exitWidth} m`);
-    else if (habitatOk) {
-      // The whole opening (centre ± width/2) must lie on one wall.
-      const { x, y } = e.position;
-      const half = e.width / 2;
-      const fitsY = y - half >= 0 && y + half <= h.length;
-      const fitsX = x - half >= 0 && x + half <= h.width;
-      const onWall = ((x === 0 || x === h.width) && fitsY) || ((y === 0 || y === h.length) && fitsX);
-      if (!onWall) p.push("exit opening must lie fully on one habitat wall");
+  const habitatOk = obj(h) && (h.shape === "rectangle" || (h.shape === "cylinder" && h.width === h.length)) && (h.wallThickness === undefined || inRange(h.wallThickness, 0, 2)) && (h.floorPitch === undefined || inRange(h.floorPitch, 0.1, 25)) && pos(h.width) && pos(h.length) && pos(h.clearHeight) && h.width <= LIMITS.habitatSide && h.length <= LIMITS.habitatSide && h.clearHeight <= LIMITS.clearHeight;
+  if (!habitatOk) p.push(`habitat must have a valid rectangular or circular footprint with positive width/length up to ${LIMITS.habitatSide} m and clear height up to ${LIMITS.clearHeight} m`);
+  const exitIds = new Set<string>();
+  const validOpenings: Exit[] = [];
+  if (!Array.isArray(v.exits) || v.exits.length > 32) p.push("exits must be a list of up to 32 entrances");
+  else for (const e of v.exits) {
+    if (!obj(e) || !str(e.id, 200) || !e.id || exitIds.has(e.id) || !pos(e.width) || e.width > LIMITS.exitWidth || !obj(e.position) || !num(e.position.x) || !num(e.position.y)
+      || (e.state !== undefined && !STATES.includes(e.state)) || (e.emergency !== undefined && typeof e.emergency !== "boolean")
+      || (e.kind !== undefined && !["entrance", "airlock"].includes(e.kind)) || (e.height !== undefined && !inRange(e.height, 0.1, habitatOk ? h.clearHeight : LIMITS.clearHeight))) {
+      p.push("invalid entrance id, dimensions, position or state");
+      continue;
+    }
+    exitIds.add(e.id);
+    if (habitatOk) {
+      if (!openingFits(h as Habitat, e as Exit)) p.push("exit opening must lie fully on one habitat wall");
+      else if (validOpenings.some((other) => openingsOverlap(h as Habitat, e as Exit, other))) p.push("exterior openings must not overlap");
+      else validOpenings.push(e as Exit);
     }
   }
   const ids = new Set<string>();
@@ -61,12 +68,49 @@ export function scenarioProblems(v: unknown): string[] {
         pairs.add(key);
       }
   }
+  if (v.coreIsolated !== undefined && typeof v.coreIsolated !== "boolean") p.push("invalid core isolation state");
+  const moduleIds = new Set([CORE]), edgeIds = new Set<string>();
+  if (v.modules !== undefined) {
+    if (!Array.isArray(v.modules) || v.modules.length >= MAX_MODULES) p.push(`at most ${MAX_MODULES} modules including the core are supported`);
+    else for (const m of v.modules) {
+      if (!obj(m) || !str(m.id, 200) || !m.id || moduleIds.has(m.id) || !MODULE_KINDS.includes(m.kind) || !obj(m.position)
+        || !inRange(m.position.x, -1000, 1000) || !inRange(m.position.y, -1000, 1000) || (m.isolated !== undefined && typeof m.isolated !== "boolean")) {
+        p.push("invalid module id, type, coordinates or isolation state");
+        continue;
+      }
+      moduleIds.add(m.id);
+      const moduleIssues = scenarioProblems({ id: m.id, name: m.name, habitat: m.habitat, exits: m.exits, zones: m.zones, building: m.building,
+        crewSize: v.crewSize, missionDurationDays: v.missionDurationDays, createdAt: v.createdAt, updatedAt: v.updatedAt });
+      p.push(...moduleIssues.map((issue) => `${m.name}: ${issue}`));
+      const rooms = [...(Array.isArray(m.zones) ? m.zones : []), ...(Array.isArray(m.building?.floors) ? m.building.floors.flatMap((f: any) => Array.isArray(f?.zones) ? f.zones : []) : [])];
+      for (const z of rooms) if (obj(z) && str(z.id)) {
+        if (ids.has(z.id)) p.push(`duplicate zone id ${z.id} across modules`);
+        ids.add(z.id);
+      }
+    }
+  }
+  if (v.moduleConnections !== undefined) {
+    if (!Array.isArray(v.moduleConnections) || v.moduleConnections.length > 50) p.push("invalid module connection list");
+    else for (const c of v.moduleConnections) {
+      if (!obj(c) || !str(c.id, 200) || !c.id || edgeIds.has(c.id) || !moduleIds.has(c.from) || !moduleIds.has(c.to) || c.from === c.to
+        || !["corridor", "airlock", "door"].includes(c.kind) || !STATES.includes(c.state) || !inRange(c.width, 0.1, 10) || !inRange(c.height, 0.1, 20)) {
+        p.push("invalid module connection endpoints, dimensions, type or state");
+      } else edgeIds.add(c.id);
+    }
+  }
+  if (!p.length && (v.modules || v.moduleConnections)) p.push(...moduleProblems(v as HabitatScenario));
   return p;
 }
 
+const doorOk = (door: any) => obj(door) && SIDES.includes(door.side) && inRange(door.offset, 0, LIMITS.zoneSide)
+  && (door.id === undefined || (str(door.id, 200) && !!door.id)) && (door.height === undefined || inRange(door.height, 0.1, LIMITS.clearHeight))
+  && (door.width === undefined || inRange(door.width, 0.5, 3)) && (door.state === undefined || DOOR_STATES.includes(door.state));
+
 const zoneOk = (z: any) => {
   const c = LIMITS.coordinate;
-  return obj(z) && str(z.id, 200) && str(z.name) && ZONE_TYPES.includes(z.type) && obj(z.rect) && inRange(z.rect.x, -c, c) && inRange(z.rect.y, -c, c) && pos(z.rect.width) && pos(z.rect.length) && z.rect.width <= LIMITS.zoneSide && z.rect.length <= LIMITS.zoneSide && (z.notes === undefined || str(z.notes)) && (z.door === undefined || (obj(z.door) && SIDES.includes(z.door.side) && inRange(z.door.offset, 0, LIMITS.zoneSide) && (z.door.width === undefined || inRange(z.door.width, 0.5, 3)) && (z.door.state === undefined || DOOR_STATES.includes(z.door.state)))) && (z.locked === undefined || typeof z.locked === "boolean");
+  return obj(z) && str(z.id, 200) && str(z.name) && ZONE_TYPES.includes(z.type) && obj(z.rect) && inRange(z.rect.x, -c, c) && inRange(z.rect.y, -c, c) && pos(z.rect.width) && pos(z.rect.length) && z.rect.width <= LIMITS.zoneSide && z.rect.length <= LIMITS.zoneSide && (z.notes === undefined || str(z.notes)) && (z.door === undefined || doorOk(z.door))
+    && (z.additionalDoors === undefined || (Array.isArray(z.additionalDoors) && z.additionalDoors.length <= 8 && z.additionalDoors.every((d) => doorOk(d) && d.id)
+      && new Set([...(z.door?.id ? [z.door.id] : []), ...z.additionalDoors.map((d) => d.id)]).size === z.additionalDoors.length + (z.door?.id ? 1 : 0))) && (z.crewExcluded === undefined || typeof z.crewExcluded === "boolean") && (z.locked === undefined || typeof z.locked === "boolean");
 };
 // Zone ids must be unique across the whole building (selection and routes are keyed by zone id).
 function zoneList(zones: unknown, ids: Set<string>, p: string[], where = "") {

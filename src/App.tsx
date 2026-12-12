@@ -1,3 +1,9 @@
+import { optimizationFloor } from "./optimize/moduleContext";
+import { ModulesPanel } from "./components/ModulesPanel";
+import { VolumeBreakdown } from "./components/VolumeBreakdown";
+import { analyseModuleEgress } from "./domain/moduleEgress";
+import { CORE, moduleProblems, modulesOf, moduleScenario, withModuleScenario } from "./domain/modules";
+import { contains } from "./domain/envelope";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HabitatCanvas } from "./components/HabitatCanvas";
 import { LibraryDialog } from "./components/LibraryDialog";
@@ -32,11 +38,16 @@ const initialLibrary = loadLayouts();
 const Habitat3DView = lazy(() => import("./view3d/Habitat3DView"));
 
 // Undo entries remember the storey they were made on (M9); undoing switches to that storey.
-type FloorUndo = { e: UndoEntry; floorId: string };
+type FloorUndo = { e: UndoEntry; floorId: string; moduleId: string };
 const push = (st: FloorUndo[], x: FloorUndo) => [...st, x].slice(-UNDO_LIMIT);
 
 export function App() {
-  const [scenario, setScenario] = useState<HabitatScenario>(() => demoScenario());
+  const [project, setProject] = useState<HabitatScenario>(() => demoScenario());
+  const [moduleId, setModuleId] = useState(CORE);
+  const scenario = useMemo(() => {
+    const modules = modulesOf(project);
+    return moduleScenario(project, modules.find((m) => m.id === moduleId) ?? modules[0]);
+  }, [project, moduleId]);
   // M9: the storey being edited. All per-floor tools work on its floor view (the scenario itself on the ground).
   const [floorId, setFloorIdState] = useState(GROUND_ID);
   const [floorsOpen, setFloorsOpen] = useState(false);
@@ -62,26 +73,42 @@ export function App() {
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
   const [opened3d, setOpened3d] = useState(false);
   // JSON of the scenario as last loaded or saved; differs once the user edits.
-  const [baseline, setBaseline] = useState(() => JSON.stringify(scenario));
+  const [baseline, setBaseline] = useState(() => JSON.stringify(project));
 
-  const json = JSON.stringify(scenario);
-  const saved = library.find((l) => l.id === scenario.id);
+  const json = JSON.stringify(project);
+  const saved = library.find((l) => l.id === project.id);
   const dirty = !saved || JSON.stringify(saved) !== json;
   const stale = !!result && result.json !== json;
   // Routes are recomputed after each completed edit, not on every pointer move of a drag.
   const [dragging, setDragging] = useState(false);
   const routeSource = useRef(scenario);
-  if (!dragging) routeSource.current = scenario;
+  const projectSource = useRef(project);
+  if (!dragging) { routeSource.current = scenario; projectSource.current = project; }
   // A removed storey falls back to the ground floor.
   const activeFloor = floorsOf(scenario).some((f) => f.id === floorId) ? floorId : GROUND_ID;
   const view = useMemo(() => floorScenario(scenario, activeFloor), [scenario, activeFloor]);
   const multi = floorsOf(scenario).length > 1 || !!scenario.building?.connections.length;
-  const building = useMemo(() => analyseBuildingEgress(routeSource.current), [routeSource.current]);
+  const moduleRoutes = useMemo(() => projectSource.current.modules?.length ? analyseModuleEgress(projectSource.current) : null, [projectSource.current]);
+  const building = useMemo(() => moduleRoutes?.get(moduleId) ?? analyseBuildingEgress(routeSource.current), [moduleRoutes, moduleId, routeSource.current]);
   const egress = building.floors.get(activeFloor) ?? building.floors.get(GROUND_ID)!;
   const routeView = useMemo(() => floorScenario(routeSource.current, activeFloor), [routeSource.current, activeFloor]); // eslint-disable-line react-hooks/exhaustive-deps
   const setFloorId = (id: string) => { if (id !== activeFloor) { setFloorIdState(id); setPreview(null); } };
   // Edits from per-floor tools: applied to the active storey's view and written back.
-  const updateView = (fn: (v: HabitatScenario) => HabitatScenario) => setScenario((s) => withFloorScenario(s, activeFloor, fn(floorScenario(s, activeFloor))));
+  const updateProject = (next: HabitatScenario) => {
+    const problems = moduleProblems(next);
+    if (problems.length) { setNotice(problems[0]); return false; }
+    setProject(next);
+    setPreview(null);
+    return true;
+  };
+  const setScenario = (next: HabitatScenario) => updateProject(withModuleScenario(project, moduleId, next));
+  const updateView = (fn: (v: HabitatScenario) => HabitatScenario) => setScenario(withFloorScenario(scenario, activeFloor, fn(view)));
+  const chooseModule = (id: string) => {
+    setModuleId(id);
+    setFloorIdState(GROUND_ID);
+    setSelectedId(null);
+    setPreview(null);
+  };
   const flagged = useMemo(() => new Set(result && !stale ? result.audit.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : []), [result, stale]);
 
   const persist = (next: HabitatScenario[]) => {
@@ -92,8 +119,9 @@ export function App() {
     return true;
   };
   const replaceScenario = (s: HabitatScenario) => {
-    if (json !== baseline && !confirm(`Discard unsaved changes to “${scenario.name}”?`)) return false;
-    setScenario(s);
+    if (json !== baseline && !confirm(`Discard unsaved changes to “${project.name}”?`)) return false;
+    setProject(s);
+    setModuleId(CORE);
     setFloorIdState(GROUND_ID);
     setBaseline(JSON.stringify(s));
     setUndoStack([]);
@@ -105,11 +133,11 @@ export function App() {
     return true;
   };
   const save = () => {
-    const s = { ...scenario, updatedAt: new Date().toISOString() };
-    if (persist(saved ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s])) { setScenario(s); setBaseline(JSON.stringify(s)); }
+    const s = { ...project, updatedAt: new Date().toISOString() };
+    if (persist(saved ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s])) { setProject(s); setBaseline(JSON.stringify(s)); }
   };
   const runAudit = () => {
-    const at = json, s = scenario;
+    const at = json, s = project;
     auditClient.current ??= new AuditClient();
     setAuditing(true);
     auditClient.current.run(s).then((o) => {
@@ -119,9 +147,15 @@ export function App() {
       if (o.fallbackReason) setNotice(`Audit ran on the main thread (${o.fallbackReason}).`);
     });
   };
-  const setRect = (id: string, rect: Rect) => updateView((s) => ({ ...s, zones: s.zones.map((z) => (z.id === id ? { ...z, rect } : z)) }));
+  const setRect = (id: string, rect: Rect) => {
+    if (view.habitat.shape === "cylinder" && !contains(view.habitat, rect)) {
+      setNotice("All four corners of the zone must fit inside the cylindrical hull.");
+      return;
+    }
+    updateView((s) => ({ ...s, zones: s.zones.map((z) => (z.id === id ? { ...z, rect } : z)) }));
+  };
   // Every new edit clears redo, and any open preview (it was computed for the previous layout).
-  const record = (e: UndoEntry) => { setUndoStack((st) => push(st, { e, floorId: activeFloor })); setRedoStack([]); setPreview(null); };
+  const record = (e: UndoEntry) => { setUndoStack((st) => push(st, { e, floorId: activeFloor, moduleId })); setRedoStack([]); setPreview(null); };
   const deleteZone = (id: string) => {
     const index = view.zones.findIndex((z) => z.id === id);
     if (index === -1) return;
@@ -133,6 +167,7 @@ export function App() {
   const add = (t: ZoneType) => {
     if (!canAdd) return;
     const r = addZone(view, t, connectionsOn(scenario, activeFloor).map((c) => c.rect));
+    if (r.scenario === view) { setNotice("No clear footprint fits this zone inside the hull."); return; }
     record({ kind: "add", zoneId: r.id, name: r.scenario.zones.at(-1)!.name });
     updateView(() => r.scenario);
     setSelectedId(r.id);
@@ -143,11 +178,19 @@ export function App() {
     const top = from.at(-1);
     if (!top) return;
     setFrom((st) => st.slice(0, -1));
-    if (!floorsOf(scenario).some((f) => f.id === top.floorId)) return;
-    const v = floorScenario(scenario, top.floorId);
+    const module = modulesOf(project).find((m) => m.id === top.moduleId);
+    if (!module) return;
+    const layout = moduleScenario(project, module);
+    if (!floorsOf(layout).some((f) => f.id === top.floorId)) return;
+    const v = floorScenario(layout, top.floorId);
     const r = applyUndo(v, top.e);
-    setTo((st) => push(st, { e: redoFor(v, top.e), floorId: top.floorId }));
-    setScenario(withFloorScenario(scenario, top.floorId, r.scenario));
+    if (v.habitat.shape === "cylinder" && r.scenario.zones.some((z) => !v.zones.includes(z) && !contains(v.habitat, z.rect))) {
+      setNotice("That edit cannot be restored within the current cylinder.");
+      return;
+    }
+    if (!updateProject(withModuleScenario(project, top.moduleId, withFloorScenario(layout, top.floorId, r.scenario)))) return;
+    setTo((st) => push(st, { e: redoFor(v, top.e), floorId: top.floorId, moduleId: top.moduleId }));
+    setModuleId(top.moduleId);
     setFloorIdState(top.floorId);
     setPreview(null);
     if (r.select !== undefined) { setSelectedId(r.select); setHighlight({ ids: [], findingId: null }); }
@@ -157,10 +200,10 @@ export function App() {
   // Applying a suggestion: one undo step for all zones it changes; only ever on an explicit Apply.
   const applyRecommendation = (rec: Recommendation, next: HabitatScenario) => {
     record(snapshot(view, rec.zoneIds, `apply: ${rec.what}`));
-    updateView(() => next);
+    updateView((current) => ({ ...current, zones: next.zones }));
     setSelectedId(rec.zoneIds[0] ?? null);
   };
-  const setTrips = (trips: DailyTrip[] | undefined) => setScenario((s) => { const { dailyTrips: _old, ...rest } = s; return trips ? { ...rest, dailyTrips: trips } : rest; });
+  const setTrips = (dailyTrips: DailyTrip[] | undefined) => setProject((s) => ({ ...s, dailyTrips }));
   // Cmd+Z / Ctrl+Z undo; Cmd+Shift+Z / Ctrl+Shift+Z / Ctrl+Y redo; Escape closes a preview.
   // Text fields keep their native undo; nothing fires while a dialog is open.
   const keys = useRef({ undo, redo, closePreview: () => setPreview(null) });
@@ -179,7 +222,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   // Selecting a room on another storey (3D view, findings, route table) switches to that storey.
-  const goToZone = (id: string | null) => { const f = id ? floorOfZone(scenario, id) : null; if (f) setFloorId(f); };
+  const goToZone = (id: string | null) => {
+    if (!id) return;
+    for (const m of modulesOf(project)) {
+      const f = floorOfZone(moduleScenario(project, m), id);
+      if (f) { setModuleId(m.id); setFloorIdState(f); return; }
+    }
+  };
   const select = (id: string | null) => { goToZone(id); setSelectedId(id); if (!id || !highlight.ids.includes(id)) setHighlight({ ids: [], findingId: null }); };
   // Same function identity on every render, so the memoized route table is not re-rendered needlessly.
   const selectRef = useRef(select);
@@ -187,7 +236,7 @@ export function App() {
   const stableSelect = useCallback((id: string | null) => selectRef.current(id), []);
   const showFinding = (f: Finding) => { goToZone(f.affectedZoneIds[0] ?? null); setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
   const floors = floorsOf(scenario);
-  const ls = useLifeSupport(scenario, env.surroundings, env.hour);
+  const ls = useLifeSupport(project, env.surroundings, env.hour);
   // M13: an open mission drives the 3D view (its destination, clock, life support, events); otherwise the
   // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
   const mission = useMission();
@@ -242,7 +291,7 @@ export function App() {
       <header className="topbar">
         <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">ORBITAL</div><div className="brand-sub">Habitat Layout Creator</div></div></div>
         <div className="current">
-          <span className="current-name">{scenario.name || "Untitled"}</span>
+          <span className="current-name">{project.name || "Untitled"}</span>
           <span className={`save-state ${dirty ? "dirty" : ""}`}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</span>
         </div>
         <div className="actions">
@@ -256,7 +305,7 @@ export function App() {
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
 
       <main className="workspace">
-        <ScenarioPanel scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
+        <ScenarioPanel moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
         <section className="stage" aria-label="Habitat editor">
           <div className="stage-bar">
             <div className="view-toggle" role="group" aria-label="View">
@@ -284,13 +333,13 @@ export function App() {
             <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} zones reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
           </div>
           <div className="canvas-wrap">
-            {view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
+            {viewMode === "2d" && view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
             <div className="canvas-2d" hidden={viewMode !== "2d"}>
               <HabitatCanvas scenario={view} connections={connectionsOn(scenario, activeFloor)} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
             </div>
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
-                <Habitat3DView visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
+                <Habitat3DView showRoutes={showRoutes} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
                   selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={life} onEquipment={onEquipment} mission={missionInfo} immersive={immersive} onCommand={onCommand} />
               </Suspense>
             )}
@@ -300,7 +349,7 @@ export function App() {
         {tabBar}
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
-        {multi ? (
+        {multi && !project.modules?.length ? (
           // shortcut: the optimizer models one floor with its exterior exit; on multi-storey layouts it would ignore stairs,
           // shafts and other storeys, so it is not offered rather than giving wrong suggestions. Upgrade with portal-aware metrics.
           <section className="panel right" hidden={tab !== "optimize"} aria-label="Optimize">
@@ -309,11 +358,12 @@ export function App() {
             <p className="hint">The audit, evacuation routes and 3D view cover every storey. To optimize one storey's room arrangement, duplicate the layout and remove the other storeys and connections in Floors….</p>
           </section>
         ) : (
-          <OptimizePanel visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
+          <OptimizePanel visible={tab === "optimize"} scenario={project.modules?.length ? optimizationFloor(projectSource.current, moduleId, activeFloor) : routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         )}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
-        <MissionPanel hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
+        <MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
+        {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
         <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>
@@ -321,10 +371,10 @@ export function App() {
       <FloorsDialog open={floorsOpen} onClose={() => setFloorsOpen(false)} scenario={scenario} egress={building} floorId={activeFloor}
         onChange={(s) => { setScenario(s); setPreview(null); }} onGoTo={(id) => { setFloorId(id); setSelectedId(null); }}
         onLoadDemo={() => { if (replaceScenario(demoBuilding())) setFloorsOpen(false); }} />
-      <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={scenario.id} warning={notice}
+      <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={project.id} warning={notice}
         onOpen={(s) => { if (replaceScenario(s)) setLibOpen(false); }}
         onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: withSuffix(s.name, " (copy)"), createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}
-        onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === scenario.id) { setScenario((s) => ({ ...s, name })); setBaseline((b) => JSON.stringify({ ...JSON.parse(b), name })); } }}
+        onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === project.id) { setProject((s) => ({ ...s, name })); setBaseline((b) => JSON.stringify({ ...JSON.parse(b), name })); } }}
         onDelete={(id) => persist(library.filter((l) => l.id !== id))}
         onImport={(added) => persist([...library, ...added])} />
     </div>

@@ -1,9 +1,11 @@
+import { contains, openingsOverlap, radialAngle, radialPoint } from "../domain/envelope";
+import { EntranceEditor } from "./EntranceEditor";
 import { ASSUMPTIONS } from "../domain/assumptions";
-import { defaultDoor } from "../domain/egress";
-import type { DoorState, HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
+import { defaultDoor, doorSegment, roomDoors } from "../domain/egress";
+import type { Door, DoorState, HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
 import { ZONE_TYPES } from "../domain/types";
 import { LIMITS } from "../domain/validate";
-import { exitSpec, placeExit, type Wall } from "../scenarioOps";
+import { exitSpec, newId, placeExit } from "../scenarioOps";
 import { ZONE_META } from "../zoneMeta";
 import { NumberField } from "./NumberField";
 
@@ -15,15 +17,38 @@ type Props = {
   selectedId: string | null;
   onRectChange: (id: string, r: Rect) => void;
   onDelete: (id: string) => void;
+  upperStorey?: boolean;
+  moduleSelected?: boolean;
+  moduleControls?: React.ReactNode;
   storeyName?: string; // M9: set when the layout has several storeys; size/height/exit fields then apply to this storey
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName }: Props) {
-  // Upper storeys have no exterior exit (they evacuate by stairs and ladders).
-  const ex = s.exits.length ? exitSpec(s) : null;
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName, upperStorey, moduleSelected, moduleControls }: Props) {
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
-    const next = { ...s, habitat: { ...s.habitat, ...patch } };
-    onChange({ ...next, exits: ex ? placeExit(next, ex.wall, ex.offset, ex.width) : [] });
+    const habitat = { ...s.habitat, ...patch };
+    if (habitat.shape === "cylinder") habitat.length = habitat.width;
+    const changedShape = habitat.shape !== s.habitat.shape;
+    const zones = [...s.zones, ...(s.building?.floors.flatMap((f) => f.zones) ?? [])];
+    const invalidates = zones.some((z) => !contains(habitat, z.rect))
+      || s.building?.connections.some((c) => !contains(habitat, c.rect));
+    if (changedShape && invalidates && !confirm("Some rooms or stair footprints will extend beyond the new hull. Keep them in place and switch shape?")) return;
+    if (!changedShape && habitat.shape === "cylinder" && habitat.width !== s.habitat.width && invalidates) {
+      alert("Move or resize the rooms and stairs before reducing the diameter.");
+      return;
+    }
+    const next = { ...s, habitat };
+    const exits = s.exits.map((e) => {
+      const width = Math.min(habitat.width, e.width);
+      const adjusted = { ...e, height: e.height === undefined ? undefined : Math.min(e.height, habitat.clearHeight) };
+      if (habitat.shape === "cylinder") return { ...adjusted, width, position: radialPoint(habitat, radialAngle(s.habitat, e.position)) };
+      const spec = exitSpec(s, e);
+      return placeExit({ ...next, exits: [adjusted] }, spec.wall, spec.offset, spec.width)[0];
+    });
+    if (exits.some((exit, i) => exits.slice(0, i).some((other) => openingsOverlap(habitat, exit, other)))) {
+      alert("Move or narrow the exterior entrances before applying this hull change.");
+      return;
+    }
+    onChange({ ...next, exits });
   };
   const zone = s.zones.find((z) => z.id === selectedId);
   // Door centre as the engine uses it: clamped so the opening stays on the side (e.g. after a resize).
@@ -35,31 +60,29 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
 
   return (
     <aside className="panel left" aria-label="Scenario and zones">
+      {moduleControls}
       <section>
-        <h2>Mission scenario</h2>
-        <label className="field"><span className="field-label">Scenario name</span>
+        <h2>{moduleSelected ? "Module layout" : "Mission scenario"}</h2>
+        <label className="field"><span className="field-label">{moduleSelected ? "Module name" : "Scenario name"}</span>
           <input value={s.name} maxLength={LIMITS.textLength} onChange={(e) => onChange({ ...s, name: e.target.value })} />
         </label>
         <div className="row2">
           <NumberField label="Crew" value={s.crewSize} integer min={1} max={100} onCommit={(n) => onChange({ ...s, crewSize: n })} />
           <NumberField label="Mission" unit="days" value={s.missionDurationDays} min={1} max={10000} step={1} onCommit={(n) => onChange({ ...s, missionDurationDays: n })} />
         </div>
+        {!upperStorey && <label className="field">Habitat geometry
+          <select value={s.habitat.shape} onChange={(e) => setHabitat({ shape: e.target.value as HabitatScenario["habitat"]["shape"] })}>
+            <option value="rectangle">Rectangular</option><option value="cylinder">Cylindrical</option>
+          </select>
+        </label>}
         <div className="row3">
-          <NumberField label="Width" unit="m" value={s.habitat.width} min={2} max={60} onCommit={(n) => setHabitat({ width: n })} />
-          <NumberField label="Length" unit="m" value={s.habitat.length} min={2} max={60} onCommit={(n) => setHabitat({ length: n })} />
-          <NumberField label="Height" unit="m" value={s.habitat.clearHeight} min={1} max={20} step={0.1} onCommit={(n) => setHabitat({ clearHeight: n })} />
+          {(!upperStorey || s.habitat.shape === "rectangle") && <NumberField label={s.habitat.shape === "cylinder" ? "Internal diameter" : "Width"} unit="m" value={s.habitat.width} min={2} max={60} onCommit={(n) => setHabitat({ width: n })} />}
+          {s.habitat.shape === "rectangle" && <NumberField label="Length" unit="m" value={s.habitat.length} min={2} max={60} onCommit={(n) => setHabitat({ length: n })} />}
+          <NumberField label="Internal clear height" unit="m" value={s.habitat.clearHeight} min={1} max={20} step={0.1} onCommit={(n) => setHabitat({ clearHeight: n })} />
+          {!upperStorey && <NumberField label="Structural wall thickness" unit="m" value={s.habitat.wallThickness ?? 0.18} min={0} max={2} step={0.01} onCommit={(wallThickness) => setHabitat({ wallThickness })} />}
+          {!upperStorey && <NumberField label="New storey floor pitch" unit="m" value={s.habitat.floorPitch ?? s.habitat.clearHeight + 0.4} min={s.habitat.clearHeight + 0.1} max={25} step={0.1} onCommit={(floorPitch) => setHabitat({ floorPitch })} />}
         </div>
-        <p className="hint">{storeyName ? <>Width, length and height of <b>{storeyName}</b>. All storeys share the ground floor's origin (top-left corner). </> : null}Shape: rectangle (MVP). Units are metres; origin is the top-left corner.</p>
-        <h3>Emergency exit</h3>
-        {!ex ? <p className="hint">{storeyName} has no exterior exit: its rooms evacuate by stairs and emergency ladders to the ground floor exit (Floors…).</p> : <div className="row3">
-          <label className="field"><span className="field-label">Wall</span>
-            <select value={ex.wall} onChange={(e) => onChange({ ...s, exits: placeExit(s, e.target.value as Wall, ex.offset, ex.width) })}>
-              <option value="north">North</option><option value="south">South</option><option value="west">West</option><option value="east">East</option>
-            </select>
-          </label>
-          <NumberField label="Centre at" unit="m" value={ex.offset} min={ex.width / 2} max={(ex.wall === "west" || ex.wall === "east" ? s.habitat.length : s.habitat.width) - ex.width / 2} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, n, ex.width) })} />
-          <NumberField label="Width" unit="m" value={ex.width} min={0.5} max={10} onCommit={(n) => onChange({ ...s, exits: placeExit(s, ex.wall, ex.offset, n) })} />
-        </div>}
+        {upperStorey ? <p className="hint">{storeyName} evacuates through the ground storey via stairs or ladders.</p> : <EntranceEditor scenario={s} onChange={onChange} />}
       </section>
 
       <section>
@@ -101,17 +124,55 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
                   onCommit={(n) => updateZone({ door: { ...zone.door!, width: n } })} />
                 <label className="field"><span className="field-label">Door in an emergency</span>
                   <select value={zone.door.state ?? "normal"} onChange={(e) => { const { state: _s, ...d } = zone.door!; updateZone({ door: e.target.value === "normal" ? d : { ...d, state: e.target.value as DoorState } }); }}>
-                    <option value="normal">Normal (opens)</option><option value="self-closing">Self-closing (+{ASSUMPTIONS.selfClosingDelay} s)</option><option value="locked">Locked (no evacuation)</option>
+                    <option value="normal">Normal (opens)</option><option value="self-closing">Self-closing (+{ASSUMPTIONS.selfClosingDelay} s)</option>{["open", "closed", "locked", "disabled", "failed"].map((state) => <option key={state}>{state}</option>)}
                   </select>
                 </label>
               </div>
             )}
+            {zone.additionalDoors?.map((door, index) => {
+              const wallLength = door.side === "north" || door.side === "south" ? zone.rect.width : zone.rect.length;
+              const width = Math.min(door.width ?? ASSUMPTIONS.doorWidth, wallLength);
+              const updateDoor = (patch: Partial<Door>) => {
+                const next = { ...door, ...patch };
+                const segment = doorSegment(zone.rect, next);
+                const coordinate = next.side === "north" || next.side === "south" ? "x" : "y";
+                if (roomDoors(zone).some((other) => {
+                  if (other === door || other.side !== next.side) return false;
+                  const range = doorSegment(zone.rect, other);
+                  return Math.min(segment[1][coordinate], range[1][coordinate]) > Math.max(segment[0][coordinate], range[0][coordinate]);
+                })) { alert("This opening overlaps another door on the same wall."); return; }
+                updateZone({ additionalDoors: zone.additionalDoors!.map((entry) => entry === door ? next : entry) });
+              };
+              return <details key={door.id}>
+                <summary>Internal door {index + 2} · {door.side} · {door.state ?? "open"}</summary>
+                <div className="row2">
+                  <label className="field">Wall<select value={door.side} onChange={(e) => updateDoor(defaultDoor(zone.rect, e.target.value as Side))}>
+                    {["north", "south", "east", "west"].map((side) => <option key={side}>{side}</option>)}
+                  </select></label>
+                  <NumberField label="Centre at" value={Math.max(width / 2, Math.min(wallLength - width / 2, door.offset))} unit="m" min={width / 2} max={wallLength - width / 2} onCommit={(offset) => updateDoor({ offset })} />
+                  <NumberField label="Clear width" value={width} unit="m" min={0.5} max={Math.min(3, wallLength)} onCommit={(width) => updateDoor({ width })} />
+                  <NumberField label="Clear height" value={door.height ?? Math.min(2, s.habitat.clearHeight)} unit="m" min={0.1} max={s.habitat.clearHeight} onCommit={(height) => updateDoor({ height })} />
+                  <label className="field">Door state<select value={door.state ?? "open"} onChange={(e) => updateDoor({ state: e.target.value as DoorState })}>
+                    {["open", "self-closing", "closed", "locked", "disabled", "failed"].map((state) => <option key={state}>{state}</option>)}
+                  </select></label>
+                </div>
+                <button className="btn small" onClick={() => updateZone({ additionalDoors: zone.additionalDoors!.filter((entry) => entry !== door) })}>Remove internal door {index + 2}</button>
+              </details>;
+            })}
+            <button className="btn small" disabled={roomDoors(zone).length >= 4} onClick={() => {
+              const side = (["north", "south", "east", "west"] as const).find((side) => !roomDoors(zone).some((door) => door.side === side));
+              if (!side) return;
+              const door = { ...defaultDoor(zone.rect, side), id: newId() };
+              if (zone.door) updateZone({ additionalDoors: [...zone.additionalDoors ?? [], door] });
+              else updateZone({ door });
+            }}>Add internal door</button>
             <div className="row2">
               <NumberField label="X" unit="m" value={zone.rect.x} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, x: n })} />
               <NumberField label="Y" unit="m" value={zone.rect.y} min={-1000} max={1000} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, y: n })} />
               <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
               <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
             </div>
+            <label className="toggle"><input type="checkbox" checked={!!zone.crewExcluded} onChange={(e) => updateZone({ crewExcluded: e.target.checked || undefined })} /> Exclude this compartment from normal crew occupancy</label>
             <label className="toggle lock-toggle"><input type="checkbox" checked={!!zone.locked} onChange={(e) => updateZone({ locked: e.target.checked || undefined })} /> Locked: the optimizer never changes this zone</label>
             <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ notes: e.target.value })} /></label>
             <button className="btn danger" onClick={() => onDelete(zone.id)}>Delete zone</button>

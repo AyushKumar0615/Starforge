@@ -1,4 +1,5 @@
-import { floorsOf } from "../domain/building";
+import { storeyVolumes } from "../domain/volume";
+import { modulesOf, moduleScenario } from "../domain/modules";
 import type { HabitatScenario } from "../domain/types";
 
 // LIFE-SUPPORT SIMULATION (M12, pure, deterministic).
@@ -71,11 +72,16 @@ export type Air = { o2: number[]; co2: number[]; n2: number[]; temp: number[]; t
   locks?: Record<string, { inner: boolean; outer: boolean }>; ventOff?: string[]; breachCm2?: number };
 
 export function habitatOf(s: HabitatScenario): Habitat {
-  const fs = floorsOf(s);
-  const volumeM3 = fs.reduce((t, f) => t + f.width * f.length * f.clearHeight, 0);
-  const floorAreaM2 = fs.reduce((t, f) => t + f.width * f.length, 0);
+  if (s.modules?.length) {
+    return modulesOf(s).map((m) => habitatOf(moduleScenario(s, m))).reduce((total, next) => ({
+      crew: s.crewSize, volumeM3: total.volumeM3 + next.volumeM3, floorAreaM2: total.floorAreaM2 + next.floorAreaM2, hullAreaM2: total.hullAreaM2 + next.hullAreaM2,
+    }), { crew: s.crewSize, volumeM3: 0, floorAreaM2: 0, hullAreaM2: 0 });
+  }
+  const fs = storeyVolumes(s);
+  const volumeM3 = fs.reduce((t, f) => t + f.gross, 0);
+  const floorAreaM2 = fs.reduce((t, f) => t + f.area, 0);
   const top = fs[fs.length - 1], bottom = fs[0];
-  const hullAreaM2 = fs.reduce((t, f) => t + 2 * (f.width + f.length) * f.clearHeight, 0) + top.width * top.length + bottom.width * bottom.length;
+  const hullAreaM2 = fs.reduce((t, f) => t + (f.habitat.shape === "cylinder" ? Math.PI * f.habitat.width : 2 * (f.habitat.width + f.habitat.length)) * f.habitat.clearHeight, 0) + top.area + bottom.area;
   return { crew: s.crewSize, volumeM3, floorAreaM2, hullAreaM2 };
 }
 
