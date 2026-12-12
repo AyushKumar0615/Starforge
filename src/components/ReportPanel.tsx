@@ -18,9 +18,10 @@ type Props = {
   // Extension points (M19–M21 work): pass when available; the report shows built-in values otherwise.
   thresholds?: ThresholdProfile;
   stressTests?: ReportSection[] | null;
+  extraSections?: ReportSection[]; // M24: traceability matrix and assumption registry
 };
 
-export function ReportPanel({ result, currentJson, layoutName, saved, auditing, onRun, suggestions, thresholds, stressTests }: Props) {
+export function ReportPanel({ result, currentJson, layoutName, saved, auditing, onRun, suggestions, thresholds, stressTests, extraSections }: Props) {
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const stale = !!result && result.json !== currentJson;
@@ -28,7 +29,7 @@ export function ReportPanel({ result, currentJson, layoutName, saved, auditing, 
   const make = () => {
     if (!result) return null;
     if (stale && !confirm("The layout changed after the last audit. Export anyway? The report will be marked STALE. (Cancel, then re-run the audit, for a current report.)")) return null;
-    const input: ReportInput = { audit: result.audit, auditedJson: result.json, currentJson, appVersion: APP_VERSION, suggestions, thresholds, stressTests };
+    const input: ReportInput = { audit: result.audit, auditedJson: result.json, currentJson, appVersion: APP_VERSION, suggestions, thresholds, stressTests, extraSections };
     return buildAuditReport(input);
   };
   const markdown = () => {

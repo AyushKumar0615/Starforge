@@ -47,6 +47,10 @@ import type { StressReport } from "./mission/stressTests";
 import { applyUndo, redoFor, snapshot, undoLabel, UNDO_LIMIT, type UndoEntry } from "./undo";
 import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
+import { EvidencePanel } from "./components/EvidencePanel";
+import { useEvidence } from "./science/useEvidence";
+import { evidenceSectionsForReport } from "./science/report";
+import { assumptionRegistry } from "./science/assumptionRegistry";
 
 const initialLibrary = loadLayouts();
 // Three.js loads only when the 3D view is first opened (separate chunk); 2D users never download it.
@@ -317,6 +321,11 @@ export function App() {
   };
   const floors = floorsOf(scenario);
   const thresholds = useThresholds(); // M21: active threshold profile (classification only)
+  // M24: standards traceability + assumption registry for the layout on screen (Audit tab only, frozen while dragging).
+  const evidenceJson = useRef(json);
+  if (!dragging) evidenceJson.current = json;
+  const evidence = useEvidence(tab === "audit", evidenceJson.current, projectSource.current, !stale ? result?.audit ?? null : null, thresholds.profile, env.surroundings);
+  const evidenceSections = useMemo(() => evidence ? evidenceSectionsForReport(evidence.rows, assumptionRegistry(), evidence.runNote) : undefined, [evidence]);
   const ls = useLifeSupport(project, env.surroundings, env.hour, thresholds.limits);
   // M13: an open mission drives the 3D view (its destination, clock, life support, events); otherwise the
   // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
@@ -547,7 +556,8 @@ export function App() {
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
         <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
-        {tab === "audit" && <ReportPanel result={result} currentJson={json} layoutName={project.name} saved={library} auditing={auditing} onRun={runAudit} suggestions={optSuggestions}
+        {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}
+        {tab === "audit" && <ReportPanel extraSections={evidenceSections} result={result} currentJson={json} layoutName={project.name} saved={library} auditing={auditing} onRun={runAudit} suggestions={optSuggestions}
           thresholds={thresholdsForReport(thresholds.profile, thresholds.fingerprint)} stressTests={stressRun ? stressSectionsForReport(stressRun.report, stressRun.stale || stressRun.json !== json) : null} />}
         </div>
         {consoleView && <ErrorBoundary label="Mission Control" className="mc-error"><MissionControl project={projectSource.current} audit={!stale ? result?.audit : null} auditing={auditing} readings={consoleReadings}
