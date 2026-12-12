@@ -87,7 +87,8 @@ import { assumptionRegistry } from "./science/assumptionRegistry";
 import { DesignPanel, type DesignPreview } from "./components/DesignPanel";
 import type { Candidate } from "./design/generate";
 import { scenarioProblems } from "./domain/validate";
-import { ErrorOverlay3D, useLiveErrors } from "./components/ErrorOverlay3D";
+import { ErrorOverlay3D, LiveErrorsPanel, useLiveErrors } from "./components/ErrorOverlay3D";
+import { autoFix } from "./safety/autoFix";
 
 const initialLibrary = loadLayouts();
 const initialResults = loadResults();
@@ -464,6 +465,18 @@ export function App() {
     setSelectedId(zone);
     setFindingLocation(f.location);
   };
+  // Red-layer errors: open them in the right sidebar; Fix applies a verified automatic change (undoable).
+  const openLiveErrors = () => { setTab("audit"); setTimeout(() => document.getElementById("live-errors")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+  const fixFinding = (f: Finding) => {
+    const fixed = autoFix(project, f, assumptions);
+    if (!fixed) return false;
+    // One undo step on the storey of the changed rooms (exit-width fixes are not zone edits: no undo step).
+    const where = f.affectedZoneIds.length ? modulesOf(project).flatMap((m) => { const fid = floorOfZone(moduleScenario(project, m), f.affectedZoneIds[0]); return fid ? [{ m, fid }] : []; })[0] : undefined;
+    if (!updateProject(fixed)) return false;
+    if (where) { setUndoStack((st) => push(st, { e: snapshot(floorScenario(moduleScenario(project, where.m), where.fid), f.affectedZoneIds, `fix: ${f.title}`), floorId: where.fid, moduleId: where.m.id })); setRedoStack([]); }
+    setNotice(`Fixed: ${f.title}.${where ? " Undo to revert." : ""}`);
+    return true;
+  };
   const floors = floorsOf(scenario);
   // M24: standards traceability + assumption registry for the layout on screen (Audit tab only, frozen while dragging).
   // M26: lunar build site on real terrain (own storage key; the 3D view uses it on the lunar surface).
@@ -775,7 +788,7 @@ export function App() {
               </Suspense>
               </ErrorBoundary>
             )}
-            {viewMode === "3d" && !consoleView && <ErrorOverlay3D errors={liveErrors} onFinding={(f) => { goWorkspace("designer", "audit"); showFinding(f); }} />}
+            {viewMode === "3d" && !consoleView && <ErrorOverlay3D errors={liveErrors} onOpen={openLiveErrors} />}
             {consoleView && viewMode === "3d" && <div className="mc-callouts" aria-label={sourceName}>
               {twinLabels.map((label) => <div key={label.title} className={`mc-callout ${label.status ?? ""}`}><strong>{label.title}</strong><small>{label.text}</small></div>)}
             </div>}
@@ -840,6 +853,7 @@ export function App() {
         {tab === "mission" && <ErrorBoundary label="Communication delay" resetKey={json}><CommsPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
         {tab === "mission" && <ErrorBoundary label="Maintenance strategy" resetKey={json}><MaintenancePanel project={projectSource.current} /></ErrorBoundary>}
         {tab === "mission" && <ErrorBoundary label="Crew workload" resetKey={json}><WorkloadPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "audit" && <LiveErrorsPanel errors={liveErrors} onShow={showFinding} onFix={fixFinding} />}
         <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel project={project} layoutId={project.id} hidden={tab !== "audit"} volume={tab === "audit" && <VolumeBreakdown scenario={project} moduleId={moduleId} />} routes={<RouteAnalysis assumptions={assumptions} scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} stress={<StressTestPanel saved={restored} onResult={(s, k) => { setStressSummary(s); latestStress.current = s && k ? { key: k, result: s.result } : null; }} config={stressConfig} limits={lifeLimits !== LIMITS_LS ? lifeLimits : undefined} assumptions={assumptions !== ASSUMPTIONS ? assumptions : undefined} layout={routeSource.current} destination={env.surroundings} onHighlight={(ids) => setHighlight({ ids, findingId: null })} onSelect={stableSelect} />} assumptions={(result?.assumptions as typeof assumptions | undefined) ?? assumptions} onEditThresholds={() => setThrOpen(true)} onReport={() => goWorkspace("reports")} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} /></ErrorBoundary>
         {tab === "site" && <ErrorBoundary label="Lunar site" resetKey={json}><SitePanel site={site} project={projectSource.current} onPlace={(p) => { site.setPlacement(p); changeEnv({ surroundings: "lunar" }); setViewMode("3d"); setOpened3d(true); }} /></ErrorBoundary>}
         {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}
