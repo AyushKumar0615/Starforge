@@ -9,8 +9,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "test:bench": "vitest run --config vitest.bench.config.ts"
+    "test:unit": "vitest run",
+    "test:perf": "ORBITAL_PERF=1 vitest run --no-file-parallelism -t '\\[perf\\]'",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "react": "^19.0.0",

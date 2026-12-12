@@ -1,10 +1,10 @@
 import type { Environment } from "../sim/lifeSupport";
 import { useEffect, useId, useMemo, useState } from "react";
-import type { Emergency } from "../domain/resilience";
-import { EVENTS } from "../domain/resilience";
+import type { Emergency } from "../safety/resilience";
+import { EVENTS } from "../safety/resilience";
 import type { HabitatScenario } from "../domain/types";
 import { ASSUMPTIONS } from "../domain/assumptions";
-import { advanceDrill, containRoom, drillFrame, drillRooms, prepareDrill, type DrillFrame, type DrillSetup } from "../sim/emergencyDrill";
+import { advanceDrill, containRoom, drillFrame, drillRooms, prepareDrill, type DrillFrame, type DrillSetup } from "../safety/emergencyDrill";
 import { LS, SYSTEM_LABEL } from "../sim/lifeSupport";
 import { NumberField } from "./NumberField";
 

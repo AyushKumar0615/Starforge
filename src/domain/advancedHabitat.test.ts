@@ -5,7 +5,7 @@ import { chainPoints } from "../view3d/storeys";
 import { routePose } from "../view3d/walker";
 import { describe, expect, it } from "vitest";
 import { addFloor } from "./building";
-import { auditBuilding } from "./buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { analyseEgress, defaultDoor } from "./egress";
 import { contains, internalVolume, floorArea, radialPoint } from "./envelope";
 import { analyseModuleEgress } from "./moduleEgress";

@@ -4,6 +4,7 @@ import type { HabitatScenario, HabitatZone, Side, ZoneType } from "../domain/typ
 import { scenarioProblems } from "../domain/validate";
 import { exportJson, parseImport } from "../transfer";
 import { efficiencyCost, evaluate, PRESETS, type Metrics } from "./metrics";
+import { best, perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const hab = (W: number, L: number, zones: HabitatZone[], exitY = L / 2, extra: Partial<HabitatScenario> = {}): HabitatScenario => ({
@@ -124,13 +125,11 @@ describe("determinism, data model and performance", () => {
     expect(scenarioProblems({ ...base, zones: [{ ...base.zones[0], locked: "yes" }] })).not.toEqual([]);
   });
 
-  it("evaluates a 60 m × 60 m habitat with 200 zones quickly", () => {
+  perfIt("evaluates a 60 m × 60 m habitat with 200 zones quickly", () => {
     const zones = Array.from({ length: 200 }, (_, i) => zone(`z${i}`, (["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as ZoneType[])[i % 7], 2 + (i % 20) * 2.5 + 0.5 * (i % 2), 2 + Math.floor(i / 20) * 5.5, 1.5, 2, "south"));
     const s = hab(60, 60, zones, 30);
-    evaluate(s);
-    const t0 = performance.now();
     const m = evaluate(s);
-    const ms = performance.now() - t0;
+    const ms = best(() => evaluate(s));
     expect(m.evacuation.routes).toBeGreaterThan(150);
     expect(ms).toBeLessThan(1000); // generous for CI; see TEST_PLAN for the measured figure
   });

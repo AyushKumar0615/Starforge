@@ -278,3 +278,309 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 **Decision:** extend the M15 room network (`atmosphere.ts`) with orifice-flow breaches, airlock nodes with hatches, equipment heat in its room with cold plates, duct-dependent thermal control and per-room ventilation units, selected by a saved `ops.physics` flag; airlock nodes are appended after the rooms; experiments are ordinary mission actions; 3D layers only filter the existing mission inputs.
 
 **Reason:** the brief asks for physical consequences without a duplicate engine or breaking saved missions. Appending nodes keeps room indices, the flag keeps M13–M15 replays identical, and routing every experiment through `applyAction` makes the dashboard, forecast, advisor, saves and 3D see one state. Coefficients remain prototype assumptions.
+
+## D-035 — The stress test reuses the mission engine (M19/M20)
+
+**Decision:** run five emergencies through the real mission engine (`createMission` / `advanceMission`), each with no response and with a scripted crew response, plus an evacuation for room-based emergencies; give each emergency its own window (24 h, or 72 h for power and O₂); offer automatic, per-room-type and chosen-room modes; add the `continueAfterLoss` and `evacTransit` mission flags; label every score a heuristic.
+
+**Reason:** a second physics model would be a second source of truth, and a numbers-only "resilience score" would be exactly the AI-style assessment this project refuses. Reusing the engine makes every stress figure traceable to the same simulation the Mission tab shows.
+
+## D-036 — Editable thresholds, converted back to the original constants at defaults (M21)
+
+**Decision:** keep the editable thresholds in `src/thresholds.ts` (schema 1, stored per browser under `orbital.thresholds`) and derive engine inputs with `toAssumptions` / `toLifeLimits` / `toStressConfig`, which **return the original constant objects when every value is at its default**. Missions snapshot the `limits` and `evacuation` they were created with.
+
+**Reason:** results must stay bit-identical until a user actually edits a value, so the existing tests and benchmarks keep measuring the same thing, and identity comparisons (`assumptions !== ASSUMPTIONS`) can decide cheaply whether to pass thresholds to a worker. Snapshotting lets a reloaded mission reproduce exactly even after the thresholds change.
+
+## D-037 — A hand-written PDF writer for the audit report (M22)
+
+**Decision:** build the report as a pure document model (`src/report/auditReport.ts`) and render it to Markdown and to PDF 1.4 with a hand-written writer using the base-14 fonts Helvetica and Helvetica-Bold; build it from the audit result, the exact layout JSON that audit ran on and the threshold snapshot at audit time, never from the current editor state.
+
+**Reason:** zero budget and no backend rule out a PDF service, and a PDF library would be a large dependency for one feature. The writer is deterministic and offline. The trade-off is accepted and documented: Western European text only, and no tagging (the Markdown export is the accessible alternative). Building from the audited snapshot means the exported numbers always match the audit; later edits only mark it stale.
+
+## D-038 — Timing assertions in a separate, sequential pass (M23)
+
+**Decision:** move every timing assertion into `[perf]` tests (`perfIt` from `src/testing/perf.ts`) that run only under `npm run test:perf`, one file at a time, measured best-of-N after a warm-up; `npm run test:unit` holds the functional tests and no timing assertions; `npm test` runs both.
+
+**Reason:** timing checks in the parallel suite measured the machine, not the code — the M18 800-room benchmark failed at 0.31 ms per step in the full suite and passed at 0.18 ms alone. Lowering the limits would have hidden a real property. Sequential measurement makes the figures reproducible (within about 1 % of running each file alone) without weakening any limit; two were in fact tightened.
+
+**Follow-up:** Vitest's default 5 s **per-test timeout** turned out to be a timing assertion of the same kind, left behind in the functional pass: heavy deterministic simulations (1–5 s of CPU) failed it whenever the 42 parallel files saturated the machine, including on the third of three consecutive `npm test` runs with nothing else on the machine. `vite.config.ts` therefore sets `testTimeout: 30_000`, roughly three times the worst figure measured under ten competing processes and still short enough to catch a hang. No assertion or benchmark limit was changed. One test file was fixed rather than given more time (`src/results.test.ts` was running a full stress test per case).
+
+## D-039 — The optimizer's stale key covers the other storeys and connections; the cache key does not (M23)
+
+**Decision:** `layoutKey` (used by `isStale` and by the Optimize panel's apply history) is `evaluationKey` plus the serialised storeys and connections, so adding or editing a storey or a connection marks a run stale. `evaluationKey`, the evaluation cache key, stays scoped to one storey.
+
+**Reason:** the two keys answer different questions. The cache asks "is this exactly the single-storey evaluation I already did?", and widening it would needlessly discard valid cached work. Staleness asks "could anything the user sees have changed since this run?", and the answer has to include the rest of the building.
+
+**Scope, after checking in the browser:** the symptom originally recorded for this bug (B1 — "adding a storey leaves the suggestions looking current") does not occur, because `App.tsx` replaces the Optimize panel with a "single-storey layouts only" notice for any multi-storey layout. The key is still widened so `isStale` is correct for every caller, but **floor names are excluded**: the optimizer only runs on single-storey layouts, where the one reachable change is renaming the ground storey (`building.groundName`), and a rename must not invalidate a valid run — the same rule the audit key follows via `auditInputKey`. The real user-visible fix that came out of this was in `OptimizePanel`, which built its apply-history key with the default assumptions and compared it against one built with the active assumptions, so any custom threshold made the panel stale the moment a suggestion was applied.
+
+## D-040 — Stress-test results are saved beside layouts; optimizer runs are not (M23)
+
+**Decision:** store stress-test results in their own key (`src/results.ts`, `orbital.results`, schema 1), keyed by layout id and carrying the `stressKey` they were computed for; write on layout save, restore on open, drop results for deleted layouts, keep unreadable data under `orbital.results.unreadable-backup`, and never let a storage failure block saving the layout. Do not store optimizer runs.
+
+**Reason:** an additive key leaves the layout format, the JSON export and layout comparison untouched, so layouts saved earlier load unchanged. The optimizer is different in kind: a restorable run means storing the whole `SearchResult` with its evaluations (megabytes), while storing only the report summary would put a section in the report that the panel cannot show — a misleading state. Suggestions are re-validated against the current layout before every preview and apply anyway, so re-running is both cheap and honest.
+
+## D-041 — Panels that hold state keep a fixed position in the tree (M23)
+
+**Decision:** `ResultsPanel` renders one `<aside>` and puts the "no audit yet" / "audit done" choice *inside*
+it, so `routes`, `stress` and the disclaimer always sit at the same index among its children. The audit body
+lives in an `AuditBody` component in the same file. A test compares the index of the `stress` child in both
+states, not the rendered HTML.
+
+**Reason:** React keeps a child only while it stays in the same position; a child that moves is destroyed and
+rebuilt. The old panel returned a different `<aside>` per state, which moved `stress` from index 3 to index 7,
+so running the audit rebuilt `StressTestPanel` and discarded the result it was holding — about 30 seconds of
+simulation lost with no message, and the audit report's stress section empty at exactly the moment a user
+would export it. This is the same rule the Optimize panel already follows (it is hidden, never unmounted, so
+a tab switch cannot cancel a running search); this decision records it so it is not re-learned a third time.
+The HTML around `stress` is identical in both states, so only a positional test can catch a regression.
+
+## D-042 — A save is refused when another tab wrote first (M23)
+
+**Decision:** `saveLayouts` re-reads the stored record and compares its `savedAt` stamp with the one this tab
+last read or wrote (module state in `src/storage.ts`). If they differ it returns `CONFLICT` and writes
+nothing; the app shows the message and the save does not happen. Merging is not attempted.
+
+**Reason:** each tab holds the library copy it read when it opened, and a save writes that whole copy back, so
+the second tab to save silently erased everything the first had saved since — unrecoverable data loss from an
+ordinary action (two tabs open during a demo). Refusing is honest and costs five lines; merging two divergent
+libraries would need conflict rules nobody has asked for, and guessing wrong also loses work. The stamp lives
+in module state because a tab has one `localStorage` and this file is its only writer.
+
+**Not covered:** `orbital.missions`, `orbital.results` and `orbital.thresholds` have the same weakness. They
+were left alone deliberately — each store has a different shape, and saved layouts are what a user would
+actually lose.
+
+## D-043 — One group-evacuation model, keeping the 30 s response delay (M24)
+
+**Status: approved 2026-12-12, NOT yet implemented.** It is step 5 of the M24 integration sequence and
+depends on merging `origin/main`, which has not happened. The behaviour described below is the agreed target,
+not what the code does today. See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-03.
+
+**Decision:** the queued model (`sim/crewEvacuation.planEvacuation`, from `origin/main`) becomes the single
+group-evacuation calculation. EGR-06 and the stress test both call it; the flat
+`responseTime + longestWalk + (crew − 1) × exitHeadway` formula in `egress.ts` goes. Three constants are
+unified on the existing editable ones: the response delay stays **30 s** (`a.responseTime`, not the drill's
+10 s), the walking speed stays `a.walkingSpeed`, and `a.exitHeadway` (s/person) becomes `exitPeoplePerS`
+(people/s) — reciprocals, so the default exit term is unchanged. The drill may pass a per-run response
+override so it keeps its faster start. EGR-06 assumes the **conservative crew placement**: all crew in the
+longest-route room.
+
+**Reason:** the queued model finds and names bottlenecks — a narrow corridor halfway along a route, a narrow
+module passage, the exit — which a flat per-person term structurally cannot. Measured on the demo scenario
+(crew 4, longest route 10.31 m): ours 43.31 s, the queued model with these constants **44.3 s**, a +1.0 s
+change. The 30 s choice is what keeps that small: adopting the drill's 10 s would have given 22.0 s, a
+−21.3 s change that would make every layout now estimating 120–140 s **stop warning** — a safety screen
+switching itself off. Conservative placement makes the new estimate `30 + L + crew × 1` against the old
+`30 + L + (crew − 1) × 1`, exactly one headway more plus any bottleneck delay, so it is provably never lower
+and **no layout that warns today can stop warning**.
+
+**Both numbers are prototype assumptions.** Neither 30 s nor 1 person/s comes from NASA, ESA or any
+standard, and both stay editable in the Thresholds panel.
+
+**Consequences to handle when it is implemented:** stored results in `orbital.results` produced under the old
+formula will not match a fresh run even by 1 s, so they must be shown with a note rather than silently
+re-rendered; `Mission.evacuation` snapshots taken before the change need `exitPeoplePerS = 1 / exitHeadway`
+on read; the `FIELDS` row and the report's thresholds table change with the constant; and the existing tests
+that assert specific evacuation seconds need new expected values — legitimate here, because the calculation
+changed by decision, and nowhere else.
+
+**Not covered:** whether a crew member can be assigned to a specific room in the audit UI. EGR-06 keeps one
+fixed placement assumption; per-crew assignment stays a stress-test and drill input only.
+
+## D-044 — A full score with an UNSAFE status is stated, not scored away (M24)
+
+**Status: implemented 2026-12-12.** See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-09b.
+
+**Decision:** `ASSUMPTIONS.categoryMax.structure` stays **0**, the existing scoring calculation is untouched,
+and the contradiction is made visible instead. Every surface that shows a score now also shows the findings
+that carry no points: the results panel (a note under the score card, and a line under the breakdown naming
+the missing category), the layout comparison (an "Of those, unscored" row), and the report's summary (a
+qualified score, a "Reported but not scored" row, and a note listing the rule IDs). `unscoredFindings` and
+`unscoredCategories` in `domain/audit.ts` are the single definition, driven by `categoryMax`, not by category
+name. Report format goes to **1.1**; no section was renumbered.
+
+**Reason:** this is our defect and it has been live since M9, not something the merge introduces. Seven of
+our eight `STR` rules are `severity: "error"` in the unscored `structure` category, so a layout with two
+structural errors can read `UNSAFE` at `100/100`. CLAUDE.md #9 forbids a misleading success state. Rescoring
+was the obvious alternative and was rejected: giving `structure` a weight changes every saved score and every
+comparison a user has already made, to fix a presentation problem. The status rule was already correct — any
+error means UNSAFE regardless of score — so only the presentation was wrong.
+
+**Nothing is hidden, removed or downgraded.** The findings keep their severity and their recommendation and
+stay in the findings list and in report section 4. The per-room score in the report already counted them
+(it deducts per finding naming the room, in any category), so the room table needed no change.
+
+**Tests:** `domain/audit.test.ts` pins the full-score-and-UNSAFE case on a real audit, that the findings are
+the same objects with the same severity, that `scoreBreakdown` is byte-identical with and without them, that
+the helper follows `categoryMax` rather than the name, and that the status never reads safe while an error
+exists. `report/report.test.ts` pins the summary, both hazard tables, Markdown and PDF.
+
+**Not covered:** after the merge, 21 of 39 rule IDs land in the unscored category (13 of them new, including
+pressure and resilience errors). Whether that many unscored rules is the right design is a separate question
+for the merge, not something this change decides.
+
+## D-045 — `src/safety/` is the layer that drives the engines (M24)
+
+**Status: partially implemented 2026-12-12.** See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-02.
+
+**Decision:** the engine layers are `domain` → `sim` → `mission` → `safety`, and imports may only go
+downward. `safety/` holds anything that orchestrates a scenario across the engines. `mission/stressTest.ts`
+moved to `safety/stressTest.ts` (no logic changed; 9 import sites updated), and
+`safety/layering.test.ts` enforces the rule over the shipped files.
+
+**Reason:** an upward import is not a build error in Vite. It becomes a cycle that surfaces at runtime as an
+undefined export or a TDZ error, usually somewhere no test looks. The guard is the point of the decision; the
+directory is just where the dependency-free place to put orchestration is.
+
+**Only part of this is done, and the rest is not independent work.** The other three files the decision
+moves — `resilience.ts`, `emergencyDrill.ts` and `crewEvacuation.ts` — are on `origin/main` and do not exist
+here. There is nothing to move until the merge, and writing them here would be the replacement engine the
+milestone forbids. Measured on the merged tree, this move set leaves **0 upward edges of 236 crossing
+edges**; the test will hold them to it.
+
+**Test files are exempt, deliberately.** The rule keeps cycles out of the bundle and no test is in it. The
+milestone test files are named by milestone, not by layer, so `sim/m18.test.ts` drives the mission engine.
+
+## D-046 — `SCHEMA_VERSION` stays 1, and a new scenario field cannot arrive unkeyed (M24)
+
+**Status: implemented 2026-12-12.** See [M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-11.
+
+**Decision:** all four stored schemas stay at version **1** when the module fields arrive, because every new
+field is optional and an older build reads a newer file correctly by ignoring them. Bumping would be a
+one-way door: old builds would reject the file outright. Separately, `src/staleKeys.test.ts` classifies every
+field of `HabitatScenario` against the three stale-key functions (`auditInputKey`, `stressKey`,
+`evaluationKey`), so adding a field to the type is a **compile error** until someone decides which keys it
+belongs in, and a change case then proves it reaches them.
+
+**Reason:** a field that changes the layout but is missing from a stale-key function makes a saved result
+silently wrong — it keeps the old numbers and is never marked stale. Nothing catches that: not the compiler,
+not any behavioural test. This is the defect to prevent when `modules`, `moduleConnections` and
+`coreIsolated` land, and a compile error is the only guard that cannot be forgotten.
+
+**The keys were not refactored.** A shared `layoutKey` was considered and dropped for now: the three keys
+have deliberately different field sets (the optimizer's omits `building` per D-039, the stress test's omits
+`missionDurationDays` because it runs a fixed window), and `orbital.results` stores the `stressKey` string,
+so changing its format would mark every saved stress result stale on upgrade. With no new fields on this
+branch there is nothing to gain for that cost.
+
+**Not covered:** the optimizer's `evaluationKey` still omits `building` (D-039). The test records this as a
+deliberate omission with its reason rather than changing it.
+
+## D-047 — Emergencies that change the way out are measured, not simulated (M24)
+
+**Status: implemented 2026-12-12 for the three families this branch can express.** See
+[M24_DECISION_REGISTER.md](M24_DECISION_REGISTER.md) D-08 and `src/safety/scenarios.ts`.
+
+**Decision:** the stress test gains a second set of emergencies that degrade the *route out* rather than the
+air: the emergency exit unusable, every internal door failing shut, and a vertical connection blocked. Each
+is one degraded layout measured with `analyseBuildingEgress` — the model the audit already uses — so there is
+no window, no physics and no second copy of any calculation. Measured at **0.5 ms for the whole set** on the
+three-storey demo, against a 929 ms simulated suite.
+
+**They are reported beside the habitat score, never folded into it.** A habitability score over a 24 h window
+and a share-of-rooms-still-reachable are different quantities; averaging them would also make every result
+saved before M24 incomparable with a fresh run. The panel and report show both, and say which is which. This
+follows D-044: when two true numbers disagree, state both rather than blend them.
+
+**Scoring is the share of rooms that still reach an exit**, not the audit's 100 − deductions scale. That
+choice is measured, not assumed: removing the only exit replaces seven per-room route errors with one "no
+exit defined" error, so the audit score does not move at all (65 before, 65 after) while every room is in
+fact cut off. Reachability is what the degradation changes, and the egress engine already computes it.
+
+**The habitat's egress rating is the worst scenario, not the mean.** "All doors fail shut" is total by
+construction for any layout where every room is behind a door, so averaging it in would flatten the
+scenarios that do tell layouts apart.
+
+**Only three of Mohit's five new families are buildable here.** "Module passage closed" and "module isolated"
+need `modules` and `moduleConnections`, which are on `origin/main` and do not exist on this branch. They are
+not stubbed, faked or approximated — they are absent, and the suite reports the families it can express
+rather than empty rows. With the five simulated families this branch now runs **8 of the 10**.
+
+**One exit, one scenario.** The editor allows exactly one exit (`validate.ts`), so "primary exit blocked" and
+"emergency exit unavailable" are the same measurement here and are reported once. The code picks the worst
+exit per layout, so it stays correct if a layout ever holds more than one.
+
+**Exactly what the last two families need** (all from `origin/main`, none of it on this branch):
+
+| Scenario | Types | Engines |
+|---|---|---|
+| Module passage closed | `ModuleConnection` (`{ id, from, to, kind, width, height, state }`), `OperationalState` (`"open" \| "closed" \| "locked" \| "disabled" \| "failed"`), `HabitatScenario.moduleConnections?` | `domain/modules.ts` (`modulesOf`, `moduleGraph`, `connectionGeometry`, `CORE`), `domain/moduleEgress.ts` (`analyseModuleEgress`) |
+| Module isolated | the same, plus `HabitatModule.isolated?` and `HabitatScenario.coreIsolated?` | the same |
+
+`analyseModuleEgress(s, a, includeChains)` returns `Map<moduleId, ReturnType<analyseBuildingEgress>>` — per
+module, the shape `scenarios.ts` already reads. So the integration is small and local: the private
+`measure()` helper sums `unreachable` and zone counts across modules instead of reading one building, and
+each degradation is one line (set the worst connection's `state` to `"closed"`, or the worst module's
+`isolated` to `true`). The `add()` helper, the scoring and the status rules do not change, and no
+calculation is duplicated.
+
+**Four defects were found in this file after it was written, and fixed 2026-12-12.** All four produced a row
+that read as a measurement and was not one, which is the failure this decision exists to avoid:
+
+| Defect | What it produced | Fix |
+|---|---|---|
+| Every vertical connection was offered as blockable | A deck whose only links were a lift and a service riser reported *"The Cargo lift (elevator) is blocked … the other 1 vertical connection(s) still work"* at status **nominal**, with 7 of 17 rooms reaching an exit. Blocking a lift cannot change an evacuation. | Filter candidates with the egress engine's own rule — `ESCAPE_KINDS` plus `servedFloors(s, c).length >= 2`, the same line `analyseBuildingEgress` uses. A layout with no escape route now gets no row. |
+| Doors already saved locked counted as doors that "fail shut" | With every door locked the row still appeared, claiming all 17 had failed, while the degradation was a no-op. | Count only openable doors; omit the scenario when none remain. |
+| A scenario could read **nominal** while rooms could not reach an exit | A saved layout with every door locked showed **0 / 100 — Resilient**, because no room was *newly* stranded. | A room that cannot reach an exit keeps the status off nominal. It stays `caution`, not `unsafe`: the emergency is still not blamed for a failure it did not cause. **A nominal scenario now always scores 100**, and the test holds that invariant. |
+| `egressSummary` ranked on score alone | A `caution` scenario hid behind an equal-scoring `nominal` one, so the panel showed the better status — the exact defect D-044 exists to prevent. | Rank by status severity first, then by score. The summary may never report a status better than the worst one it was given. |
+
+The test that covered the summary re-used the implementation's own comparison, so it passed with the fourth
+defect in place. It now asserts the property instead. `EgressScenarioResult` also gained
+`baselineReachable`, so a reader can tell a shortfall this emergency caused from one it inherited; the panel
+and the PDF both show it.
+
+**Not covered:** a layout whose rooms have no door set is left alone by the door scenario. The egress model
+treats such a room as leavable from any side, and choosing a side to lock would be inventing the result.
+
+## D-048 — The `origin/main` merge keeps both sides, and the design system wins the stylesheet (M24)
+
+`origin/main` replaced the 496-line `src/styles.css` with a 9-line entry importing seven layer files
+(`docs/DESIGN_SYSTEM.md`). Taking it wholesale would have dropped 30 selectors that style panels only this
+branch has: the stress-test panel (M19/M20), the thresholds dialog (M21), the report export controls (M22)
+and the unscored-findings note (M24, D-044). Taking ours would have left their new panels unstyled.
+
+**Decision.** The layered entry is the stylesheet. The 30 orphaned rules were carried into
+`src/styles/components.css` and `src/styles/responsive.css` — their own layers, not an eighth file — with
+colours and font sizes mapped onto `tokens.css`, so `designSystem.test.tsx` still passes unchanged. Two
+rules were dropped on purpose: a 32px `.score-num` override at ≤560px, because the design system's base is
+34px and the override changed nothing visible.
+
+**Watch out.** The first attempt extracted the rules by splitting on braces and left an orphaned `*/`
+ahead of `.thresholds`, which swallowed the selector and silently invalidated the rule: the dialog opened
+as a row of collapsed columns. Nothing failed — no test covers dialog layout, and the CSS still parsed.
+Strip comments before splitting CSS, and open the dialog in a browser afterwards.
+
+## D-049 — `emergency.zoneId` keeps its name; the other branch's callers were changed (M24)
+
+Both branches added a field to `Mission.emergency` for the same purpose under different names: `zoneId`
+here (M19), `targetZoneId` on `origin/main`. Saved missions in `orbital.missions` already carry `zoneId`,
+and `missionStore` does not validate that field, so renaming it would have made every saved mission
+silently fall back to the seeded random room and replay differently. `zoneId` wins;
+`domain/resilience.ts` and `mission/scenarioAnalysis.ts` were updated.
+
+The draw also stays unconditional. `origin/main` wrote `zones.find(... targetZoneId)?.id ?? zones[rnd()]`,
+which skips `rnd()` when a room is named, so the PRNG advances a different number of times and every later
+draw in the mission depends on whether a room was chosen. Two runs of the same seed would diverge.
+
+## D-050 — `buildingAudit`, `resilience` and `emergencyDrill` moved to `src/safety/` (M24)
+
+`origin/main` gave these three imports from layers above them: `domain/buildingAudit.ts` →
+`sim/pressureSafety`, `domain/resilience.ts` → `mission/mission` and three `sim/` modules, and
+`sim/emergencyDrill.ts` → `mission/mission`. `safety/layering.test.ts` (D-02) caught all six.
+
+They moved to `src/safety/`, which is what D-02 says that directory is for: "anything that reaches into sim
+or mission to drive a scenario belongs here, not in domain". The three form one cluster — `resilience`
+imports `buildingAudit`, `emergencyDrill` imports both — so they moved together and now import each other
+within one layer. `ruleRationale.test.ts` scans `safety/` too, since the MOD-* and RES-* rules live there.
+
+The alternative, inverting the dependency so callers pass pressure findings into `auditBuilding`, was
+rejected: `auditBuilding` has ten callers, and an audit that loses its pressure findings whenever a caller
+forgets the argument is worse than an audit in a different directory.
+
+## D-051 — The stress test requires an exit; the shared validator no longer does (M24)
+
+`origin/main` relaxed `scenarioProblems` from "exactly one exit" to "up to 32", because a module reached
+only by passages legitimately has none. That is right for the validator and wrong for the stress test:
+every scenario it runs ends in an evacuation, so without an exit all five would simply strand the whole
+crew and report it as a result rather than as bad input. The requirement moved to `stressProblems`, where
+it is about this run rather than about whether the layout is well formed.

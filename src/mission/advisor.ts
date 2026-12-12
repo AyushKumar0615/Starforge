@@ -1,6 +1,6 @@
 import { overall, readings, SYSTEM_LABEL, SYSTEMS } from "../sim/lifeSupport";
 import { isIsolated, nodeStatus, nodeValues } from "../sim/atmosphere";
-import { advanceMission, applyAction, DEFAULT_ALLOC, habitatFor, MISSION, netOf, missionClock, missionEnd, reserves, type Mission, type MissionAction, type MissionState } from "./mission";
+import { advanceMission, applyAction, DEFAULT_ALLOC, habitatFor, limitsOf, MISSION, netOf, missionClock, missionEnd, reserves, type Mission, type MissionAction, type MissionState } from "./mission";
 
 // DECISION SUPPORT (M14, pure). Answers "what happens next?" and "which action helps most?" by running the
 // SAME deterministic mission engine ahead from the current state. It is a simulation forecast of a prototype
@@ -117,7 +117,7 @@ function spatialCandidates(m: Mission, s: MissionState): Candidate[] {
   if (s.fire?.active) hazard.add(net.room.get(s.fire.zoneId)!);
   if (ls.events.breach && air.breachAt !== null) hazard.add(air.breachAt);
   if (ls.events.leak && air.leakAt !== null) hazard.add(air.leakAt);
-  const st = net.nodes.map((_, i) => nodeStatus(nodeValues(air, net, i)).status);
+  const st = net.nodes.map((_, i) => nodeStatus(nodeValues(air, net, i), limitsOf(m)).status); // M21: the mission's limits
   net.nodes.forEach((n, i) => {
     if (n.kind !== "room") return;
     const iso = isIsolated(air, net, i);

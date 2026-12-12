@@ -145,3 +145,24 @@ is the Mission Control console with its side panels hidden by CSS (`.twin-focus`
 `ZoneInspector` (in `ScenarioPanel.tsx`), rendered in the designer's Properties tab. Design tokens and
 the responsive breakpoints are documented in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md). No domain,
 simulation, persistence or 3D code changed in this pass.
+
+## Engine layers after the `origin/main` merge (2026-12-13)
+
+The four engine directories may only import downward: `domain` (pure geometry and rules) → `sim` (physics)
+→ `mission` (mission engine) → `safety` (scenario orchestration). `src/safety/layering.test.ts` enforces
+it on every shipped file; test files are exempt.
+
+The merge brought three modules that import upward, so they moved into `src/safety/` (D-050):
+
+| Module | Was | Why it moved |
+| --- | --- | --- |
+| `buildingAudit.ts` | `src/domain/` | drives the pressure simulation (`sim/pressureSafety`) |
+| `resilience.ts` | `src/domain/` | drives the mission engine and three `sim/` modules |
+| `emergencyDrill.ts` | `src/sim/` | drives the mission engine |
+
+They are one cluster (`resilience` imports `buildingAudit`; `emergencyDrill` imports both), so they import
+each other within `safety/`, which the rule allows. The MOD-* and RES-* rule ids now live in `safety/`, and
+`domain/ruleRationale.test.ts` scans that directory too.
+
+Directories above these four — `components`, `view3d`, `report`, `optimize`, `audit`, `design` — may import
+any of them.

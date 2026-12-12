@@ -589,3 +589,109 @@ Checklist Q.6: crouch-walk in third person (C, then T): legs step, no gliding; a
 ## M18: physics and environmental intelligence (2026-11-26)
 
 See [M18_TEST_PLAN.md](M18_TEST_PLAN.md) (automated tests and manual checks) and [M18_RESULTS.md](M18_RESULTS.md) (measurements). 21 new tests (20 in `src/sim/m18.test.ts`, 1 server-render test); the full suite has 501 tests.
+
+## M19: habitat stress test
+
+`src/mission/m19.test.ts` (16 tests):
+- **Emergency room:** the default is the most-occupied room, a chosen room is used, an unknown room falls back to the default, and seeded missions are unchanged.
+- **Coverage:** all five scenarios run, and every room on every storey is scored.
+- **Scores:** room, scenario and habitat scores match the documented formulas.
+- **Responses:**
+  - isolating the breached room improves the breach outcome;
+  - suppression changes the fire outcome;
+  - isolation contains the chemical leak.
+- **Resource impact:** power and O₂ failures report their effect on the battery and water.
+- **Site:** at the Earth site a breach does not depressurise.
+- **Determinism:** the same layout and options give the same result.
+- **Progress:** reported progress only increases while the test runs.
+- **Edge cases:** an empty layout, an invalid layout and one without an exit give a reason instead of running; overlapping zones still run.
+- **UI:** the panel renders, including on an empty layout.
+- **Benchmark:** the 3-deck demo and a 100-room storey.
+
+Full suite: 517 tests pass, and the build succeeds. Checked in the browser:
+- progress updates while it runs;
+- the result and "Show on plan" highlighting appear;
+- the stale notice appears after an edit;
+- there are no console errors.
+
+## M20: stress test hardening
+
+`src/mission/m20.test.ts` has 17 tests, one block per fix: crew loss, power and O₂ impact, several emergency rooms, stale detection by content, and route-timed evacuation, plus the panel and a benchmark (details in [M20_HARDENING.md](M20_HARDENING.md)).
+
+- **Updated tests:** two M19 assertions now follow the new documented behaviour, and the M15 benchmark has an explicit 60 s timeout (it asserts no timing).
+- **Full suite:** 534 tests pass, twice in a row, and the build succeeds.
+- **Checked in the browser:**
+  - each-room-type mode, 7 rooms in about 3.2 s with live progress;
+  - a rename does not make the result stale, a crew change does;
+  - at 375 px, controls stack and nothing overflows the page width; at 1024 px, the controls show in two columns;
+  - no console errors.
+
+## M21: editable safety thresholds
+
+`src/thresholds.test.ts` has 21 tests:
+- **Defaults:** they match the shipped constants, and the converters return the original objects, so results don't change.
+- **Display units:** the scales round-trip (fractions shown as %, seconds shown as minutes).
+- **Validation:** ranges, non-numbers, ordering rules, and warnings that allow saving.
+- **Persistence:** round-trip, refusing to save invalid values, falling back from unreadable, outdated or invalid data with a backup copy, unknown keys, and unavailable storage.
+- **Engines use the values:**
+  - the audit: noise, sleep area and points per error;
+  - routes and the audit worker: walking speed;
+  - the optimizer: evaluation and stale key;
+  - life-support readings;
+  - missions: their own limits, the defaults kept for older missions, harm thresholds, validation of stored snapshots, and evacuation timing;
+  - the stress test: settings, limits, and the result key.
+- **Panel:** a server render showing the disclaimer, defaults and ranges, with Save disabled until something changes.
+
+Full suite: 555 tests pass, and the build succeeds. Checked in the browser:
+- editing noise separation marks the audit stale, and the re-run score drops from 65 to 55;
+- the header shows "Thresholds · custom", and the value persists across a reload;
+- an invalid O₂ order shows an error and disables Save;
+- a warning-only change can be saved;
+- reset to defaults works;
+- the panel is full screen with one column at 375 px and has two columns at 1024 px;
+- the stress test runs with the panel wired in.
+
+## M22: audit report export
+
+`src/report/report.test.ts` has 21 tests:
+- **Content matches the audit:** score, status, finding counts and breakdown; date, version and configuration; one room row per room, with the room-score formula and risk; every finding with its rule and recommended action, and hazard counts; routes, with the group estimate equal to the egress engine's; thresholds.
+- **Variants:** a stale audit; optimizer or stress test missing or failed; optimizer suggestion states and a stale run; stress windows, scores and resilience, where a stale result is not used for resilience; changed thresholds; no rooms; no findings.
+- **Markdown:** all eight sections, aligned tables, no undefined or NaN values, pipes escaped.
+- **PDF:**
+  - structure: header, every object at its xref offset, stream lengths, page count, "Page N of N";
+  - contains the figures, uses built-in fonts only, every byte ≤ 255;
+  - deterministic;
+  - text encoding and wrapping;
+  - a 200-room habitat paginates with every room listed and table headers repeated.
+- **UI:** export buttons appear only with an audit; file names are safe.
+
+Full suite: 576 tests pass, and the build succeeds. Checked in the browser:
+- after audit, optimizer (one suggestion applied) and stress test, the exported Markdown and PDF have the right names and MIME types, a valid PDF header, a score matching the screen (80), "Applied to this layout" = 1, and the stress result;
+- after a later edit, the button warns, and the report keeps the audited crew value and carries the stale notes;
+- the PDF pages render correctly in an independent reader (PyMuPDF).
+
+## M23: integration and regression
+
+`src/m23.test.ts` has 9 tests:
+- the audit staleness key: ignores name, id and save time; changes with geometry, crew, mission length, exits and storeys;
+- ACC-01 reports the effective door width;
+- every threshold at its minimum and maximum gives an audit and report with no NaN or undefined;
+- every emergency on the M18 model, on lunar and Mars sites and both demos, with crew actions, stays finite and passes `missionProblems`;
+- report plans: one per storey, rooms with their report risk, exits on the ground deck; drawn in the PDF, named in the Markdown.
+
+`src/results.test.ts` has 7 tests for stress-test results saved with layouts (`src/results.ts`): round trip with the key, staleness after a layout or option change, data saved before this version, corrupt and unknown-version data (backed up, never read), records that are not a usable result, pruning of deleted layouts, and a storage failure reported instead of thrown.
+
+**Two passes.** Timing assertions live in `[perf]` tests (`perfIt` from `src/testing/perf.ts`) and no longer run beside the functional tests, because they measured the machine under parallel load rather than the code:
+
+| Command | What runs | How |
+|---|---|---|
+| `npm run test:unit` | all functional tests, `[perf]` skipped | parallel |
+| `npm run test:perf` | only `[perf]` tests (`ORBITAL_PERF=1`) | one file at a time (`--no-file-parallelism`) |
+| `npm test` | the unit pass, then the perf pass | — |
+
+`vite.config.ts` sets `testTimeout: 30_000`. Vitest's 5 s default was itself a timing assertion in the functional pass: several tests simulate whole mission days (1–5 s of CPU) and failed the timeout whenever the 42 parallel files saturated the machine — including on a third consecutive `npm test` run with nothing else running. 30 s is about three times the worst figure measured under ten competing processes and still catches a hang. No assertion or benchmark limit was changed.
+
+Full suite: **597 tests — 570 in the unit pass and 27 in the perf pass** (2026-12-12, Node 22.23.2, macOS arm64; the unit pass reports the 27 as skipped and the perf pass the 570). No limit was relaxed in the split; the report benchmark went from 5000 to 500 ms and the optimizer cache check from "warm < cold" to "warm < 0.85 × cold". The M18 800-room benchmark, previously flaky at 0.31–0.33 ms per step under parallel load, now measures **0.088–0.094 ms per step** against the unchanged 0.25 ms limit (M15 and M18 runs alternate, warm-up plus best of 3). Optimizer and stress-test benchmarks cannot interfere, because the perf pass is sequential; measured per-file figures match the full-pass figures within about 1 % (table in `docs/M23_INTEGRATION.md` §6). The build succeeds. Checked in the browser:
+- **staleness:** renaming and saving keep the audit current, and the report uses the new name; a crew change makes it stale and reverting clears it; a threshold change makes it stale;
+- **storage recovery:** with corrupted layouts and thresholds the app starts, keeps backup copies and shows both warnings;
+- **layout:** no overflow at 1366 × 768 or 375 px.

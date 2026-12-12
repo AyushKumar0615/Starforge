@@ -30,7 +30,7 @@ type Props = {
   onApply: (c: Candidate) => boolean; // App asks for confirmation; false = the user kept the current design
   onSaveAsNew: (c: Candidate) => void;
   canRestore: boolean;
-  onRestore: () => void;
+  onRestore: () => boolean;
 };
 
 const Badge = ({ s }: { s: Source }) => <span className={`di-src ${s}`} title={SOURCE_LABEL[s]}>{SOURCE_LABEL[s]}</span>;
@@ -46,6 +46,11 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [message, setMessage] = useState("");
+  // Fields whose box shows something the app has not accepted (NumberField keeps invalid text but does not
+  // commit it). Generating while one is open would silently use the last accepted value instead.
+  const [badFields, setBadFields] = useState<Record<string, true>>({});
+  const fieldValidity = (name: string) => (ok: boolean) => setBadFields((b) => { if (ok === !b[name]) return b; const n = { ...b }; if (ok) delete n[name]; else n[name] = true; return n; });
+  const unusedEdits = Object.keys(badFields).sort();
   const [objectives, setObjectives] = useState<ObjectiveId[]>(DEFAULT_PARETO);
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<"table" | "pareto" | "profile">("table");
@@ -107,17 +112,17 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
         {reqOpen && <>
           <fieldset className="di-fs"><legend>Mission parameters <Badge s="requirement" /></legend>
             <div className="row3">
-              <NumberField label="Crew size" value={req.crewSize} integer min={1} max={1000} onCommit={(v) => set("crewSize", v)} />
-              <NumberField label="Duration" unit="days" value={req.missionDurationDays} integer min={1} max={100000} onCommit={(v) => set("missionDurationDays", v)} />
+              <NumberField onValidity={fieldValidity("Crew size")} label="Crew size" value={req.crewSize} integer min={1} max={1000} onCommit={(v) => set("crewSize", v)} />
+              <NumberField onValidity={fieldValidity("Duration")} label="Duration" unit="days" value={req.missionDurationDays} integer min={1} max={100000} onCommit={(v) => set("missionDurationDays", v)} />
               <label className="field"><span className="field-label">Destination</span>
                 <select value={req.destination} onChange={(e) => set("destination", e.target.value as Environment)}>
                   {(["lunar", "mars", "orbit", "earth"] as Environment[]).map((d) => <option key={d} value={d}>{DESTINATION_LABEL[d]}</option>)}
                 </select></label>
             </div>
             <div className="row3">
-              <NumberField label={project.habitat.shape === "cylinder" ? "Max diameter" : "Available width"} unit="m" value={req.maxWidthM} min={2} max={60} onCommit={(v) => setReq((r) => ({ ...r, maxWidthM: v, ...(project.habitat.shape === "cylinder" ? { maxLengthM: v } : {}) }))} />
-              {project.habitat.shape === "rectangle" ? <NumberField label="Available length" unit="m" value={req.maxLengthM} min={2} max={60} onCommit={(v) => set("maxLengthM", v)} /> : <span />}
-              <NumberField label="Clear height" unit="m" value={req.clearHeightM} min={1.8} max={20} step={0.1} onCommit={(v) => set("clearHeightM", v)} />
+              <NumberField onValidity={fieldValidity("Available width")} label={project.habitat.shape === "cylinder" ? "Max diameter" : "Available width"} unit="m" value={req.maxWidthM} min={2} max={60} onCommit={(v) => setReq((r) => ({ ...r, maxWidthM: v, ...(project.habitat.shape === "cylinder" ? { maxLengthM: v } : {}) }))} />
+              {project.habitat.shape === "rectangle" ? <NumberField onValidity={fieldValidity("Available length")} label="Available length" unit="m" value={req.maxLengthM} min={2} max={60} onCommit={(v) => set("maxLengthM", v)} /> : <span />}
+              <NumberField onValidity={fieldValidity("Clear height")} label="Clear height" unit="m" value={req.clearHeightM} min={1.8} max={20} step={0.1} onCommit={(v) => set("clearHeightM", v)} />
             </div>
             <dl className="di-facts">
               <dt>Geometry</dt><dd>{project.habitat.shape === "cylinder" ? "Cylindrical hull" : "Rectangular hull"} (from the current design)</dd>
@@ -137,8 +142,8 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
 
           <fieldset className="di-fs"><legend>Engineering constraints <Badge s="hard" /></legend>
             <div className="row2">
-              <NumberField label="Min. volume per crew" unit="m³" value={req.minVolumePerCrewM3} min={0} max={1000} onCommit={(v) => set("minVolumePerCrewM3", v)} />
-              <NumberField label="Max. group evacuation" unit="s" value={req.maxGroupEvacuationS} min={1} max={3600} step={5} onCommit={(v) => set("maxGroupEvacuationS", v)} />
+              <NumberField onValidity={fieldValidity("Min. volume per crew")} label="Min. volume per crew" unit="m³" value={req.minVolumePerCrewM3} min={0} max={1000} onCommit={(v) => set("minVolumePerCrewM3", v)} />
+              <NumberField onValidity={fieldValidity("Max. group evacuation")} label="Max. group evacuation" unit="s" value={req.maxGroupEvacuationS} min={1} max={3600} step={5} onCommit={(v) => set("maxGroupEvacuationS", v)} />
             </div>
             <p className="hint"><Badge s="assumption" /> defaults: {volTarget} m³ per crew for a {req.missionDurationDays}-day mission; {ASSUMPTIONS.evacuationTarget} s evacuation target.{req.minVolumePerCrewM3 !== volTarget && <button className="btn small ghost" onClick={() => set("minVolumePerCrewM3", volTarget)}>Use {volTarget} m³</button>}</p>
             <div className="field"><span className="field-label">Required functional zones</span>
@@ -160,11 +165,12 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
 
           <fieldset className="di-fs"><legend>Generation</legend>
             <label className="toggle"><input type="checkbox" checked={req.allowSecondaryExit} onChange={(e) => set("allowSecondaryExit", e.target.checked)} /> Allow adding a secondary emergency exit</label>
-            <div className="row2"><NumberField label="Seed" value={req.seed} integer min={0} max={1000000} onCommit={(v) => set("seed", v)} />
+            <div className="row2"><NumberField onValidity={fieldValidity("Seed")} label="Seed" value={req.seed} integer min={0} max={1000000} onCommit={(v) => set("seed", v)} />
               <div className="field"><span className="field-label">&nbsp;</span><button className="btn small" onClick={() => setReq(defaultRequirements(project, destination))}>Reset to current design</button></div></div>
             <p className="hint">Same layout, requirements and seed → identical candidates.</p>
           </fieldset>
           {problems.length > 0 && <ul className="di-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+          {unusedEdits.length > 0 && <p className="di-problems" role="alert">Not used yet: {unusedEdits.join(", ")}. The box shows a value outside its range, so the design still uses the last accepted one. Fix it before generating.</p>}
         </>}
       </section>
 
@@ -173,8 +179,8 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
         <h3><span className="di-n">2</span>Generate designs</h3>
         <p className="hint">Each candidate is evaluated with the same audit, egress, structural, pressure, emergency-resilience and life-support engines as the editor. Prototype assumptions throughout — not a certified design tool.</p>
         <div className="alt-actions">
-          {!running && <button className="btn primary" disabled={problems.length > 0} onClick={() => generate()}>{result ? "Generate" : "Generate candidate designs"}</button>}
-          {!running && result && <button className="btn" disabled={problems.length > 0} onClick={() => generate(req.seed + 1)} title="Regenerate with the next seed">Regenerate (seed {req.seed + 1})</button>}
+          {!running && <button className="btn primary" disabled={problems.length > 0 || unusedEdits.length > 0} onClick={() => generate()}>{result ? "Generate" : "Generate candidate designs"}</button>}
+          {!running && result && <button className="btn" disabled={problems.length > 0 || unusedEdits.length > 0} onClick={() => generate(req.seed + 1)} title="Regenerate with the next seed">Regenerate (seed {req.seed + 1})</button>}
           {running && <button className="btn danger" onClick={cancel}>Cancel</button>}
         </div>
         {running && <div className="di-progress" role="status" aria-live="polite">
@@ -183,7 +189,7 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
         </div>}
         {message && <p className="hint" role="status">{message}</p>}
         {stale && !running && <p className="di-stale" role="alert">The layout or requirements changed after these candidates were generated. They are shown for reference; generate again before applying.</p>}
-        {canRestore && <p className="hint">A candidate was applied to the current design. <button className="btn small" onClick={onRestore}>Restore original design…</button></p>}
+        {canRestore && <p className="hint">A candidate was applied to the current design. <button className="btn small" onClick={() => { if (onRestore()) setMessage(""); }}>Restore original design…</button></p>}
       </section>
 
       {result && analysis && <>

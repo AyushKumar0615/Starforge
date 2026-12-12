@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "../domain/assumptions";
-import { auditBuilding } from "../domain/buildingAudit";
-import { compareEmergency } from "../domain/resilience";
+import { auditBuilding } from "../safety/buildingAudit";
+import { compareEmergency } from "../safety/resilience";
 import { demoScenario } from "../domain/sample";
 import { structuralSafety } from "../domain/structuralSafety";
 import { engineeringReport, reportToHtml, reportToMarkdown } from "./engineeringReport";

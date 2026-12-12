@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { audit as auditScenario } from "../domain/audit";
 import { demoScenario as sampleScenario } from "../domain/sample";
-import { PROFILES } from "../domain/thresholds";
-import { buildAuditReport, auditReportMarkdown } from "../report/auditReport";
+import { DEFAULT_THRESHOLDS, nasaPreset } from "../thresholds";
+import { buildAuditReport, auditReportMarkdown } from "../report/habitatReport";
 import { assumptionRegistry } from "./assumptionRegistry";
 import { evidenceSectionsForReport } from "./report";
 import { REQUIREMENTS, traceability, traceSummary } from "./requirements";
@@ -46,7 +46,7 @@ describe("M24 verification runs", () => {
 
 describe("M24 traceability", () => {
   const audit = auditScenario(s);
-  const rows = traceability({ audit, profile: PROFILES.nasa, environment: "lunar", run: nominalRun(s, "lunar", 3), breach: breachRate(s, "lunar") });
+  const rows = traceability({ audit, thresholds: nasaPreset(), environment: "lunar", run: nominalRun(s, "lunar", 3), breach: breachRate(s, "lunar") });
   it("evaluates every requirement once", () => {
     expect(rows.length).toBe(REQUIREMENTS.length);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
@@ -62,16 +62,16 @@ describe("M24 traceability", () => {
   });
   it("CO₂ passes for the sample in nominal operation and fails when the CO₂ is forced high", () => {
     expect(rows.find((r) => r.id === "V2 6004")!.status).toBe("pass");
-    const bad = traceability({ audit, profile: PROFILES.nasa, environment: "lunar", breach: null, run: { ...nominalRun(s, "lunar", 3), co2Max1hKPa: 0.6 } });
+    const bad = traceability({ audit, thresholds: nasaPreset(), environment: "lunar", breach: null, run: { ...nominalRun(s, "lunar", 3), co2Max1hKPa: 0.6 } });
     expect(bad.find((r) => r.id === "V2 6004")!.status).toBe("fail");
   });
   it("egress follows the audit: an error finding makes it fail", () => {
     expect(rows.find((r) => r.id === "Rev F 8.3")!.status).toBe(audit.findings.some((f) => f.severity === "error" && ["EGR-01", "EGR-02", "EGR-03"].includes(f.ruleId)) ? "fail" : "pass");
     const broken = { ...audit, findings: [...audit.findings, { id: "x", ruleId: "EGR-01", severity: "error" as const, category: "egress" as const, title: "No route", message: "", recommendation: "", affectedZoneIds: [] }] };
-    expect(traceability({ audit: broken, profile: PROFILES.nasa, environment: "lunar", run: null, breach: null }).find((r) => r.id === "Rev F 8.3")!.status).toBe("fail");
+    expect(traceability({ audit: broken, thresholds: nasaPreset(), environment: "lunar", run: null, breach: null }).find((r) => r.id === "Rev F 8.3")!.status).toBe("fail");
   });
   it("without a run or audit nothing passes", () => {
-    const empty = traceability({ audit: null, profile: PROFILES.prototype, environment: "orbit", run: null, breach: null });
+    const empty = traceability({ audit: null, thresholds: DEFAULT_THRESHOLDS, environment: "orbit", run: null, breach: null });
     expect(traceSummary(empty).pass).toBe(0);
   });
   it("adds traceability and assumption sections to the audit report", () => {

@@ -275,3 +275,62 @@ Run at 1440, 1280, 1024, 768 and 390 px wide. No horizontal page scroll at any w
 11. Switching workspaces keeps optimizer suggestions, Design Intelligence results, a running life-support clock and an open mission; each workspace returns to its last sub-tab.
 12. **File** menu: New layout, Load demo and Layouts… work and the menu closes after a choice; unsaved-changes confirmation still appears.
 13. No errors in the browser console while switching through all five workspaces.
+
+## U. State that must survive a view change (M23)
+
+1. Stress test, then audit: run the stress test, wait for the resilience score, then **Run habitat audit**.
+   The stress result stays on screen, the button still reads "Re-run stress test", and the exported report
+   contains the stress section. (It used to disappear: the panel moved in the tree and React rebuilt it.)
+2. Audit, then stress test: the reverse order leaves both results on screen.
+3. Open another layout: the stress panel shows that layout's saved result, or nothing if it has none; it
+   never shows the previous layout's result.
+4. Two tabs: open ORBITAL in two tabs, save a layout in tab A, then save in tab B. Tab B refuses with
+   "Another tab saved layouts after this tab loaded them…", tab A's layout is still in the library, and
+   after reloading tab B its save works normally.
+5. Optimize tab: switching tabs while a search runs does not cancel it (the panel is hidden, not unmounted).
+
+## V. Way out of the habitat — egress emergencies (M24)
+
+The stress panel's "Way out of the habitat" table is rendered from `EgressScenarioResult`. Its data is unit
+tested in `src/safety/scenarios.test.ts`; these items cover what only a browser shows.
+
+1. **Section appears.** Run the stress test on the demo. Under the resilience score there is a "Way out of
+   the habitat" heading, a badge, a score out of 100, a table of emergencies and a list of recommendations.
+   The badge and the score agree: a score below 100 is never shown beside "Resilient". *(✅ Verified
+   2026-12-12 at 1366 × 768: "Fragile", 0/100, two rows, both "7 stranded".)*
+2. **Single-storey layouts show two rows, not three.** The demo has no stair, so there is no "Stair or lift
+   blocked" row at all — not an empty one. *(✅ Verified 2026-12-12.)*
+3. **A multi-storey layout shows the third row**, and it names a stair or a ladder. It must never name a
+   lift or a service riser: those are obstacles in the egress model, never routes. *(⛔ **Not verified in a
+   browser.** "Load 3-deck demo" in the Floors dialog asks a `confirm()`, which the Claude browser pane
+   cannot answer, so the multi-storey layout could not be loaded. Covered by `scenarios.test.ts`, which
+   asserts the row names "Main stair" and counts only escape routes. **Walk this one by hand before the
+   demo.**)*
+4. **A room stranded before the emergency.** Select a room, set its door to **Locked (no evacuation)**, and
+   re-run. The "Rooms still reaching an exit" cell gains a `(n/m before)` suffix, the stranded count
+   excludes that room, and the door message counts only openable doors. *(✅ Verified 2026-12-12 with the
+   Galley locked: both rows read `0/7 (6/7 before)` and **"6 stranded"**, not 7, and the note read "All 6
+   openable internal door(s)". The same values appear in the PDF.)*
+5. **The "n already stranded" cell.** Shown when an emergency strands nobody new but rooms are already cut
+   off. *(⛔ **Not reachable on a single-storey layout:** the editor allows exactly one exit, so every
+   egress emergency strands every room and the count is never zero. Needs the multi-storey layout blocked
+   by item 3. Covered by `scenarios.test.ts`.)*
+6. **Every door locked.** With all doors locked the "Internal doors fail shut" row disappears (nothing left
+   to fail), and the remaining rows read "caution", never "Resilient". *(Unit-tested; not walked by hand.)*
+
+## W. Door-state control (verified 2026-12-12)
+
+1. **The control appears only with a zone selected**, labelled "Door in an emergency", with three options.
+   *(✅)*
+2. **Self-closing adds the delay it promises.** Set the Galley door to "Self-closing (+3 s)": its route
+   time goes **6 s → 9 s**, matching the label and `ASSUMPTIONS.selfClosingDelay`. *(✅)*
+3. **Locked removes the route.** The route table shows the room as `— / — / Door locked` and sorts it
+   first; other rooms are unchanged. *(✅)*
+4. **The audit reports it, and costs points.** Running the audit gives **55/100 UNSAFE** (65 before) with
+   an EGR-01 error listed as "Door of Galley is locked. Show affected zones." *(✅)*
+5. **Changing it invalidates saved results.** With a saved layout and a saved stress result, changing one
+   door state alone raises **both** stale banners: "The layout or the thresholds changed since this audit"
+   and "The layout, the test options or the thresholds changed since this result". The stale result stays
+   on screen rather than disappearing. *(✅ — this is the browser counterpart of the `stressKey` test in
+   `src/staleKeys.test.ts`.)*
+

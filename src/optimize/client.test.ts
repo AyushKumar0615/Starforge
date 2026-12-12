@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addFloor, GROUND_ID, removeFloor, updateFloor, upsertConnection } from "../domain/building";
 import { demoScenario } from "../domain/sample";
 import type { HabitatScenario, HabitatZone, ZoneType } from "../domain/types";
 import { scenarioProblems } from "../domain/validate";
@@ -7,7 +8,7 @@ import { isStale, OptimizerClient, type WorkerLike } from "./client";
 import { ALL_MOVES } from "./moves";
 import { createHandler, type FromWorker, type ToWorker } from "./protocol";
 import { optimize } from "./search";
-import { benchIt } from "../testing/bench";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const opts = { ...ALL_MOVES, preset: "balanced" as const };
@@ -62,6 +63,19 @@ describe("worker client: normal runs", () => {
     expect(isStale(o, { ...s, name: "Renamed layout" })).toBe(false);
     expect(isStale(o, { ...s, zones: s.zones.map((z, i) => (i ? z : { ...z, rect: { ...z.rect, x: z.rect.x + 0.5 } })) })).toBe(true);
     expect(isStale(o, { ...s, crewSize: 5 })).toBe(true);
+  });
+
+  // M23 (B1): the search is single-storey, but a run must not look current after the building changes.
+  it("marks results stale when a storey or a connection is added", async () => {
+    const s = demoScenario(T);
+    const o = await new OptimizerClient(() => new FakeWorker()).run(s, opts);
+    const withFloor = addFloor(s, "f1");
+    expect(isStale(o, withFloor)).toBe(true);
+    expect(isStale(o, upsertConnection(withFloor, { id: "c1", name: "Stair", kind: "stair", floorIds: [GROUND_ID, "f1"], rect: { x: 1, y: 1, width: 1.5, length: 3 } }))).toBe(true);
+    expect(isStale(o, removeFloor(withFloor, "f1"))).toBe(false); // back to the layout it ran on
+    // Renaming the ground storey is the only rename possible while the optimizer is available (it is
+    // switched off for multi-storey layouts), and a rename must never invalidate a valid run.
+    expect(isStale(o, updateFloor(s, GROUND_ID, { name: "Deck A" }))).toBe(false);
   });
 });
 
@@ -131,29 +145,39 @@ describe("200-zone layout through the worker protocol", () => {
   const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
   const big: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };
 
-  benchIt("runs, reports progress, returns valid cloneable results; a second run reuses the cache and gives the same answer faster", async () => {
-    const worker = new FakeWorker();
+  // M23: the wall-clock safety cutoff is lifted so both runs do the same, work-bounded search whatever the machine
+  // load; "partial-time" would otherwise make the result depend on CPU speed.
+  const fixed = { ...opts, deadlineMs: 600_000 };
+  it("runs, reports progress, returns valid cloneable results; a second run reuses the cache and gives the same answer", async () => {
+    const cache = new EvaluationCache(), worker = new FakeWorker(createHandler(cache));
     const client = new OptimizerClient(() => worker);
     const progress: number[] = [];
-    let t = performance.now();
-    const first = await client.run(big, opts, { onProgress: (p) => progress.push(p.workUsed) });
-    const coldMs = performance.now() - t;
+    const first = await client.run(big, fixed, { onProgress: (p) => progress.push(p.workUsed) });
     expect(first.kind).toBe("done");
     if (first.kind !== "done") return;
-    expect(["partial-budget", "complete", "partial-time"]).toContain(first.result.status);
+    expect(["partial-budget", "complete"]).toContain(first.result.status);
     expect(progress.length).toBeGreaterThan(5);
     expect(scenarioProblems(first.result.final.scenario)).toEqual([]);
-    t = performance.now();
-    const second = await client.run(big, opts);
-    const warmMs = performance.now() - t;
+    const hitsBefore = cache.hits;
+    const second = await client.run(big, fixed);
     if (second.kind !== "done") throw new Error(second.kind);
-    if (first.result.status !== "partial-time") expect(second.result.steps.map((s) => s.move)).toEqual(first.result.steps.map((s) => s.move));
-    // On a slow machine both runs stop at the search's time limit, so they take the same wall time. The cache
-    // then shows up as more evaluations done in that time instead of a shorter run.
-    if (first.result.status === "partial-time") expect(second.result.evaluations).toBeGreaterThan(first.result.evaluations);
-    else expect(warmMs).toBeLessThan(coldMs);
-    console.log(`200 zones via worker protocol: ${first.result.status}, ${first.result.evaluations} evaluations, ${first.result.steps.length} suggestions; cold ${Math.round(coldMs)} ms, warm ${Math.round(warmMs)} ms`);
-  }, 40000);
+    expect(second.result.steps.map((s) => s.move)).toEqual(first.result.steps.map((s) => s.move));
+    expect(second.result.evaluations).toBe(first.result.evaluations); // same work counted (the cache never changes results)
+    expect(cache.size).toBeGreaterThan(0);
+    expect(cache.hits - hitsBefore).toBe(cache.size); // every evaluation the bounded cache kept is reused by the second run
+  }, 120_000);
+  perfIt("a second run with the cache is faster than a cold run (same work)", async () => {
+    // cold: a fresh cache each time; warm: the cache filled by a previous identical run. Best of 2 each, alternating.
+    let cold = Infinity, warm = Infinity;
+    for (let r = 0; r < 2; r++) {
+      const cache = new EvaluationCache(), client = new OptimizerClient(() => new FakeWorker(createHandler(cache)));
+      let t = performance.now(); const a = await client.run(big, fixed); cold = Math.min(cold, performance.now() - t);
+      t = performance.now(); const b = await client.run(big, fixed); warm = Math.min(warm, performance.now() - t);
+      expect(a.kind === "done" && b.kind === "done").toBe(true);
+    }
+    console.log(`200 zones via worker protocol: cold ${Math.round(cold)} ms, warm ${Math.round(warm)} ms (×${(warm / cold).toFixed(2)})`);
+    expect(warm).toBeLessThan(cold * 0.85); // measured ×0.70 (about a third of the evaluations come from the bounded cache)
+  }, 120_000);
 
   it("can be cancelled mid-run", async () => {
     const client = new OptimizerClient(() => new FakeWorker());

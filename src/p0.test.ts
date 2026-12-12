@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "./domain/assumptions";
 import { audit } from "./domain/audit";
-import { auditBuilding } from "./domain/buildingAudit";
+import { auditBuilding } from "./safety/buildingAudit";
 import { CREW_RESPONSE_S, FIRE, HUGGETT_J_PER_KG_O2 } from "./domain/hazards";
 import { CORE } from "./domain/modules";
-import { compareEmergency } from "./domain/resilience";
+import { compareEmergency } from "./safety/resilience";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { HabitatScenario, HabitatZone } from "./domain/types";
 import { MISSION } from "./mission/mission";
 import { evaluateFull, gate, lifeSupportSignature } from "./optimize/constraints";
 import { planEvacuation } from "./sim/crewEvacuation";
-import { advanceDrill, drillFrame, prepareDrill } from "./sim/emergencyDrill";
+import { advanceDrill, drillFrame, prepareDrill } from "./safety/emergencyDrill";
 import { batteryCapacity, daylightAt, ENVIRONMENTS, generationKW, habitatOf, initialState, LIMITS_LS, readings, solarHourOf, step, sunlightAt, type Environment } from "./sim/lifeSupport";
 
 // P0 FIXES from the 12 Dec 2026 audit: honest score (SC-01), optimizer safety invariants (OP-01), day/night per

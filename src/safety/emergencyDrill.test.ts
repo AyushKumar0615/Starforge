@@ -5,8 +5,8 @@ import { demoScenario } from "../domain/sample";
 import type { HabitatScenario, HabitatZone } from "../domain/types";
 import { exportJson, parseImport } from "../transfer";
 import { drillGeometry } from "../view3d/drillOverlay";
-import { evacuationAt, planEvacuation } from "./crewEvacuation";
-import { advanceDrill, containRoom, drillFrame, prepareDrill, type DrillSetup } from "./emergencyDrill";
+import { evacuationAt, planEvacuation } from "../sim/crewEvacuation";
+import { advanceDrill, containRoom, drillFrame, prepareDrill, type DrillSetup } from "../safety/emergencyDrill";
 
 const room = (id: string, x: number): HabitatZone => ({ id, name: id, type: "work", rect: { x, y: 2, width: 2, length: 2 }, door: { side: "south", offset: 1 } });
 const layout = (): HabitatScenario => ({

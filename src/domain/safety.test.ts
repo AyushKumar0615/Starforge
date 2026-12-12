@@ -1,11 +1,11 @@
 import { exportJson, parseImport } from "../transfer";
 import { describe, expect, it } from "vitest";
 import { pressureLoss, pressureSafety } from "../sim/pressureSafety";
-import { auditBuilding } from "./buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { addFloor } from "./building";
 import { CORE, moduleScenario, passageOpenings } from "./modules";
 import { demoScenario } from "./sample";
-import { compareEmergency } from "./resilience";
+import { compareEmergency } from "../safety/resilience";
 import { structuralSafety } from "./structuralSafety";
 import type { HabitatScenario, HabitatZone } from "./types";
 import { scenarioProblems } from "./validate";

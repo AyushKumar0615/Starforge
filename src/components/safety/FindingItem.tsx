@@ -1,6 +1,6 @@
 import { floorInfo } from "../../domain/building";
 import { modulesOf, moduleScenario } from "../../domain/modules";
-import { categoryOf } from "../../domain/resilience";
+import { categoryOf } from "../../safety/resilience";
 import type { Finding, HabitatScenario, Severity } from "../../domain/types";
 import { FindingExplanation } from "../findings/FindingExplanation";
 

@@ -1,7 +1,7 @@
 import { ASSUMPTIONS, volumeTarget, type Assumptions } from "../domain/assumptions";
 import { allZones, floorsOf } from "../domain/building";
 import { modulesOf, moduleScenario } from "../domain/modules";
-import type { compareEmergency } from "../domain/resilience";
+import type { compareEmergency } from "../safety/resilience";
 type SafetyComparison = ReturnType<typeof compareEmergency>;
 import { evidenceLabel, rationaleFor, thresholdFor } from "../domain/ruleRationale";
 import { structuralSafety } from "../domain/structuralSafety";

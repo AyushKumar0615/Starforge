@@ -17,7 +17,7 @@ export function compareMissions(layout: HabitatScenario, destination: Environmen
   const zone = allZones(layout).find((r) => r.id === target)?.id ?? allZones(layout)[0]?.id;
   return cases.map(({ label, kind, failures }) => {
     const m = createMission({ id: "comparison", name: label, now: new Date(0).toISOString(), layout, destination,
-      durationDays: Math.max(1, Math.ceil(hours / 24) + 1), crew: layout.crewSize, seed: 0, emergency: { kind, atHour: 0, targetZoneId: zone },
+      durationDays: Math.max(1, Math.ceil(hours / 24) + 1), crew: layout.crewSize, seed: 0, emergency: { kind, atHour: 0, zoneId: zone },
       ops: { spatial: true, physics: true, shifts: "single", spares: 2, failures: false, resupplyDays: 0 } });
     if (failures) m.plan = failures.map((system) => ({ system, atHour: 0 }));
     const initial = { ...m.state, t: opsStart(m) };

@@ -2,7 +2,8 @@ import type { Category, DailyTrip, ZoneType } from "./types";
 import { CREW_RESPONSE_S, FIRE } from "./hazards";
 
 // PROTOTYPE ASSUMPTIONS — every number here is a hackathon design heuristic chosen by the team.
-// None of them come from NASA, ESA or any flight-safety standard. Edit freely.
+// None of them come from NASA, ESA or any flight-safety standard. These are the defaults; most can be
+// changed in the app (M21 Thresholds panel, src/thresholds.ts) without editing code.
 export const ASSUMPTIONS = {
   gridStep: 0.5, // m, editor snap step and egress search step
   minPassageWidth: 1.0, // m, a crew member is modelled as a 1 m × 1 m square moving through free floor

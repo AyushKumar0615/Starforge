@@ -50,6 +50,7 @@ Real screenshots of the running application (local development build).
 | **Life-support systems** | O₂ generator, CO₂ scrubber, ventilation, thermal control, water recycler, solar power and battery with load shedding; room-level atmosphere (O₂, CO₂, pressure, temperature, contaminants) with airflow between rooms; room physics (breach orifice flow, airlocks, equipment heat). | `src/sim/lifeSupport.ts`, `src/sim/atmosphere.ts` |
 | **Emergency management** | Hull breach, power failure, oxygen depletion, equipment malfunction, fire and chemical leak, with repairs, room isolation, sheltering, evacuation, a 48 h forecast, an advisor and controlled experiments. | `src/mission/mission.ts`, `src/mission/advisor.ts` |
 | **Design Intelligence** | From mission requirements, generates alternative habitat designs (hull size, exits, room arrangement), evaluates each one with the same audit, egress, structural, pressure, resilience and life-support engines, finds the Pareto frontier, explains every recommendation and previews candidates read-only in 2D and 3D before an explicitly confirmed apply. | `src/design/`, `src/components/DesignPanel.tsx` |
+| **Habitat stress test** | One click: five emergencies on the current layout (no response vs a tested crew response, plus evacuation), in the most-occupied room, one room of each type or a chosen room; resilience scores per room and for the habitat, resource impact, projections and recommendations backed by the simulated comparison. | `src/mission/stressTest.ts`, `src/components/StressTestPanel.tsx` |
 | **Save and compare** | Versioned local layout library, JSON import/export, side-by-side comparison of two layouts; saved missions and mission reports. | `src/storage.ts`, `src/transfer.ts`, `src/mission/missionStore.ts` |
 
 The full, feature-by-feature status is in [Project status](#project-status-implemented-mvp).
@@ -67,8 +68,8 @@ Verified against `package.json` and the source.
 | 3D | Three.js 0.187 | 3D habitat, loaded only when the 3D view is first opened (`React.lazy`) |
 | Styling | Plain CSS | `src/styles.css` |
 | Concurrency | Web Workers | Large audits (`src/audit/auditWorker.ts`), optimizer (`src/optimize/worker.ts`), Design Intelligence generation (`src/design/worker.ts`), live mission forecast (`src/mission/forecastWorker.ts`) |
-| Persistence | Browser localStorage | Layouts (`orbital.layouts`) and missions (`orbital.missions`), versioned and validated on load (key names kept from the ORBITAL era for compatibility) |
-| Tests | Vitest 3 | 647 tests in 52 files: domain logic, simulation, optimizer, Design Intelligence, 3D logic and server-rendered UI |
+| Persistence | Browser localStorage | Layouts (`orbital.layouts`), missions (`orbital.missions`), thresholds (`orbital.thresholds`) and saved stress-test results (`orbital.results`), (key names kept from the ORBITAL era for compatibility), each versioned and validated on load |
+| Tests | Vitest 3 | 801 tests in 63 files, two passes: 774 functional (`npm run test:unit`) and 27 timing benchmarks (`npm run test:perf`) over domain logic, simulation, optimizer, Design Intelligence, 3D logic and server-rendered UI |
 
 Runtime dependencies: `react`, `react-dom` and `three`. No backend, no external APIs, no paid services.
 
@@ -238,12 +239,14 @@ Open it with **Design Intelligence** in the top navigation. Full design: [docs/D
 - Evacuation times are indicative (one walking speed and a simple group formula), not a crowd simulation.
 - The atmosphere model treats each room as one well-mixed volume (no flow field, humidity or stratification).
 - The optimizer supports standalone single-storey layouts and an individual floor in a modular project. Modular candidates are checked against the full evacuation network.
-- Data stays in the browser (localStorage); use export to back it up.
+- Optimizer runs are not saved with a layout (stress-test results are); the reasoning is in [docs/M23_INTEGRATION.md](docs/M23_INTEGRATION.md) §8.
+- Data stays in the browser (localStorage); use export to back it up. Thresholds are per browser.
 - There are no automated UI interaction tests; see the [manual checklist](docs/UI_REGRESSION_CHECKLIST.md).
+- The PDF report covers Western European text only and is not tagged for screen readers (the Markdown export is the accessible alternative); only the built-in Chromium preview has been tested, not Safari, Firefox or real phones. Full list: [docs/M23_INTEGRATION.md](docs/M23_INTEGRATION.md) §7.
 
 **Future scope (proposed, not implemented)**
-- Editing rule thresholds in the app, saved with each layout (they are currently in `src/domain/assumptions.ts`).
-- An exportable layout audit report (missions already have Markdown/JSON reports).
+- A multi-storey optimizer (the search is single-storey today).
+- Tagged, multi-script PDF export (an embedded font subset instead of the base-14 fonts).
 - Advisor-planned breach responses and humidity in the atmosphere model, as noted in [docs/M18_RESULTS.md](docs/M18_RESULTS.md).
 
 ## Detailed reference
@@ -333,6 +336,10 @@ Then add the dependencies actually needed. Keep the dependency list small.
 - [Physics and environmental intelligence (M18)](docs/M18_PHYSICS.md) · [results](docs/M18_RESULTS.md) · [test plan](docs/M18_TEST_PLAN.md)
 - [Design Intelligence (D1 + D2)](docs/DESIGN_INTELLIGENCE.md)
 - [UI architecture and feature-preservation inventory](docs/UI_ARCHITECTURE.md)
+- [Habitat stress test (M19)](docs/M19_STRESS_TEST.md) · [hardening (M20)](docs/M20_HARDENING.md)
+- [Editable safety thresholds (M21)](docs/M21_THRESHOLDS.md)
+- [Audit report export (M22)](docs/M22_REPORTS.md)
+- [Integration and reliability hardening (M23)](docs/M23_INTEGRATION.md)
 
 ### Important engineering disclaimer
 
@@ -368,6 +375,11 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 | Immersive 3D (M16) | The 3D view shows the live simulation physically: **one equipment unit per life-support system** in the room the simulation uses (status light, spinning fan, sparks when failed, repair progress, overheating), an **exterior power system** (solar arrays tracking the sun, battery gauge, radiator), a walkable **airlock** at every exit; **crew figures** in role colours with activity postures that walk between rooms through doors and stairs (spacesuits in the airlock when evacuated), click for status and **Follow**; **smoke, haze, flames, breach venting and airflow particles** scaled by the model's values; V at a unit switches or repairs that system, I at a door isolates the room, the helmet reads the room you stand in. **Earth analog site** surroundings and destination; eased camera presets. Built from primitives, no downloaded assets. Details: [docs/M16_IMMERSIVE3D.md](docs/M16_IMMERSIVE3D.md). |
 | Realistic 3D (M17) | **Procedural PBR surfaces** generated in code (wall panels, quilted hull insulation, deck plates, brushed metal, carbon fibre, fabric, regolith, sand, grass) applied with world-space triplanar mapping; **detailed furniture**, per-system **equipment models**, solar arrays with cell texture, battery rack, radiator, **communications antenna**, airlock fittings and **room control panels** showing each room's live status; an **articulated astronaut** (knees, elbows, boots, gloves); **crew route around furniture** and climb stairs; damped third-person camera that stops at walls; **room light controls**; textured terrain with boulders, coloured stars and Milky Way, textured Earth with atmosphere, Moon and Phobos, Martian dust. No downloaded assets, no new dependency. Details: [docs/M17_REALISTIC3D.md](docs/M17_REALISTIC3D.md). |
 | Physics (M18) | New room-level missions use **room physics** (prototype model): hull breaches vent through a hole of chosen size by **orifice flow** towards the outside pressure (Moon/orbit vacuum, Mars 0.6 kPa, none at an Earth site); **airlocks** with inner and outer hatches, interlock and pressure equalisation; **equipment heats its own room** (cold plates while thermal control runs); thermal control reaches rooms through the **ventilation ducts**; per-room **ventilation units**. **Experiments** panel: disable/restore ventilation, scrubber, thermal control and power, simulate or seal a breach, cycle an airlock, and watch a room change against a baseline, with the equipment's actual output. 3D **Layers** switch airflow, vents and hatches, breach and leak, smoke and low pressure, and equipment faults; airlocks are tinted too. M13–M15 missions run unchanged. Details: [docs/M18_PHYSICS.md](docs/M18_PHYSICS.md). |
+| Stress test (M19) | **Audit & routes → Habitat stress test**: one click runs a hull breach, fire, power failure, O₂ generator failure and chemical leak on the current layout with the mission engine (room-level physics) for 24 simulated hours each, then again with one tested crew response. Shows a habitat resilience score, per-scenario severity, affected rooms (highlighted on the plan), resource impact and recommendations backed by the simulated comparison; per-room scores and the scenario that hurt each room most. Deterministic; prototype assumptions in `src/mission/stressTest.ts`. Details: [docs/M19_STRESS_TEST.md](docs/M19_STRESS_TEST.md). |
+| Stress test hardening (M20) | Unmitigated baselines with crew repairs moved into the tested response; power and O₂ failures simulated for 72 h with end conditions, load shedding and projected time to unsafe; the simulation continues after a simulated crew loss (time reported) so room scores follow the physics; **each room type** location mode with a per-location table; results go stale only when something they depend on changes; mobile layout. **Evacuation** in new room-physics missions now takes each person's route time (response, walking, exit queue) during which they stay exposed. Older missions run unchanged. Details: [docs/M20_HARDENING.md](docs/M20_HARDENING.md). |
+| Editable thresholds (M21) | **Thresholds** button: view and edit layout rules (volume, sleep and storage area, neighbour and noise distances, passage and exit clearances, walking speed, response time, evacuation target, points per finding), life-support limits (O₂, CO₂, pressure, temperature, battery, water, contaminants) and stress-test settings, with units, defaults, allowed ranges, explanations and what each affects. Invalid combinations cannot be saved; warnings explain consequences. Changes apply to the audit (and its worker), routes, optimizer, life support, new missions (which keep a snapshot) and the stress test; earlier results are marked stale. Saved per browser; defaults reproduce earlier results exactly; older missions keep the defaults. Every value is a labelled prototype assumption. Details: [docs/M21_THRESHOLDS.md](docs/M21_THRESHOLDS.md). |
+| Audit report (M22) | **Export PDF / Export Markdown** on the audit card: a report (format 1.0) with audit date, report version, mission and habitat configuration, overall and category scores, a per-room score and risk table, hazards grouped by rule and every finding with evidence and recommended action, evacuation routes and the group estimate, optimizer suggestions with their applied/rejected state, stress-test results, and every threshold used (default or changed). Built from the audit result, the exact audited layout and the thresholds snapshot; later changes mark it stale. PDF written in the browser with built-in fonts (no library, no network). Details: [docs/M22_REPORTS.md](docs/M22_REPORTS.md). |
+| Integration hardening (M23) | Cross-system sweep (every emergency × site × mission model, every threshold at its limits, odd layouts) and browser checks of change propagation, storage recovery and layout. Fixed: ACC-01 printed "undefined" for default-width doors; renaming or saving made a valid audit stale; one of two start-up storage warnings was lost. Less work per render on large habitats; the PDF report now draws a plan of every storey coloured by risk. Details: [docs/M23_INTEGRATION.md](docs/M23_INTEGRATION.md). |
 | Doors | Each zone has an optional door (side + position along that side) set in the inspector. New zones get a door automatically; zones from older layouts have none and are treated as open on every side (EGR-05). |
 | Persistence | localStorage key `orbital.layouts`, schema version 1. Save, open, duplicate, rename, delete. Records that fail validation are not loaded but are **kept**: every save writes them back unchanged under `unloadable`, and a banner says how many there are. A completely unreadable store is copied to `orbital.layouts.unreadable-backup` first. |
 | Import / export | Export one or all saved layouts as pretty-printed JSON; import validates the file and only ever adds layouts (id clashes get a new id, name clashes an "(imported)" suffix). See [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md). |
@@ -375,7 +387,7 @@ All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and we
 
 #### Rules and prototype thresholds
 
-Every number below is a **team-chosen prototype assumption** in `src/domain/assumptions.ts`, not a NASA/ESA or flight-safety requirement. They are also listed in the app under "Prototype assumptions".
+Every number below is a **team-chosen prototype assumption** in `src/domain/assumptions.ts`, not a NASA/ESA or flight-safety requirement. They are also listed in the app under "Prototype assumptions". Since M21 most of them can be changed in the app (**Thresholds**); the values below are the defaults.
 
 | Rule | Severity | Check |
 |---|---|---|
@@ -457,8 +469,10 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 ```
 
 ```bash
-npm test        # 647 tests in 52 files (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
-npm run build   # typecheck + production build
+npm test          # both passes below (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md)
+npm run test:unit # 774 functional tests: geometry, rules, evacuation engine, placement, persistence, undo, import/export, reports
+npm run test:perf # 27 timing benchmarks, one file at a time (timing checks are unreliable under parallel load)
+npm run build     # typecheck + production build
 ```
 
 ## Naming history

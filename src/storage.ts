@@ -20,6 +20,16 @@ export const backupKeyFor = (version: number) => `orbital.layouts.v${version}-ba
 export const V1_BACKUP_KEY = backupKeyFor(1);
 type KV = Pick<Storage, "getItem" | "setItem">;
 
+// A second tab holds its own copy of the library, read when that tab opened. Without this check its next
+// save would write that older copy over everything the first tab saved in the meantime, silently and with
+// no way back. `seen` is the savedAt stamp this tab last read or wrote; a different stamp in storage means
+// another tab wrote in between, so a plain saveLayouts refuses; commitLayouts re-reads (updating `seen`) and merges first. Module state is right here:
+// a tab has one localStorage, and this file is its only writer.
+let seen: string | null = null;
+const stampOf = (raw: string | null): string | null => { try { return (raw ? JSON.parse(raw).savedAt : null) ?? null; } catch { return null; } };
+export const CONFLICT = "Another tab saved layouts after this tab loaded them. Reload the page before saving, so you do not overwrite them.";
+
+
 // Upgrades the scenarios of a version `from` record or file to the current version, step by step.
 // Returns null for a version this build does not know.
 export function upgradeScenarios(from: unknown, scenarios: unknown[], newId: () => string = makeId): unknown[] | null {
@@ -37,6 +47,7 @@ type Stored =
 function readStored(storage: KV): Stored {
   let raw: string | null;
   try { raw = storage.getItem(STORAGE_KEY); } catch { return { kind: "unavailable" }; }
+  seen = stampOf(raw); // what this tab has now read (commitLayouts merges with exactly this before writing)
   if (!raw) return { kind: "empty" };
   let data: any;
   try { data = JSON.parse(raw); } catch { data = undefined; }
@@ -80,11 +91,16 @@ export function loadLayouts(storage: KV = localStorage): { scenarios: HabitatSce
 
 // Low-level write of a whole list. The app saves through commitLayouts, which merges with other tabs first.
 export function saveLayouts(scenarios: HabitatScenario[], storage: KV = localStorage, kept: unknown[] = []): string | undefined {
+  let current: string | null = null;
+  try { current = storage.getItem(STORAGE_KEY); } catch { /* unreadable: the write below reports the real failure */ }
+  if (current !== null && stampOf(current) !== seen) return CONFLICT;
+  const savedAt = new Date().toISOString();
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: new Date().toISOString(), scenarios, ...(kept.length ? { unloadable: kept } : {}) }));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt, scenarios, ...(kept.length ? { unloadable: kept } : {}) }));
   } catch (e) {
     return `Could not save: ${(e as Error).message}`;
   }
+  seen = savedAt;
 }
 
 export type CommitResult =

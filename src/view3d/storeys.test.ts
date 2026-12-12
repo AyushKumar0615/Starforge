@@ -10,6 +10,7 @@ import { visibleLayers } from "./modes";
 import { buildStoreys, chainPoints } from "./storeys";
 import { buildStructure, defaultWallSettings, HULL, subtract, type Part } from "./structure";
 import { routePose } from "./walker";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const lo = (p: Part, k: "x" | "y" | "z") => p.box.centre[k] - p.box.size[k] / 2;
@@ -119,7 +120,7 @@ describe("storeys: 2, 5 and 10 storeys of 200 rooms", () => {
   const types: ZoneType[] = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"];
   const rooms = (p: string): HabitatZone[] => Array.from({ length: 200 }, (_, i) => ({ id: `${p}z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
   for (const n of [2, 5, 10])
-    it(`${n} storeys: build, objects and draw calls`, () => {
+    perfIt(`${n} storeys: build, objects and draw calls`, () => {
       const ids = ["ground", ...Array.from({ length: n - 1 }, (_, i) => `f${i + 1}`)];
       const s: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], zones: rooms("g"),
         building: { floors: ids.slice(1).map((id, i) => ({ id, name: `L${i + 1}`, elevation: 3.4 * (i + 1), clearHeight: 3, width: 60, length: 60, zones: rooms(id) })),

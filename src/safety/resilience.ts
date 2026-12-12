@@ -2,15 +2,15 @@ import { advanceMission, applyAction, createMission, netOf, opsStart } from "../
 import { nodeValues } from "../sim/atmosphere";
 import { LS, SYSTEMS, SYSTEM_LABEL, advance, batteryCapacity, isRunning, type Environment } from "../sim/lifeSupport";
 import { pressureLoss, pressureSafety } from "../sim/pressureSafety";
-import { ASSUMPTIONS, type Assumptions } from "./assumptions";
-import { overallStatus } from "./audit";
-import { allZones, floorOfZone, floorScenario, GROUND_ID, withFloorScenario } from "./building";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
+import { overallStatus } from "../domain/audit";
+import { allZones, floorOfZone, floorScenario, GROUND_ID, withFloorScenario } from "../domain/building";
 import { auditBuilding } from "./buildingAudit";
-import { exitClearance } from "./egress";
-import { emergencyExit } from "./envelope";
-import { overlaps } from "./geometry";
-import { CORE, moduleFloorId, moduleGraph, modulesOf, moduleScenario, withModuleScenario } from "./modules";
-import type { AuditResult, Finding, HabitatScenario, SafetyCategory } from "./types";
+import { exitClearance } from "../domain/egress";
+import { emergencyExit } from "../domain/envelope";
+import { overlaps } from "../domain/geometry";
+import { CORE, moduleFloorId, moduleGraph, modulesOf, moduleScenario, withModuleScenario } from "../domain/modules";
+import type { AuditResult, Finding, HabitatScenario, SafetyCategory } from "../domain/types";
 
 export const EVENTS = {
   primary: "Primary exit blocked", doors: "Internal doors failed", passage: "Module passage closed", isolation: "Module isolated",
@@ -125,7 +125,7 @@ export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assump
   }
   if (event.kind === "fire" && targetedZones.size) {
     const m = createMission({ id: "safety", name: "Safety drill", layout, crew: s.crewSize, durationDays: 2, now: new Date(0).toISOString(),
-      destination: env, seed: 0, emergency: { kind: "fire", atHour: 0, targetZoneId: [...targetedZones][0] },
+      destination: env, seed: 0, emergency: { kind: "fire", atHour: 0, zoneId: [...targetedZones][0] },
       ops: { spatial: true, physics: true, shifts: "single", resupplyDays: 0, failures: false, spares: 0 } });
     const fire = advanceMission(m, { ...m.state, t: opsStart(m) }, a.safety.eventMinutes * 60);
     const net = netOf(m);

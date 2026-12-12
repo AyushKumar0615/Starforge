@@ -5,7 +5,7 @@ import { scenarioProblems } from "../domain/validate";
 import { gate } from "./constraints";
 import { ALL_MOVES, applyMove } from "./moves";
 import { optimize, type SearchOptions } from "./search";
-import { benchDescribe } from "../testing/bench";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const deepFreeze = <V,>(o: V): V => { Object.values(o as object).forEach((v) => v && typeof v === "object" && deepFreeze(v)); return Object.freeze(o); };
@@ -159,8 +159,8 @@ describe("random layouts (property test)", () => {
   }, 30000);
 });
 
-benchDescribe("performance at the limits", () => {
-  it("60 m × 60 m with 200 zones finishes within the budget and the 5 s cutoff", () => {
+describe("performance at the limits", () => {
+  perfIt("60 m × 60 m with 200 zones finishes within the budget and the 5 s cutoff", () => {
     const types: ZoneType[] = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"];
     const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
     const s: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };

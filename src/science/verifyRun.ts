@@ -1,4 +1,4 @@
-import { maxRollingMean } from "../domain/thresholds";
+import { maxRollingMean } from "./rollingMean";
 import type { HabitatScenario } from "../domain/types";
 import { orificeRate, PHYS } from "../sim/atmosphere";
 import { habitatOf, initialState, pressures, step, type Environment } from "../sim/lifeSupport";

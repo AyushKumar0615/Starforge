@@ -1,4 +1,4 @@
-import type { ThresholdProfile } from "../domain/thresholds";
+import { thresholdsLabel, type Thresholds } from "../thresholds";
 import type { AuditResult } from "../domain/types";
 import type { Environment } from "../sim/lifeSupport";
 import type { NominalRun } from "./verifyRun";
@@ -16,7 +16,7 @@ import type { NominalRun } from "./verifyRun";
 export type ReqStatus = "pass" | "fail" | "unverified" | "not-modelled" | "n/a";
 export type Confidence = "model run" | "rule check" | "none";
 export type ReqResult = { status: ReqStatus; evidence: string; confidence: Confidence };
-export type TraceContext = { audit: AuditResult | null; profile: ThresholdProfile; run: NominalRun | null; breach: { kPaPerMin: number; holeCm2: number; volumeM3: number } | null; environment: Environment };
+export type TraceContext = { audit: AuditResult | null; thresholds: Thresholds; run: NominalRun | null; breach: { kPaPerMin: number; holeCm2: number; volumeM3: number } | null; environment: Environment };
 export type Requirement = {
   id: string; title: string; text: string; revFSection: string; applicability: string;
   implementation: string; // which app rule, threshold or model represents it
@@ -35,15 +35,15 @@ export const REQUIREMENTS: Requirement[] = [
     evaluate: ({ run }) => !run ? noRun : { status: run.o2FractionMax <= 0.7 ? "pass" : "fail", confidence: "model run",
       evidence: `Highest O₂ share in a ${run.hours} h nominal run: ${Math.round(run.o2FractionMax * 1000) / 10} % (limit 70 %).` } },
   { id: "V2 6003", title: "Inspired O₂ partial pressure", text: "Inspired O₂ partial pressure stays within the exposure ranges of Table 6.2-1.", revFSection: "6.2 (Table 6.2-1)", applicability: "Every habitable volume.",
-    implementation: "O₂ thresholds (domain/thresholds.ts) — prototype values, Table 6.2-1 not transcribed.", verification: ["src/domain/thresholds.test.ts"],
+    implementation: "O₂ thresholds (thresholds.ts) — prototype values, Table 6.2-1 not transcribed.", verification: ["src/thresholds.test.ts"],
     evaluate: ({ run }) => ({ status: "unverified", confidence: "none", evidence: `Table 6.2-1 values are not in the app yet.${run ? ` Model minimum ppO₂ in the nominal run: ${run.o2MinKPa} kPa (${kPaToMmHg(run.o2MinKPa)} mmHg).` : ""}` }) },
   { id: "V2 6004", title: "CO₂ one-hour average", text: "One-hour average ppCO₂ in the habitable volume ≤ 3 mmHg (0.40 kPa).", revFSection: "6.2", applicability: "Nominal operations.",
-    implementation: "CO₂ threshold with a 1-hour average in the NASA-STD-3001 profile (domain/thresholds.ts); 0.40 kPa caution in the app defaults.", verification: ["src/domain/thresholds.test.ts", "src/science/science.test.ts"],
-    evaluate: ({ run, profile }) => !run ? noRun : !run.co2AvgComplete ? { status: "unverified", confidence: "model run", evidence: "Run shorter than one hour." }
+    implementation: "0.40 kPa CO₂ caution in the app defaults and the NASA-STD-3001 preset (thresholds.ts), applied to the instantaneous value; this row checks the 1-hour average.", verification: ["src/thresholdsNasa.test.ts", "src/science/science.test.ts"],
+    evaluate: ({ run, thresholds }) => !run ? noRun : !run.co2AvgComplete ? { status: "unverified", confidence: "model run", evidence: "Run shorter than one hour." }
       : { status: run.co2Max1hKPa <= 0.4 ? "pass" : "fail", confidence: "model run",
-        evidence: `Highest 1-h average ppCO₂ in a ${run.hours} h nominal run: ${run.co2Max1hKPa} kPa (${kPaToMmHg(run.co2Max1hKPa)} mmHg); limit 0.40 kPa (3 mmHg). Active threshold profile: ${profile.label}${profile.thresholds.some((t) => t.key === "co2" && t.averagingS === 3600) ? " (judges CO₂ on the 1-h average)" : " (judges CO₂ on the instantaneous value, stricter)"}.` } },
+        evidence: `Highest 1-h average ppCO₂ in a ${run.hours} h nominal run: ${run.co2Max1hKPa} kPa (${kPaToMmHg(run.co2Max1hKPa)} mmHg); limit 0.40 kPa (3 mmHg). Thresholds in force: ${thresholdsLabel(thresholds)}, CO₂ caution ${thresholds.life.co2.caution} kPa on the instantaneous value (stricter than the 1-h average).` } },
   { id: "V2 6006", title: "Total pressure range", text: "Total pressure above 34.5 kPa and at most 103 kPa for indefinite exposure.", revFSection: "6.2", applicability: "Indefinite crew exposure.",
-    implementation: "Upper pressure bound in the NASA-STD-3001 profile; prototype 90/70 kPa alarms (stricter at the low end).", verification: ["src/domain/thresholds.test.ts", "src/science/science.test.ts"],
+    implementation: "Upper pressure bound (103 kPa) in the NASA-STD-3001 preset of the thresholds editor; prototype 90/70 kPa alarms (stricter at the low end).", verification: ["src/thresholdsNasa.test.ts", "src/science/science.test.ts"],
     evaluate: ({ run }) => !run ? noRun : { status: run.pressureMinKPa > 34.5 && run.pressureMaxKPa <= 103 ? "pass" : "fail", confidence: "model run",
       evidence: `Nominal run total pressure ${run.pressureMinKPa}–${run.pressureMaxKPa} kPa (allowed 34.5 < p ≤ 103 kPa).` } },
   { id: "V2 6007", title: "Rate of pressure change", text: "For changes above 1.0 psi, the rate of change is at most 13.5 psi/min (≈ 93 kPa/min).", revFSection: "6.2", applicability: "Planned pressure changes. A breach is off-nominal and shown for information only.",

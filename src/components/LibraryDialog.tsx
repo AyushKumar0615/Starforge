@@ -3,6 +3,7 @@ import { cachedAudit } from "../audit/auditCache";
 import { useModalDialog } from "../ui/useModalDialog";
 import { DialogHeader, TableWrap } from "../ui/primitives";
 import { download } from "../ui/download";
+import { unscoredFindings } from "../domain/audit";
 import { LIMITS } from "../domain/validate";
 import { newId } from "../scenarioOps";
 import { exportFileName, exportJson, MAX_IMPORT_BYTES, parseImport } from "../transfer";
@@ -116,6 +117,8 @@ function Comparison({ a, b, ra, rb }: { a: HabitatScenario; b: HabitatScenario; 
     ["Status", STATUS_TEXT[ra.overallStatus], STATUS_TEXT[rb.overallStatus], null],
     ["Errors", count(ra, "error"), count(rb, "error"), "low"],
     ["Warnings", count(ra, "warning"), count(rb, "warning"), "low"],
+    // D-044: two layouts can show the same score and different statuses, because these cost no points.
+    ["Of those, unscored", unscoredFindings(ra.findings).length, unscoredFindings(rb.findings).length, "low"],
     ["Floor per crew (m²)", ra.metrics.areaPerCrewMember, rb.metrics.areaPerCrewMember, "high"],
     ["Volume per crew (m³)", ra.metrics.volumePerCrewMember, rb.metrics.volumePerCrewMember, "high"],
     ["Zones with exit route", `${ra.metrics.reachableZoneCount}/${ra.metrics.totalZoneCount}`, `${rb.metrics.reachableZoneCount}/${rb.metrics.totalZoneCount}`, null],

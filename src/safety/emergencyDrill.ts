@@ -1,14 +1,14 @@
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { allZones, GROUND_ID } from "../domain/building";
 import { CORE, moduleFloorId, modulesOf } from "../domain/modules";
-import { emergencyLayout, type Emergency } from "../domain/resilience";
-import { auditBuilding } from "../domain/buildingAudit";
+import { emergencyLayout, type Emergency } from "./resilience";
+import { auditBuilding } from "./buildingAudit";
 import type { HabitatScenario } from "../domain/types";
 import { FIRE, fireO2KgPerH } from "../domain/hazards";
-import { addFireProducts, copyAir, nodeValues, zonalFor } from "./atmosphere";
-import { evacuationAt, planEvacuation } from "./crewEvacuation";
-import { batteryCapacity, isRunning, LS, step, SYSTEMS, type Environment, type LsState } from "./lifeSupport";
-import { pressureSafety } from "./pressureSafety";
+import { addFireProducts, copyAir, nodeValues, zonalFor } from "../sim/atmosphere";
+import { evacuationAt, planEvacuation } from "../sim/crewEvacuation";
+import { batteryCapacity, isRunning, LS, step, SYSTEMS, type Environment, type LsState } from "../sim/lifeSupport";
+import { pressureSafety } from "../sim/pressureSafety";
 
 // `environment` (P0-3): the habitat's surroundings (default "orbit", the only one before P0).
 type Options = { event: Emergency; minutes: number; assignments: string[]; batteryPercent?: number; environment?: Environment };
