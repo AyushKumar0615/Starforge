@@ -85,6 +85,7 @@ import { assumptionRegistry } from "./science/assumptionRegistry";
 import { DesignPanel, type DesignPreview } from "./components/DesignPanel";
 import type { Candidate } from "./design/generate";
 import { scenarioProblems } from "./domain/validate";
+import { ErrorOverlay3D, useLiveErrors } from "./components/ErrorOverlay3D";
 
 const initialLibrary = loadLayouts();
 const initialResults = loadResults();
@@ -233,6 +234,7 @@ export function App() {
     setSelectedId(null);
     setPreview(null);
   };
+  const liveErrors = useLiveErrors(project, assumptions !== ASSUMPTIONS ? assumptions : undefined, dragging, designPreview?.findings);
   const flagged = useMemo(() => new Set(designPreview ? designPreview.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : result && !stale ? result.audit.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : []), [result, stale, designPreview]);
 
   // M23: saving merges with what other tabs saved since this tab last read storage (storage.commitLayouts),
@@ -758,6 +760,7 @@ export function App() {
               </Suspense>
               </ErrorBoundary>
             )}
+            {viewMode === "3d" && !consoleView && <ErrorOverlay3D errors={liveErrors} onFinding={(f) => { goWorkspace("designer", "audit"); showFinding(f); }} />}
             {consoleView && viewMode === "3d" && <div className="mc-callouts" aria-label={sourceName}>
               {twinLabels.map((label) => <div key={label.title} className={`mc-callout ${label.status ?? ""}`}><strong>{label.title}</strong><small>{label.text}</small></div>)}
             </div>}
