@@ -77,11 +77,11 @@ export function MissionPanel({ snapshot, hidden, mission: M, layout, onOpenLayou
                 </div>
                 <div className="row2">
                   <label className="field"><span className="field-label">Spare repair kits</span><input type="number" min={0} max={50} value={form.spares} onChange={(e) => setForm({ ...form, spares: Math.max(0, Math.min(50, Math.round(Number(e.target.value) || 0))) })} /></label>
-                  <label className="toggle"><input type="checkbox" checked={form.failures} onChange={(e) => setForm({ ...form, failures: e.target.checked })} /> Random equipment failures (seeded, MTBF {MISSION.ops.mtbfDays} d per system)</label>
+                  <label className="toggle" title={`Random equipment failures (seeded, MTBF ${MISSION.ops.mtbfDays} d per system)`}><input type="checkbox" checked={form.failures} onChange={(e) => setForm({ ...form, failures: e.target.checked })} /> Random failures</label>
                 </div>
-                <label className="toggle"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)</label>
-                <label className="toggle"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere: air, pressure, temperature and contaminants per room, ventilation between rooms, isolation</label>
-                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics: breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments</label>}
+                <label className="toggle" title="Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Crew self-repair</label>
+                <label className="toggle" title="Room-level atmosphere: air, pressure, temperature and contaminants per room, ventilation between rooms, isolation"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere</label>
+                {form.spatial && <label className="toggle" title="Room physics: breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics</label>}
                 <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the simple model (one aggregate crew).</p>
               </> : <p className="hint">Simple model: one aggregate crew, fixed repair times.</p>}
             </fieldset>
@@ -387,7 +387,7 @@ function Logistics({ M }: { M: MissionRunner }) {
         <label className="field"><span className="field-label">Water priority</span><select value={al.water} disabled={s.outcome !== "running"} onChange={(e) => set({ water: e.target.value as Alloc["water"] })}><option value="oxygen">O₂ generation first</option><option value="crew">Keep 3 days for the crew</option></select></label>
         <label className="field"><span className="field-label">Power priority (load shedding)</span><select value={al.power} disabled={s.outcome !== "running"} onChange={(e) => set({ power: e.target.value as Alloc["power"] })}><option value="air">Protect air (shed thermal early)</option><option value="thermal">Protect temperature</option></select></label>
       </div>
-      <label className="toggle"><input type="checkbox" checked={al.ration < 1} disabled={s.outcome !== "running"} onChange={(e) => set({ ration: e.target.checked ? 0.75 : 1 })} /> Ration food to 75 % (stretches food; awake crew tire faster, simulated)</label>
+      <label className="toggle" title="Ration food to 75 % (stretches food; awake crew tire faster, simulated)"><input type="checkbox" checked={al.ration < 1} disabled={s.outcome !== "running"} onChange={(e) => set({ ration: e.target.checked ? 0.75 : 1 })} /> Ration food (75 %)</label>
       {s.stats?.perCrew && Object.keys(s.stats.perCrew).length > 0 && (
         <details className="m-percrew"><summary>Consumption per crew member (so far)</summary>
           <table className="lib-table"><thead><tr><th>Crew member</th><th>Food kg</th><th>Water kg</th><th>O₂ kg</th></tr></thead>
