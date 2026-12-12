@@ -1,7 +1,7 @@
 # Design Intelligence (D1 + D2)
 
 Multi-objective habitat generation and engineering comparison. Every number in this feature comes from an
-existing ORBITAL engine; this module generates design variants, routes them through those engines, and
+existing HABITERRA engine; this module generates design variants, routes them through those engines, and
 compares the results. All thresholds are prototype assumptions, not aerospace standards.
 
 ## 1. Architecture assessment (before implementation)
