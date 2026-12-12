@@ -66,3 +66,4 @@
 .m29-bar { position: absolute; top: 50%; height: 8px; margin-top: -4px; background: var(--accent); border-radius: 4px; }
 .m29-bar.weak { opacity: .35; }
 .m29-num { white-space: nowrap; font-variant-numeric: tabular-nums; } .m29-mc td.m21-ref { white-space: nowrap; }
+.right-col.tab-audit > .panel.m24-evidence, .right-col.tab-audit > .panel.m24-evidence.open { flex: none; overflow: visible; } /* the Audit column scrolls as one (debug pass) */
