@@ -244,3 +244,16 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 7. MacBook Air: three-deck physics mission at 1 day/s stays responsive; 3D with all layers on as smooth as M17 on Medium.
 8. Narrow screens / mobile: experiment controls wrap; the Layers dropdown fits and is tappable.
 9. An M15 mission saved before M18 opens and continues unchanged.
+
+## S. Design Intelligence (D1 + D2)
+
+1. Top bar **Design Intelligence** opens the editor with the Design tab and the 3D view; the right column widens; no preview banner.
+2. Requirements show source badges (Requirement, Hard constraint, Project assumption, Preference); invalid values (crew 0, width 1 m) list problems and disable Generate.
+3. **Generate candidate designs** shows progress and finishes with 4 candidates on the demo; **Cancel** during a run stops it and keeps previous results; pressing Generate again with unchanged inputs reports the cached result.
+4. Cards show strategy, feasibility, Pareto status, key metrics and one strength/weakness; the recommendation banner names a feasible candidate (★). Raise the minimum volume per crew to 500 m³ and generate: every card is infeasible, the banner says none is recommended.
+5. Changing the priority changes the recommendation/scores without regenerating; changing any requirement shows the "changed after generation" warning and disables Apply.
+6. Comparison: table rows match card values; constraint rows show ✓/✕/—; Pareto tab axes can be changed and every design is plotted inside the axes; Profile shows one line per design with gaps for n/a.
+7. **Preview** (Candidate C on the demo): banner "Previewing…", the 2D plan and 3D view show the 11 × 7.5 m corridor layout; dragging a room or ⌘Z shows the read-only notice; Esc, Exit preview or another tab end the preview and the original design returns. Presentation/Engineering modes, camera presets and safety overlays still work during preview.
+8. **Apply to current design…** shows a confirmation listing the changes; Cancel keeps everything; OK applies (save state "Unsaved changes"/"Not saved"), and **Restore original design…** brings the previous design back after confirmation.
+9. **Save as new layout** adds "(Design X · …)" to Layouts; the current design and its save state are unchanged.
+10. Open **Load demo → Floors… → three-deck demo**: the Design tab explains that multi-storey projects are not supported.

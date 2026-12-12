@@ -122,3 +122,14 @@ The client drops messages whose `runId` is not the active run and records `input
 - **What it owns:** the `OptimizerClient`, the run result, the apply history, rejections and fresh checks.
 - **Callbacks:** `onApply(rec, next)` records a zones-snapshot undo step and sets the layout; `onPreview(data)` passes ghost zones and routes to `HabitatCanvas` (`preview` prop).
 - **Redo:** `undo.ts` `redoFor()` captures the zones an undo step touches, so redo works for every undo kind.
+
+## 11. Design Intelligence (D1 + D2)
+
+`src/design/` adds multi-objective generation on top of the optimizer without a second copy of any rule:
+`generate.ts` builds a deterministic pool of transformed variants (hull size, secondary exit, corridor packing),
+arranges each with `optimize()`, and evaluates each with `evaluate.ts` → `evaluateDesign()`, which only calls
+`evaluateFull()`, `auditBuilding()`, `structuralSafety()`, `pressureSafety()`, `compareEmergency()` and the
+life-support `advance()`. `objectives.ts`, `pareto.ts` and `analysis.ts` are pure comparison logic. Generation runs
+in `design/worker.ts` behind `DesignClient` (runId filtering, terminate-to-cancel, fingerprint cache, in-page
+fallback). `App.tsx` holds a read-only `designPreview` that the 2D plan and 3D view render instead of the project;
+edits are blocked while it is set and apply/restore require confirmation. Details: [DESIGN_INTELLIGENCE.md](DESIGN_INTELLIGENCE.md).
