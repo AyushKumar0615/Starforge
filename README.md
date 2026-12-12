@@ -138,19 +138,32 @@ npm run preview
 
 `npm run build` type-checks and writes the production build to `dist/`; `npm run preview` serves that build locally.
 
+## Habitat geometry and safety
+
+A layout can combine rectangular and cylindrical modules. Use **Modules** to add a module, move it, and configure passages. Use **Floors…** for storeys and vertical connections. The entrance editor supports several exterior openings, and rooms can have multiple doors. The module overview and 3D **Walk exit route** show a selected room's full path to an available exit.
+
+The **Volume breakdown** under **Audit & routes** uses L × W × H or πr²H from internal dimensions. Storey volumes are summed, connecting passages are excluded from the module ledger, and equipment compartments marked unavailable and isolated modules are excluded from crew-accessible space.
+
+Open **Safety**, then **Run safety analysis** to review and locate findings. Configure support points on the current floor and assign equipment mass in the room inspector. The structural screen estimates mass per occupied floor area, room concentration, centroid offset, support coverage, and junction width and span. Existing geometry, connectivity and evacuation rules remain in the layout audit. The new findings affect safety status and contribute zero points to the existing layout score.
+
+The pressure view groups compartments connected by open doors or modelled ventilation and lists boundary states. Closed room doors may still exchange air through ducts or leakage. Airlock hatch positions for the safety baseline are editable under **Exterior entrances**. A failed module junction retains the atmospheric model's leakage path. The simulated isolation comparison seals controllable junctions at the selected module and closes its inner hatches.
+
+**Emergency comparison** runs against a temporary layout or simulation state. Compare a blocked primary exit, failed room doors, a closed passage, module isolation, unavailable exits, a module breach, room fire, or power failure. Review inaccessible rooms, changed routes, affected modules and pressure groups, unavailable systems, and recovery guidance.
+
+Default structural heuristics are 25 kg/m² occupied-area allowance, 150 kg/m² average floor screen, 300 kg/m² room screen, 0.35 normalized centroid offset, 3 m support reach, 6 m nearest-neighbour spacing, 0.5 m maximum sample spacing, 1.2 m junction width and 6 m junction span. The comparison uses a 15-minute breach or fire, a 1 kPa pressure-loss display threshold, a 1 mg/m³ smoke threshold and a 24-hour power failure. These values are configurable in [assumptions.ts](src/domain/assumptions.ts). Structural limits and atmospheric and life-support coefficients are prototype assumptions. The screen does not model materials, load transfer, stress, fracture, crowd movement, or real fire spread.
+
 ## Known limitations and future scope
 
 **Limitations**
 - A hackathon prototype: thresholds and scores are team-chosen assumptions, not NASA/ESA requirements, and nothing is certified.
-- Habitat footprints are rectangular.
+- Hull footprints are rectangular or cylindrical. Connections require aligned ground-floor junctions, and calculated spans use a sampled support grid.
 - Evacuation times are indicative (one walking speed and a simple group formula), not a crowd simulation.
 - The atmosphere model treats each room as one well-mixed volume (no flow field, humidity or stratification).
-- The optimizer is offered only for single-storey layouts.
+- The optimizer supports standalone single-storey layouts and an individual floor in a modular project. Modular candidates are checked against the full evacuation network.
 - Data stays in the browser (localStorage); use export to back it up.
 - There are no automated UI interaction tests; see the [manual checklist](docs/UI_REGRESSION_CHECKLIST.md).
 
 **Future scope (proposed, not implemented)**
-- Non-rectangular habitats: cylindrical and multi-module footprints.
 - Editing rule thresholds in the app, saved with each layout (they are currently in `src/domain/assumptions.ts`).
 - An exportable layout audit report (missions already have Markdown/JSON reports).
 - Advisor-planned breach responses and humidity in the atmosphere model, as noted in [docs/M18_RESULTS.md](docs/M18_RESULTS.md).
@@ -245,13 +258,13 @@ Then add the dependencies actually needed. Keep the dependency list small.
 
 ORBITAL is a hackathon prototype, not a certified spacecraft design, human-factors, fire-safety, or life-support engineering system. All thresholds and scoring weights must be explicitly labelled as prototype assumptions and configurable. Never present a generated score as proof of real-world safety or mission certification.
 
-### Project status (implemented MVP)
+### Implemented editor and simulation
 
 All MVP acceptance criteria in `docs/PROJECT_REQUIREMENTS.md` §5 are met and were checked in the browser (see `docs/TEST_PLAN.md`, "Last verified run").
 
 | Area | What exists |
 |---|---|
-| Scenario | Name, crew (integer ≥ 1), mission days, rectangular habitat width/length/clear height, one exit (wall, centre, width). Invalid input shows an inline error and is not applied. |
+| Scenario | Name, crew (integer ≥ 1), mission days, rectangular width/length or cylindrical diameter, clear height, and multiple independently configured entrances. Invalid input shows an inline error and is not applied. |
 | Editor | SVG plan in metres, 0.5 m grid with optional snap, drag to move, corner handle to resize, inspector for exact values, keyboard (Tab to zone, arrows move, Shift+arrows resize, Delete removes, Esc deselects). **Undo / Redo** (toolbar buttons; ⌘Z / Ctrl+Z, and ⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y) cover zone delete, add, move/resize and applied optimizer suggestions (one step each, even a swap of two zones), newest first, and reselect the affected zone. Each is disabled when there is nothing to undo or redo. The shortcuts are ignored inside text fields and while the saved-layouts dialog is open. Escape closes an optimizer preview. Drag is clamped inside the habitat; typed values are not, and are flagged by GEO-01. New zones are auto-placed where every zone keeps an exit route when possible. |
 | Zone types | sleep, exercise, hygiene, food, work, medical, storage — each with colour **and** a text code (SLP, EXR, HYG, FOD, WRK, MED, STO). |
 | Audit | Runs on "Run habitat audit"; shows a "layout changed" notice when stale. Status, 0–100 score with per-category breakdown, metrics, findings with evidence and a fix. Clicking a finding highlights the affected zones. |
@@ -313,7 +326,7 @@ Limitations (say these out loud in the demo if asked):
 - **Doors** are 1 m openings on one side of a zone. The route starts at the door, not at the far corner of the zone, and walking inside the zone is not counted. Zones without a door may be left from any side.
 - **Zones are solid blocks:** no internal walls, furniture, hatches or multiple floors.
 - Door changes in the inspector are not undoable with Cmd+Z (canvas delete, add, move and resize are).
-- **Exactly one exit per layout**, because the editor edits one (validation enforces it). The engine itself accepts several exit openings and would route to the nearest.
+- Multiple entrances may be marked as emergency exits. Routing uses available openings and the traversable module and storey connections.
 - **Every narrow cell on a route counts as a bottleneck.** The engine does not model how many people share a corridor.
 - If the exit itself is blocked, every zone gets its own EGR-01 error, which drives the egress category to 0.
 - Size limits: habitat up to 60 m × 60 m, 200 zones, and 2,000 characters for names and notes. The editor enforces the same limits; the zone palette is disabled at 200 zones.

@@ -50,6 +50,21 @@ export const ASSUMPTIONS = {
   stairDistancePerMetre: 2.0, // m per m of rise (stairs)
   ladderDistancePerMetre: 4.0, // m per m of rise (emergency ladders are slower)
   // Elevators and utility shafts are never evacuation routes in this model (they block floor space instead).
+  safety: {
+    occupiedLoadKgM2: 25,
+    floorLoadLimitKgM2: 150,
+    roomLoadLimitKgM2: 300,
+    loadEccentricityRatio: 0.35,
+    maxSupportReachM: 3,
+    maxSupportSpacingM: 6,
+    supportSampleM: 0.5,
+    minJunctionWidthM: 1.2,
+    maxJunctionSpanM: 6,
+    pressureExposureKPa: 1,
+    smokeExposureMgM3: 1,
+    powerHours: 24,
+    eventMinutes: 15,
+  },
   deduction: { error: 15, warning: 5, info: 0 },
 };
 

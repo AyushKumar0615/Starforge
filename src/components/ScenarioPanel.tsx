@@ -2,7 +2,7 @@ import { contains, openingsOverlap, radialAngle, radialPoint } from "../domain/e
 import { EntranceEditor } from "./EntranceEditor";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { defaultDoor, doorSegment, roomDoors } from "../domain/egress";
-import type { Door, DoorState, HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
+import type { Exit, Door, DoorState, HabitatScenario, Rect, Side, ZoneType } from "../domain/types";
 import { ZONE_TYPES } from "../domain/types";
 import { LIMITS } from "../domain/validate";
 import { exitSpec, newId, placeExit } from "../scenarioOps";
@@ -10,6 +10,7 @@ import { ZONE_META } from "../zoneMeta";
 import { NumberField } from "./NumberField";
 
 type Props = {
+  reservedOpenings?: Exit[];
   scenario: HabitatScenario;
   onChange: (s: HabitatScenario) => void;
   onAddZone: (t: ZoneType) => void;
@@ -23,7 +24,7 @@ type Props = {
   storeyName?: string; // M9: set when the layout has several storeys; size/height/exit fields then apply to this storey
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName, upperStorey, moduleSelected, moduleControls }: Props) {
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName, upperStorey, moduleSelected, moduleControls, reservedOpenings }: Props) {
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
     const habitat = { ...s.habitat, ...patch };
     if (habitat.shape === "cylinder") habitat.length = habitat.width;
@@ -82,7 +83,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
           {!upperStorey && <NumberField label="Structural wall thickness" unit="m" value={s.habitat.wallThickness ?? 0.18} min={0} max={2} step={0.01} onCommit={(wallThickness) => setHabitat({ wallThickness })} />}
           {!upperStorey && <NumberField label="New storey floor pitch" unit="m" value={s.habitat.floorPitch ?? s.habitat.clearHeight + 0.4} min={s.habitat.clearHeight + 0.1} max={25} step={0.1} onCommit={(floorPitch) => setHabitat({ floorPitch })} />}
         </div>
-        {upperStorey ? <p className="hint">{storeyName} evacuates through the ground storey via stairs or ladders.</p> : <EntranceEditor scenario={s} onChange={onChange} />}
+        {upperStorey ? <p className="hint">{storeyName} evacuates through the ground storey via stairs or ladders.</p> : <EntranceEditor reserved={reservedOpenings} scenario={s} onChange={onChange} />}
       </section>
 
       <section>
@@ -172,6 +173,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
               <NumberField label="Width" unit="m" value={zone.rect.width} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, width: n })} />
               <NumberField label="Length" unit="m" value={zone.rect.length} min={0.5} max={100} onCommit={(n) => onRectChange(zone.id, { ...zone.rect, length: n })} />
             </div>
+            <NumberField label="Equipment mass" value={zone.equipmentKg ?? 0} min={0} max={1e6} unit="kg" onCommit={(equipmentKg) => updateZone({ equipmentKg })} />
             <label className="toggle"><input type="checkbox" checked={!!zone.crewExcluded} onChange={(e) => updateZone({ crewExcluded: e.target.checked || undefined })} /> Exclude this compartment from normal crew occupancy</label>
             <label className="toggle lock-toggle"><input type="checkbox" checked={!!zone.locked} onChange={(e) => updateZone({ locked: e.target.checked || undefined })} /> Locked: the optimizer never changes this zone</label>
             <label className="field"><span className="field-label">Notes</span><textarea rows={2} value={zone.notes ?? ""} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ notes: e.target.value })} /></label>

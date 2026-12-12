@@ -5,9 +5,9 @@ import { blankScenario, newId } from "../scenarioOps";
 import { NumberField } from "./NumberField";
 import { useState } from "react";
 
-type Props = { scenario: HabitatScenario; selected: string; route?: Leg[]; onSelect: (id: string) => void; onChange: (s: HabitatScenario) => boolean };
+type Props = { scenario: HabitatScenario; affectedModules?: string[]; selected: string; route?: Leg[]; onSelect: (id: string) => void; onChange: (s: HabitatScenario) => boolean };
 
-export function ModulesPanel({ scenario: s, selected, route, onSelect, onChange }: Props) {
+export function ModulesPanel({ scenario: s, affectedModules, selected, route, onSelect, onChange }: Props) {
   const [kind, setKind] = useState<ModuleKind>("laboratory");
   const [target, setTarget] = useState("");
   const [connectionKind, setConnectionKind] = useState<ModuleConnection["kind"]>("corridor");
@@ -43,9 +43,9 @@ export function ModulesPanel({ scenario: s, selected, route, onSelect, onChange 
       {modules.map((m, i) => {
         const { x, y } = m.position, { width, length, shape } = m.habitat;
         const fill = m.id === current.id ? "#245378" : "#182536";
-        const stroke = graph.disconnected.includes(m.id) || m.isolated ? "#fbbf24" : "#64cdee";
+        const stroke = affectedModules?.includes(m.id) ? "#fb7185" : graph.disconnected.includes(m.id) || m.isolated ? "#fbbf24" : "#64cdee";
         return <g key={m.id} onClick={() => onSelect(m.id)}>
-          <title>{m.name}</title>
+          <title>{m.name}{affectedModules?.includes(m.id) ? " · emergency affected" : ""}</title>
           {shape === "cylinder" ? <circle cx={x + width / 2} cy={y + length / 2} r={width / 2} fill={fill} stroke={stroke} strokeWidth={0.15} />
             : <rect x={x} y={y} width={width} height={length} fill={fill} stroke={stroke} strokeWidth={0.15} />}
           <text x={x + width / 2} y={y + length / 2} textAnchor="middle" dominantBaseline="middle" fontSize={1} fill="white">{i + 1}</text>

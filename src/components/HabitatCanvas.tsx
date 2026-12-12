@@ -10,6 +10,11 @@ import { ZONE_META } from "../zoneMeta";
 
 type Props = {
   scenario: HabitatScenario;
+  showSupports?: boolean;
+  concernPoint?: Point;
+  safetyRoutes?: Route[];
+  lostRouteIds?: string[];
+  pressureZoneIds?: string[];
   selectedId: string | null;
   highlightIds: string[];
   flaggedIds: Set<string>;
@@ -30,7 +35,7 @@ const CONN_CODE = { stair: "STAIR", elevator: "LIFT", ladder: "LADDER", shaft: "
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, connections = [] }: Props) {
+export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, showSupports, concernPoint, safetyRoutes, lostRouteIds, pressureZoneIds, connections = [] }: Props) {
   const { width: W, length: L, shape, wallThickness = 0.18 } = scenario.habitat;
   const circular = shape === "cylinder";
   const clip = useId();
@@ -146,15 +151,17 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
         const sel = z.id === selectedId;
         const hl = highlightIds.includes(z.id);
         const small = r.width < 1.6 || r.length < 1.2;
-        const noRoute = scenario.exits.length > 0 && !egress.reachable.has(z.id);
+        const lostRoute = lostRouteIds?.includes(z.id);
+        const exposed = pressureZoneIds?.includes(z.id);
+        const noRoute = lostRoute || (scenario.exits.length > 0 && !egress.reachable.has(z.id));
         const why = egress.unreachable.get(z.id);
         const door = egress.doors.get(z.id);
         return (
-          <g key={z.id} className={`zone${sel ? " selected" : ""}${hl ? " highlight" : ""}${(flaggedIds.has(z.id) || (circular && !contains(scenario.habitat, z.rect))) ? " flagged" : ""}`}
+          <g key={z.id} className={`zone${sel ? " selected" : ""}${hl || lostRoute ? " highlight" : ""}${(flaggedIds.has(z.id) || (circular && !contains(scenario.habitat, z.rect))) ? " flagged" : ""}`}
             tabIndex={0} role="button" aria-pressed={sel} aria-label={`${z.name}, ${meta.label}, ${r.width} by ${r.length} metres at ${r.x}, ${r.y}${z.locked ? ", locked" : ""}${(flaggedIds.has(z.id) || (circular && !contains(scenario.habitat, z.rect))) ? ", has issues" : ""}`}
             onPointerDown={(e) => startDrag(e, z.id, "move", r)} onKeyDown={(e) => onKey(e, z.id, r)} onFocus={() => onSelect(z.id)}>
             <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-rect" style={{ fill: meta.color }} />
-            <rect x={r.x} y={r.y} width={r.width} height={r.length} className="zone-outline" style={{ stroke: meta.color }} />
+            <rect x={r.x} y={r.y} width={r.width} height={r.length} className={`zone-outline${exposed ? " pressure-exposed" : ""}`} style={{ stroke: exposed ? "#fbbf24" : meta.color }} />
             <text x={r.x + 0.15} y={r.y + 0.42} className="zone-code">{meta.code}{z.locked ? " 🔒" : ""}</text>
             {!small && <text x={r.x + 0.15} y={r.y + 0.42 + label * 1.4} className="zone-name">{z.name.length > r.width * 4 ? z.name.slice(0, Math.floor(r.width * 4) - 1) + "…" : z.name}</text>}
             {!small && (!noRoute || r.width >= (why === "door-blocked" ? 4.2 : 3)) && <text x={r.x + 0.15} y={r.y + r.length - 0.18} className="zone-dims">{r.width} × {r.length} m</text>}
@@ -204,6 +211,11 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
           </g>
         );
       })}
+      {showSupports && scenario.habitat.supports?.map((p, i) => <g key={i} pointerEvents="none">
+        <circle cx={p.x} cy={p.y} r={0.14} className="support-point"><title>Support {i + 1}</title></circle>
+      </g>)}
+      {showSupports && concernPoint && <circle cx={concernPoint.x} cy={concernPoint.y} r={0.28} className="safety-concern" pointerEvents="none"><title>Selected structural concern</title></circle>}
+      {safetyRoutes?.map((r) => <polyline key={r.zoneId} points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} className="safety-alternate" aria-label="Alternate emergency route" />)}
     </svg>
   );
 }

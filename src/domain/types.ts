@@ -19,7 +19,7 @@ export type Door = { id?: string; height?: number; side: Side; offset: number; w
 // `door` is optional for backward compatibility: zones saved before doors existed are treated as
 // accessible from any side (and flagged with EGR-05).
 // `locked` (optional): the optimizer must never move, rotate, swap, re-door or delete this zone.
-export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string; crewExcluded?: boolean; door?: Door; additionalDoors?: Door[]; locked?: boolean };
+export type HabitatZone = { id: string; type: ZoneType; name: string; rect: Rect; notes?: string; crewExcluded?: boolean; equipmentKg?: number; door?: Door; additionalDoors?: Door[]; locked?: boolean };
 
 // One-way walking trips per crew member per day between two zone types. USER-CONFIGURABLE ASSUMPTION,
 // not researched human-factors data. Used only for the optimizer's daily-walking metric.
@@ -27,8 +27,8 @@ export type DailyTrip = { a: ZoneType; b: ZoneType; perCrewPerDay: number };
 
 // position = centre of the exit opening, on the habitat boundary.
 export type OperationalState = "open" | "closed" | "locked" | "disabled" | "failed";
-export type Exit = { id: string; position: Point; width: number; height?: number; emergency?: boolean; kind?: "entrance" | "airlock"; state?: OperationalState };
-export type Habitat = { shape: "rectangle" | "cylinder"; width: number; length: number; clearHeight: number; wallThickness?: number; floorPitch?: number };
+export type Exit = { id: string; position: Point; width: number; height?: number; emergency?: boolean; kind?: "entrance" | "airlock"; hatches?: { inner: boolean; outer: boolean }; state?: OperationalState };
+export type Habitat = { shape: "rectangle" | "cylinder"; width: number; length: number; clearHeight: number; wallThickness?: number; floorPitch?: number; supports?: Point[] };
 
 // MULTI-STOREY (M9). Optional and additive: a layout without `building` is a single-floor habitat exactly as
 // before. The ground floor is always the top-level habitat/exits/zones (elevation 0, id GROUND_ID); `floors`
@@ -36,7 +36,7 @@ export type Habitat = { shape: "rectangle" | "cylinder"; width: number; length: 
 export type ConnectionKind = "stair" | "elevator" | "ladder" | "shaft";
 export type UtilityKind = "power" | "water" | "air" | "comms";
 // elevation = height of the floor surface above the ground floor surface (m); may be negative (lower level).
-export type Floor = { id: string; name: string; elevation: number; clearHeight: number; width: number; length: number; zones: HabitatZone[] };
+export type Floor = { id: string; name: string; elevation: number; clearHeight: number; width: number; length: number; supports?: Point[]; zones: HabitatZone[] };
 // A vertical connection has one footprint (rect) on every floor it serves; floorIds must be consecutive storeys.
 export type VerticalConnection = { id: string; name: string; kind: ConnectionKind; rect: Rect; floorIds: string[]; utilities?: UtilityKind[] };
 export type Building = { groundName?: string; floors: Floor[]; connections: VerticalConnection[] };
@@ -78,7 +78,12 @@ export type HabitatScenario = {
 export type Severity = "error" | "warning" | "info";
 export type Category = "geometry" | "space" | "adjacency" | "noise" | "egress" | "structure";
 
+export type SafetyCategory = "Structural Integrity" | "Pressure Integrity" | "Emergency Evacuation" | "Module Connectivity" | "Life Support";
+
 export type Finding = {
+  safetyCategory?: SafetyCategory;
+  location?: { moduleId: string; floorId?: string; point?: Point };
+  affectedModuleIds?: string[];
   id: string;
   ruleId: string;
   severity: Severity;

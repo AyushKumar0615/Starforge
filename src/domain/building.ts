@@ -39,14 +39,14 @@ export function floorScenario(s: HabitatScenario, id: string): HabitatScenario {
   if (module) return floorScenario({ ...s, ...module, modules: undefined, moduleConnections: undefined }, id.slice(moduleFloorId(module.id, "").length));
   const f = s.building?.floors.find((x) => x.id === id);
   if (!f) return s;
-  return { ...s, habitat: { ...s.habitat, width: s.habitat.shape === "cylinder" ? s.habitat.width : f.width, length: s.habitat.shape === "cylinder" ? s.habitat.length : f.length, clearHeight: f.clearHeight }, exits: [], zones: f.zones };
+  return { ...s, habitat: { ...s.habitat, width: s.habitat.shape === "cylinder" ? s.habitat.width : f.width, length: s.habitat.shape === "cylinder" ? s.habitat.length : f.length, clearHeight: f.clearHeight, supports: f.supports }, exits: [], zones: f.zones };
 }
 
 // Writes an edited floor view back. Shared fields (name, crew, mission, daily trips) always go to the scenario.
 export function withFloorScenario(s: HabitatScenario, id: string, v: HabitatScenario): HabitatScenario {
   if (id === GROUND_ID || !s.building?.floors.some((f) => f.id === id)) return { ...v, building: s.building };
   const { building: _b, habitat, exits: _e, zones, ...shared } = v;
-  return { ...s, ...shared, building: { ...s.building!, floors: s.building!.floors.map((f) => (f.id === id ? { ...f, width: habitat.width, length: habitat.length, clearHeight: habitat.clearHeight, zones } : f)) } };
+  return { ...s, ...shared, building: { ...s.building!, floors: s.building!.floors.map((f) => (f.id === id ? { ...f, width: habitat.width, length: habitat.length, clearHeight: habitat.clearHeight, supports: habitat.supports, zones } : f)) } };
 }
 
 export function floorOfZone(s: HabitatScenario, zoneId: string): string | null {

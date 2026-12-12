@@ -1,3 +1,5 @@
+import { analyseModuleEgress } from "../domain/moduleEgress";
+import { CORE, moduleFloorId } from "../domain/modules";
 import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { prng } from "../optimize/prng";
@@ -79,7 +81,7 @@ export type MissionState = {
 export type Mission = {
   id: string; name: string; createdAt: string; updatedAt: string;
   destination: Destination; crew: number; durationDays: number; seed: number;
-  emergency: { kind: ScenarioKind; atHour: number }; // hours into habitat operations
+  emergency: { kind: ScenarioKind; atHour: number; targetZoneId?: string }; // hours into habitat operations
   layoutName: string; layout: HabitatScenario; // snapshot, so the mission is self-contained and reproducible
   ops?: Ops; plan?: PlannedFailure[]; // M14
   state: MissionState;
@@ -127,7 +129,7 @@ function objectivesFor(kind: ScenarioKind, days: number, ops: boolean): Objectiv
 }
 const recoverWhat = (k: ScenarioKind) => ({ none: "", breach: "seal the breach and repressurise above 90 kPa", power: "restore power", o2: "repair the O₂ generator and bring O₂ back above 19 kPa", malfunction: "repair the failed equipment", fire: "put the fire out, with the crew safe", contamination: "stop the leak and bring every room below 1 mg/m³" }[k]);
 
-export type NewMission = { id: string; name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; now: string; ops?: Ops };
+export type NewMission = { id: string; name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number; targetZoneId?: string }; seed: number; now: string; ops?: Ops };
 // Seeded random equipment failures (exponential inter-failure times from a per-system MTBF), fixed at creation.
 export function failurePlan(seed: number, days: number): PlannedFailure[] {
   const rnd = prng(seed + 7), out: PlannedFailure[] = [];
@@ -163,7 +165,8 @@ export function createMission(p: NewMission): Mission {
 export function scenarioTarget(m: Pick<Mission, "seed" | "layout" | "emergency">): { zoneId: string | null; system: SystemKey | null } {
   const rnd = prng(m.seed);
   const zones = allZones(m.layout);
-  const zoneId = zones.length ? zones[Math.floor(rnd() * zones.length)].id : null;
+  const zoneId = zones.find((z) => z.id === m.emergency.targetZoneId)?.id
+    ?? (zones.length ? zones[Math.floor(rnd() * zones.length)].id : null);
   const system = m.emergency.kind === "o2" ? "o2Generator" : m.emergency.kind === "malfunction" ? SYSTEMS[Math.floor(rnd() * SYSTEMS.length)] : null;
   return { zoneId, system };
 }
@@ -420,7 +423,15 @@ export function crewNode(m: Pick<Mission, "layout">, s: Pick<MissionState, "stra
 const egressCache = new WeakMap<HabitatScenario, { zones: Set<string>; floors: Set<string> }>();
 function unreachable(layout: HabitatScenario) {
   let e = egressCache.get(layout);
-  if (!e) { const b = analyseBuildingEgress(layout); e = { zones: new Set(b.unreachable.map((u) => u.zoneId)), floors: new Set(b.disconnectedFloors) }; egressCache.set(layout, e); }
+  if (!e) {
+    const analysis = layout.modules?.length ? analyseModuleEgress(layout, undefined, false) : new Map([[CORE, analyseBuildingEgress(layout)]]);
+    e = { zones: new Set(), floors: new Set() };
+    for (const [moduleId, building] of analysis) {
+      for (const u of building.unreachable) e.zones.add(u.zoneId);
+      for (const [floorId, floor] of building.floors) if (!floor.anyDist.some(Number.isFinite)) e.floors.add(moduleFloorId(moduleId, floorId));
+    }
+    egressCache.set(layout, e);
+  }
   return e;
 }
 

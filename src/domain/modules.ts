@@ -1,6 +1,6 @@
 import { blocksDoor, openingsOverlap } from "./envelope";
-import { overlaps } from "./geometry";
-import type { HabitatModule, HabitatScenario, ModuleConnection, Point, Rect } from "./types";
+import { overlapArea, overlaps } from "./geometry";
+import type { Exit, HabitatModule, HabitatScenario, ModuleConnection, Point, Rect } from "./types";
 
 export const CORE = "core";
 export const moduleFloorId = (moduleId: string, floorId: string) => moduleId === CORE ? floorId : `module:${encodeURIComponent(moduleId)}:${floorId}`;
@@ -68,27 +68,45 @@ export function connectionGeometry(modules: HabitatModule[], c: ModuleConnection
   return { from, to, length, rect };
 }
 
-export function moduleProblems(s: HabitatScenario): string[] {
+export function passageOpenings(s: HabitatScenario, moduleId: string): Exit[] {
+  const modules = modulesOf(s);
+  const module = modules.find((m) => m.id === moduleId);
+  if (!module) return [];
+  return (s.moduleConnections ?? []).flatMap((c) => {
+    if (c.from !== moduleId && c.to !== moduleId) return [];
+    const geometry = connectionGeometry(modules, c);
+    const port = c.from === moduleId ? geometry?.from : geometry?.to;
+    return port ? [{ id: c.id, width: c.width, position: { x: port.point.x - module.position.x, y: port.point.y - module.position.y } }] : [];
+  });
+}
+
+export function moduleGeometryIssues(s: HabitatScenario) {
   const modules = modulesOf(s), connections = s.moduleConnections ?? [];
-  const problems: string[] = [];
+  const problems: { id: string; message: string; moduleIds: string[]; evidence: Record<string, string | number> }[] = [];
   for (let i = 0; i < modules.length; i++) for (const other of modules.slice(i + 1)) {
-    if (overlaps(footprint(modules[i]), footprint(other))) problems.push(`${modules[i].name || "Core"} overlaps ${other.name}.`);
+    const module = modules[i];
+    const overlap = overlapArea(footprint(module), footprint(other));
+    if (overlaps(footprint(module), footprint(other))) problems.push({ id: `overlap:${module.id}:${other.id}`,
+      message: `${module.name || "Core"} overlaps ${other.name}.`, moduleIds: [module.id, other.id], evidence: { overlapM2: overlap } });
   }
   const pairs = new Set<string>();
   const passages: Rect[] = [];
   for (const c of connections) {
     const pair = JSON.stringify([c.from, c.to].sort());
     const geometry = connectionGeometry(modules, c);
-    if (pairs.has(pair)) problems.push("A pair of modules may have one connection.");
-    if (!geometry) problems.push("Connection needs aligned module centres, facing hulls and a clear passage that fits both modules without overlapping an exterior entrance.");
+    const add = (type: string, message: string) => problems.push({ id: `${c.id}:${type}`, message, moduleIds: [c.from, c.to],
+      evidence: { passageId: c.id, widthM: c.width, heightM: c.height, kind: c.kind } });
+    if (pairs.has(pair)) add("duplicate", "A pair of modules may have one connection.");
+    if (!geometry) add("geometry", "Connection needs aligned module centres, facing hulls and a clear passage that fits both modules without overlapping an exterior entrance.");
     else {
-      if (passages.some((rect) => overlaps(rect, geometry.rect))) problems.push("Connecting passages overlap.");
+      if (passages.some((rect) => overlaps(rect, geometry.rect))) add("overlap", "Connecting passages overlap.");
       passages.push(geometry.rect);
     }
     pairs.add(pair);
   }
   return problems;
 }
+export const moduleProblems = (s: HabitatScenario) => moduleGeometryIssues(s).map((issue) => issue.message);
 
 export function moduleGraph(s: HabitatScenario) {
   const modules = modulesOf(s);
