@@ -49,6 +49,7 @@ import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
 import { EvidencePanel } from "./components/EvidencePanel";
 import { SitePanel } from "./components/SitePanel";
+import { DiagnosisPanel } from "./components/DiagnosisPanel";
 import { projectFootprint, sceneHeightFn, useSite } from "./planet/useSite";
 import { useEvidence } from "./science/useEvidence";
 import { evidenceSectionsForReport } from "./science/report";
@@ -561,6 +562,7 @@ export function App() {
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))}
           extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /></>} /></ErrorBoundary>}
         <ErrorBoundary label="Life support simulation" hidden={tab !== "life"}><LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} /></ErrorBoundary>
+        {tab === "life" && <ErrorBoundary label="Fault diagnosis" resetKey={json}><DiagnosisPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
         <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
