@@ -7,6 +7,7 @@ import { isStale, OptimizerClient, type WorkerLike } from "./client";
 import { ALL_MOVES } from "./moves";
 import { createHandler, type FromWorker, type ToWorker } from "./protocol";
 import { optimize } from "./search";
+import { benchIt } from "../testing/bench";
 
 const T = "2026-01-01T00:00:00.000Z";
 const opts = { ...ALL_MOVES, preset: "balanced" as const };
@@ -130,7 +131,7 @@ describe("200-zone layout through the worker protocol", () => {
   const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
   const big: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };
 
-  it("runs, reports progress, returns valid cloneable results; a second run reuses the cache and gives the same answer faster", async () => {
+  benchIt("runs, reports progress, returns valid cloneable results; a second run reuses the cache and gives the same answer faster", async () => {
     const worker = new FakeWorker();
     const client = new OptimizerClient(() => worker);
     const progress: number[] = [];

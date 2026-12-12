@@ -251,7 +251,7 @@ describe("persistence: old single-floor records and new buildings", async () => 
     const store = kv();
     const old = demoScenario(T);
     store.setItem("orbital.layouts", JSON.stringify({ schemaVersion: 1, savedAt: T, scenarios: [old] }));
-    expect(SCHEMA_VERSION).toBe(1);
+    expect(SCHEMA_VERSION).toBe(2); // M23: version 1 records are upgraded on read without field changes
     expect(loadLayouts(store)).toEqual({ scenarios: [old], kept: [] });
   });
   it("a building round-trips through browser storage and through export/import", () => {

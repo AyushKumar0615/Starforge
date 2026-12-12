@@ -7,6 +7,7 @@ import { missionImmersive } from "../view3d/immersiveInput";
 import { markerLayer } from "../view3d/atmosphereView";
 import { AIRLOCK, buildNetwork, linkFlow, nodeValues, orificeRate, PHYS } from "./atmosphere";
 import { readings } from "./lifeSupport";
+import { benchDescribe } from "../testing/bench";
 
 // M18 PHYSICS & ENVIRONMENTAL INTELLIGENCE: regression tests for the extended zonal model (docs/M18_PHYSICS.md).
 const T = "2026-01-01T00:00:00.000Z";
@@ -235,7 +236,7 @@ describe("M18 3D: the same state feeds the 3D layers", () => {
   });
 });
 
-describe("M18 performance (large habitats)", () => {
+benchDescribe("M18 performance (large habitats)", () => {
   const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
   const grid = (n: number, cols: number): HabitatScenario => ({ ...demoBuilding(T), building: undefined, habitat: { shape: "rectangle" as const, width: cols * 2.9 + 2, length: Math.ceil(n / cols) * 5.6 + 2, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 3 }, width: 1 }], crewSize: 12,
     zones: Array.from({ length: n }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 1 + (i % cols) * 2.9, y: 1 + Math.floor(i / cols) * 5.6, width: 2.6, length: 4 }, door: { side: "south" as const, offset: 0.8 } })) });

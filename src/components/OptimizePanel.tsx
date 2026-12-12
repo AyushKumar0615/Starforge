@@ -27,6 +27,8 @@ type Props = {
   onApply: (rec: Recommendation, next: HabitatScenario) => void;
   onTripsChange: (trips: DailyTrip[] | undefined) => void;
   onOpenAlternative: (alt: Alternative) => boolean;
+  // M22: the current suggestions for the audit report (null until a search has run).
+  onSuggestions?: (s: { recs: Recommendation[]; status: SearchStatus; preset: PresetId; stale: boolean; applied: string[]; rejected: string[] } | null) => void;
 };
 
 const STATUS: Record<SearchStatus, string> = {
@@ -46,7 +48,7 @@ const MoveSwitches: { key: keyof MoveOptions; label: string }[] = [
   { key: "allowMove", label: "Move zones" }, { key: "allowDoor", label: "Change doors" }, { key: "allowRotate", label: "Rotate 90°" }, { key: "allowSwap", label: "Swap zones" },
 ];
 
-export function OptimizePanel({ visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative }: Props) {
+export function OptimizePanel({ visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative, onSuggestions }: Props) {
   const client = useRef<OptimizerClient | null>(null);
   const [preset, setPreset] = useState<PresetId>("balanced");
   const [moves, setMoves] = useState<MoveOptions>({ allowMove: true, allowDoor: true, allowRotate: true, allowSwap: true });
@@ -65,6 +67,9 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   const key = evaluationKey(scenario);
   useEffect(() => setChecks(new Map()), [key]); // fresh checks belong to one layout only
   const view = run ? historyView(history, key) : { stale: false, applied: new Set<string>() };
+  const report = useRef(onSuggestions);
+  report.current = onSuggestions;
+  useEffect(() => { report.current?.(run ? { recs: run.recs, status: run.status, preset: run.preset, stale: view.stale, applied: [...view.applied], rejected: [...rejected] } : null); }, [run, history, rejected, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const getClient = () => (client.current ??= new OptimizerClient());
   const start = async () => {

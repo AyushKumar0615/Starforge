@@ -13,7 +13,8 @@ const fmt = (v: number | null | undefined, d = 1) => (v === null || v === undefi
 const ORDER = { fail: 0, caution: 1, pass: 2 } as const;
 type Run = { key: string; report: StressReport };
 
-export function StressTestPanel({ project, profile, environment = "orbit" }: { project: HabitatScenario; profile: ThresholdProfile; environment?: Environment }) {
+// onReport (M22): the latest suite result and whether it is out of date, for the audit report.
+export function StressTestPanel({ project, profile, environment = "orbit", onReport }: { project: HabitatScenario; profile: ThresholdProfile; environment?: Environment; onReport?: (report: StressReport | null, stale: boolean) => void }) {
   const id = useId();
   const worker = useRef<Worker | null>(null);
   const [kinds, setKinds] = useState<SafetyEvent[]>(STRESS_KINDS);
@@ -28,6 +29,9 @@ export function StressTestPanel({ project, profile, environment = "orbit" }: { p
   const key = useMemo(() => JSON.stringify(project) + "\u0000" + thresholdFingerprint(profile) + "\u0000" + minutes + kinds.join(",") + environment, [project, profile, minutes, kinds, environment]);
   const caseCount = useMemo(() => listCases(project, kinds).length, [project, kinds]);
   const stale = !!run && run.key !== key;
+  const reportTo = useRef(onReport);
+  reportTo.current = onReport;
+  useEffect(() => { if (run) reportTo.current?.(run.report, stale); }, [run, stale]);
 
   const stop = () => { worker.current?.terminate(); worker.current = null; };
   useEffect(() => stop, []);

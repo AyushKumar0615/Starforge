@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { auditBuilding } from "../domain/buildingAudit";
+import { cachedAudit } from "../audit/auditCache";
 import { LIMITS } from "../domain/validate";
 import { newId } from "../scenarioOps";
 import { exportFileName, exportJson, MAX_IMPORT_BYTES, parseImport } from "../transfer";
@@ -59,7 +59,8 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
   useEffect(() => { const d = ref.current!; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); }, [open]);
   useEffect(() => setCompare((c) => c.filter((id) => layouts.some((l) => l.id === id))), [layouts]);
 
-  const results = useMemo(() => new Map(layouts.map((l) => [l.id, auditBuilding(l)])), [layouts]);
+  // Reused for unchanged layouts instead of re-auditing every saved layout on each change (audit/auditCache.ts).
+  const results = useMemo(() => new Map(layouts.map((l) => [l.id, cachedAudit(l)])), [layouts]);
   const toggle = (id: string) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id].slice(-2)));
   const pair = compare.map((id) => layouts.find((l) => l.id === id)!).filter(Boolean);
 

@@ -5,7 +5,7 @@ import { newId } from "../scenarioOps";
 import { hoursToUnsafe, overall, ratesPerHour, readings, type Limits } from "../sim/lifeSupport";
 import { adviseSteps, forecast, type Advice } from "./advisor";
 import { advanceMission, airFlows, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
-import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
+import { commitMissions, duplicateMission, loadMissions, MISSION_KEY } from "./missionStore";
 import { ForecastClient, type ForecastResult } from "./forecastClient";
 import { logistics } from "./logistics";
 
@@ -28,15 +28,29 @@ export function useMission(limits?: Limits) { // limits: M21 threshold profile f
   const [speed, setSpeed] = useState<(typeof MISSION_SPEEDS)[number]>(3600);
   const [dirty, setDirty] = useState(false);
 
+  // M23: saves merge with what other tabs saved since (missionStore.commitMissions) instead of overwriting it.
   const persist = (list: Mission[]) => {
-    const err = saveMissions(list, localStorage, initial.kept);
-    if (err) { setNotice(err); return false; }
-    setMissions(list); return true;
+    const r = commitMissions(missions, list, localStorage, newId);
+    if (!r.ok) { setNotice(r.error); return false; }
+    setMissions(r.missions);
+    if (r.message) setNotice(r.message);
+    return r.notes;
   };
+  // Another tab saved missions: refresh the library (the open mission keeps running unchanged).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === MISSION_KEY || e.key === null) { try { setMissions(loadMissions().missions); } catch { /* keep the current list */ } } };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const saveActive = (m = ref.current) => {
     if (!m) return;
     const stamped = { ...m, updatedAt: new Date().toISOString() };
-    if (persist(missions.some((x) => x.id === m.id) ? missions.map((x) => (x.id === m.id ? stamped : x)) : [...missions, stamped])) { setActive(stamped); setDirty(false); }
+    const notes = persist(missions.some((x) => x.id === m.id) ? missions.map((x) => (x.id === m.id ? stamped : x)) : [...missions, stamped]);
+    if (!notes) return;
+    // Changed in another tab too: this tab's version was saved as a copy, which the open mission becomes.
+    const conflict = notes.find((n) => n.kind === "conflict" && n.id === m.id);
+    setActive(conflict && conflict.kind === "conflict" ? { ...stamped, id: conflict.copyId, name: conflict.name } : stamped);
+    setDirty(false);
   };
 
   useEffect(() => {

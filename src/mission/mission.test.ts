@@ -3,6 +3,7 @@ import { demoBuilding } from "../domain/sample";
 import { pressures, LS } from "../sim/lifeSupport";
 import { advanceMission, applyAction, createMission, habitatFor, MISSION, missionEnd, missionMarkers, opsStart, phaseAt, progress, reserves, scenarioTarget, timeline, type Mission, type MissionState, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, MISSION_KEY, missionProblems, saveMissions } from "./missionStore";
+import { benchDescribe } from "../testing/bench";
 
 const T = "2026-01-01T00:00:00.000Z";
 const H = 3600, D = 86400;
@@ -217,7 +218,7 @@ describe("mission persistence (M13)", () => {
   });
 });
 
-describe("benchmark (M13)", () => {
+benchDescribe("benchmark (M13)", () => {
   it("a 30-day lunar mission with a fire runs to completion", () => {
     const m = make("fire", { days: 30 });
     const t = performance.now();

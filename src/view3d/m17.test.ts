@@ -19,6 +19,7 @@ import { ColliderIndex, navWorld } from "./navigation";
 import { buildStoreys } from "./storeys";
 import { defaultWallSettings, type Collider } from "./structure";
 import { craters, MOONS, ROCK_COUNT, rocks } from "./terrain";
+import { benchDescribe, benchIt } from "../testing/bench";
 
 const T = "2026-01-01T00:00:00.000Z";
 const KINDS = Object.keys(DETAIL) as DetailKind[];
@@ -293,7 +294,7 @@ describe("review fixes (M17.1)", () => {
   });
 });
 
-describe("benchmark: room panels and layer, three-deck demo and a 200-room habitat (M17.1)", () => {
+benchDescribe("benchmark: room panels and layer, three-deck demo and a 200-room habitat (M17.1)", () => {
   const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
   const zones = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 1 + (i % 20) * 2.9, y: 1 + Math.floor(i / 20) * 5.6, width: 2.6, length: 4 }, door: { side: "south" as const, offset: 0.8 } }));
   const big = { ...demoBuilding(T), building: undefined, habitat: { shape: "rectangle" as const, width: 60, length: 58, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 29 }, width: 1 }], crewSize: 40, zones };
@@ -381,7 +382,7 @@ describe("crew routing performance (M17.2)", () => {
     expect(worst).toBeLessThan(40); // budget 4 ms + at most one move; generous for parallel test load
     I.dispose();
   });
-  it("benchmark: 40 moves on the 3-deck demo, 200 rooms and 800 rooms (before M17.2: 2.6 / 326 / 1164 ms)", () => {
+  benchIt("benchmark: 40 moves on the 3-deck demo, 200 rooms and 800 rooms (before M17.2: 2.6 / 326 / 1164 ms)", () => {
     for (const [name, s, fid] of [["3-deck demo", demoBuilding(T), "ground"], ["200 rooms", big, "ground"], ["800 rooms", grid(800, 40), "ground"]] as const) {
       const w = name === "200 rooms" ? world : extendWorld(navWorld(s, buildStoreys(s, defaultWallSettings(s))), s, equipmentUnits(s)), f = w.floors.get(fid)!;
       const R = new Router([...f.colliders, ...(w.obstacles.get(fid) ?? [])], f.bounds), zs = floorScenario(s, fid).zones, st = { ...routeStats };
