@@ -24,6 +24,8 @@ type Props = {
   project: HabitatScenario;
   destination: Environment;
   previewId: string | null;
+  /** Reports whether candidates exist and whether they were generated for the current design (workflow indicator). */
+  onStatus?: (status: { generated: boolean; stale: boolean }) => void;
   onPreview: (p: DesignPreview | null) => void;
   onApply: (c: Candidate) => boolean; // App asks for confirmation; false = the user kept the current design
   onSaveAsNew: (c: Candidate) => void;
@@ -35,7 +37,7 @@ const Badge = ({ s }: { s: Source }) => <span className={`di-src ${s}`} title={S
 const STATUS_TEXT = { frontier: "Pareto-optimal", dominated: "Dominated", infeasible: "Infeasible" } as const;
 const pct = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)}`);
 
-export function DesignPanel({ hidden, project, destination, previewId, onPreview, onApply, onSaveAsNew, canRestore, onRestore }: Props) {
+export function DesignPanel({ hidden, project, destination, previewId, onPreview, onStatus, onApply, onSaveAsNew, canRestore, onRestore }: Props) {
   const client = useRef<DesignClient | null>(null);
   useEffect(() => () => client.current?.dispose(), []);
   const unsupported = designSupport(project);
@@ -53,6 +55,7 @@ export function DesignPanel({ hidden, project, destination, previewId, onPreview
   const problems = unsupported ? [] : requirementProblems(req, project);
   const set = <K extends keyof DesignRequirements>(k: K, v: DesignRequirements[K]) => setReq((r) => ({ ...r, [k]: v }));
   const stale = !!result && result.key !== generationKey(project, req);
+  useEffect(() => { onStatus?.({ generated: !!result, stale }); }, [!!result, stale]); // eslint-disable-line react-hooks/exhaustive-deps
   const analysis: Analysis | null = useMemo(() => (result && objectives.length ? analyse(result, objectives, req.priority) : null), [result, objectives, req.priority]);
   const candidate = result?.candidates.find((c) => c.id === selected) ?? null;
   const explanation = useMemo(() => (candidate && analysis ? explainCandidate(candidate, analysis) : null), [candidate, analysis]);

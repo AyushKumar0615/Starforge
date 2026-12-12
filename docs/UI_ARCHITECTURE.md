@@ -22,6 +22,9 @@ engines, persistence formats and the 3D implementation are unchanged.
 
 ## 2. Workspace structure
 
+> **Superseded by Experience 2.0 Phase 3:** seven workspaces in a grouped sidebar, a workflow indicator and a
+> command palette. See [EXPERIENCE_2_PLAN.md](EXPERIENCE_2_PLAN.md) §14. The table below records the earlier five-workspace pass.
+
 Five primary workspaces, chosen from the top navigation (`nav.ws-nav`, `aria-current="page"` marks
 the active one). Each workspace shows only the sub-tabs that belong to it; panels of the other
 workspaces stay **mounted but hidden**, so a running optimizer search, a candidate generation, the
@@ -89,23 +92,8 @@ pass (it is listed in `docs/UI_REGRESSION_CHECKLIST.md` for the next manual run)
 
 ## 4. Design tokens
 
-All tokens live at the top of `src/styles.css`. The console used to redefine the colour variables;
-there is now one palette for the whole application.
-
-| Group | Tokens |
-| --- | --- |
-| Surfaces | `--bg`, `--surface`, `--surface-2`, `--surface-3`, `--line`, `--line-strong` |
-| Text | `--text`, `--muted`, `--faint` |
-| Meaning | `--accent` (interactive / selected), `--safe` (passed), `--caution` (warning), `--unsafe` (critical) and their `-bg` tints |
-| Type | `--font`, `--mono`, `--fs-xs` 11 px, `--fs-sm` 12 px, `--fs-md` 13 px, `--fs-lg` 15 px |
-| Spacing | `--sp-1` 4 px, `--sp-2` 8 px, `--sp-3` 12 px, `--sp-4` 16 px, `--sp-5` 24 px |
-| Shape | `--radius-sm` 4 px, `--radius` 6 px, `--radius-lg` 10 px |
-| Elevation | `--shadow-1` (menus, overlays), `--shadow-2` (dialogs) |
-| Controls | `--control-h` 30 px, `--control-h-sm` 24 px |
-
-Components built on them: `.btn` (default, `.primary`, `.ghost`, `.danger`, `.small`), `.field`
-inputs, `.panel`, `.tabs` / `.tab`, `.ws-nav` (workspace navigation), `.menu` (top-bar File menu),
-`.disclosure` (collapsible sections), `.status-bar`, `.status-badge`, `.library` (dialogs).
+Superseded by [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) (Experience 2.0, Phase 2). The tokens now live in
+`src/styles/tokens.css`, and the stylesheet is split into layers under `src/styles/`.
 
 ## 5. Responsive behaviour
 

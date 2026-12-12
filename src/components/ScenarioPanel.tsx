@@ -1,4 +1,5 @@
 import { contains, openingsOverlap, radialAngle, radialPoint } from "../domain/envelope";
+import { EmptyState } from "../ui/primitives";
 import { EntranceEditor } from "./EntranceEditor";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { defaultDoor, doorSegment, roomDoors } from "../domain/egress";
@@ -122,7 +123,7 @@ export function ZoneInspector({ scenario: s, selectedId, onChange, onRectChange,
   return (
       <section className="inspector-panel">
         <h2>{zone ? `${ZONE_META[zone.type].label} · ${zone.name || "Unnamed room"}` : "Properties"}</h2>
-        {!zone ? <div className="empty-state"><p className="empty">No room selected.</p><p className="hint">Click a room on the plan to edit its name, type, doors, size and equipment. Drag to move, drag the corner handle to resize. Keyboard: Tab to a room, arrows move, Shift+arrows resize, Delete removes.</p></div> : (
+        {!zone ? <EmptyState title="No room selected.">Click a room on the plan to edit its name, type, doors, size and equipment. Drag to move, drag the corner handle to resize. Keyboard: Tab to a room, arrows move, Shift+arrows resize, Delete removes.</EmptyState> : (
           <div className="inspector">
             <label className="field"><span className="field-label">Name</span><input value={zone.name} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ name: e.target.value })} /></label>
             <label className="field"><span className="field-label">Type</span>

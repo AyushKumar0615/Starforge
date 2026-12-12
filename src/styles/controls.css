@@ -1,0 +1,52 @@
+/* Controls: buttons, disclosure sections — part of the ORBITAL design system (docs/DESIGN_SYSTEM.md). */
+/* ===== Controls ===== */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-h); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 0 12px; cursor: pointer; font-weight: 500; line-height: 1.2; transition: background .12s, border-color .12s; }
+.btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--line-hover); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.ghost { background: transparent; border-color: transparent; }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line-strong); }
+.btn.danger { color: var(--unsafe); }
+.btn.small { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); border-radius: var(--radius-sm); }
+.btn.active, .btn[aria-pressed="true"] { background: var(--accent-bg); border-color: rgb(77 181 240 / .55); color: var(--accent-text); }
+.btn.primary.active { color: var(--on-accent); background: var(--accent); }
+
+/* Collapsible section: the progressive-disclosure building block used in side panels. */
+.disclosure { border-bottom: 1px solid var(--line); }
+.disclosure > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; font-size: var(--fs-xs); font-weight: 650; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); user-select: none; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .12s; margin-right: 2px; }
+.disclosure[open] > summary::before { transform: rotate(45deg); }
+.disclosure > summary:hover { color: var(--text); }
+.disclosure > summary .count { margin-left: auto; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--faint); }
+.disclosure > summary .count.bad { color: var(--unsafe); }
+.disclosure > summary .count.warn { color: var(--caution); }
+.disclosure > .disclosure-body { padding-bottom: var(--sp-4); }
+.panel .disclosure > .disclosure-body > section { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.panel .disclosure > .disclosure-body > section > h2:first-child { display: none; }
+
+
+/* ===== Form fields ===== */
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--sp-2); min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.field-label { font-size: var(--fs-xs); color: var(--muted); }
+.unit { opacity: .8; }
+.field input, .field select, .field textarea { width: 100%; min-height: var(--control-h); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; color: var(--text); font-size: var(--fs-md); }
+.field input:hover, .field select:hover, .field textarea:hover { border-color: var(--line-hover); }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-bg); }
+select { cursor: pointer; }
+.field input[aria-invalid="true"] { border-color: var(--unsafe); }
+.field-error { font-size: var(--fs-xs); color: var(--unsafe); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.hint { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0; }
+.empty { color: var(--muted); font-size: var(--fs-md); }
+.toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; color: var(--text); }
+.toggle input { accent-color: var(--accent); }
+
+/* ===== Tabs ===== */
+.tabs { display: flex; gap: 2px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--line); min-height: 42px; align-items: stretch; flex: none; overflow-x: auto; scrollbar-width: none; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 10px; cursor: pointer; color: var(--muted); font-weight: 550; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; }
+.tab:hover { color: var(--text); }
+.tab .tab-alert { width: 6px; height: 6px; border-radius: 50%; background: var(--caution); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
