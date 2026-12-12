@@ -27,7 +27,7 @@ export function HullPicker({ scenario: s, onChange, onLoadExample, upperStorey }
           </div>
         )}
         {h && <p className="hint">
-          {h.kind === "cylinder" || h.kind === "modules" ? `The flat deck spans the ${s.habitat.length} m chord of the tube; headroom is ${tubeCentreHeadroom(h, s.habitat.length)} m at the centre and falls towards the sides (amber on the plan). ` : `Only the floor inside the circle is usable (the shaded corners are outside the shell). `}
+          {h.kind === "cylinder" || h.kind === "modules" ? `The flat deck spans the ${s.habitat.length} m chord of the tube; headroom is ${tubeCentreHeadroom(h, s.habitat.length)} m at the centre and falls towards the sides (amber on the plan). ` : `The deck is the circular footprint under the shell. `}
           {h.kind === "modules" ? "Rooms must stay within one module; crew pass between modules through the hatches. " : ""}
           {HULL_SOURCES[h.kind]} Schematic, not engineering data.
         </p>}
