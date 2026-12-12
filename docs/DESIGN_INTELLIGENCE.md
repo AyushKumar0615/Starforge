@@ -101,14 +101,14 @@ On the demo (12 m × 8 m, 7 rooms) a full run is about 40 optimizer searches and
 
 ## 7. UI and integration
 
-`DesignPanel` (Design tab; the workspace widens the right column): requirements with source badges,
+`DesignPanel` (Design Intelligence workspace, with a 1 → 2 → 3 stepper; the editing column is hidden there): requirements with source badges,
 generate / cancel / regenerate (next seed) with progress, candidate cards (strategy, feasibility, Pareto status,
 key metrics, top strength and weakness), comparison (table with raw values and constraint rows, Pareto scatter
 with selectable axes, parallel-coordinates profile), explanation and selection.
 
 Preview: `App` keeps `designPreview`; the 2D plan, 3D view and Mission-Control-derived props render
 `designPreview.scenario` instead of the project, with the candidate's own findings. `updateProject`, undo
-entries and undo/redo are blocked while previewing; leaving the Design tab, Escape, opening Mission Control or
+entries and undo/redo are blocked while previewing; leaving the Design Intelligence workspace, Escape, opening Mission Control or
 loading a layout ends the preview. Apply confirms (listing hull, exits, crew/mission and room changes), keeps
 the project id and name, clears undo, and stores the original for Restore. Save as new uses the existing
 `persist()` with a new id.

@@ -91,10 +91,15 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
       <h2>Habitat safety</h2>
       <p className="hint">Preliminary layout screening and simulated emergencies. Structural thresholds and life-support coefficients are prototype assumptions.</p>
       <button className="btn primary" disabled={running} onClick={onRun}>{running ? "Analyzing…" : "Run safety analysis"}</button>
-      {result && <div className="safety-status" role="status">
+      {result && <div className={`safety-status ${result.overallStatus}${stale ? " is-stale" : ""}`} role="status">
         <strong>{stale ? "Results need a rerun" : result.overallStatus.toUpperCase()}</strong>
-        <span>{count("error")} critical · {count("warning")} warnings · {count("info")} informational</span>
-        <span>{result.metrics.reachableZoneCount}/{result.metrics.totalZoneCount} rooms reach an exit</span>
+        <span className="sr-only">{count("error")} critical · {count("warning")} warnings · {count("info")} informational</span>
+        <div className="kpis" aria-hidden>
+          <div className={count("error") ? "bad" : "ok"}><b>{count("error")}</b><small>Critical</small></div>
+          <div className={count("warning") ? "warn" : "ok"}><b>{count("warning")}</b><small>Warnings</small></div>
+          <div><b>{count("info")}</b><small>Informational</small></div>
+          <div className={result.metrics.reachableZoneCount === result.metrics.totalZoneCount ? "ok" : "bad"}><b>{result.metrics.reachableZoneCount}/{result.metrics.totalZoneCount}</b><small>Rooms reach an exit</small></div>
+        </div>
       </div>}
       <div className="safety-summary">
         {categories.map((c) => <button className="btn small" key={c} onClick={() => setCategory(category === c ? "all" : c)} aria-pressed={category === c}>{c}{result ? ` · ${findings.filter((f) => categoryOf(f) === c).length}` : ""}</button>)}
@@ -103,8 +108,24 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
       <p className="hint">Layout score {result ? `${result.score}/100` : "pending"}. Existing rule weights determine the score. New structural, pressure and scenario findings can change safety status and contribute zero points.</p>
     </section>
 
-    <section>
-      <h3>Floor loading and supports</h3>
+    <details className="disclosure" open={!!result && findings.length > 0}>
+      <summary>Findings{result && <span className={`count${findings.some((f) => f.severity === "error") ? " bad" : findings.length ? " warn" : ""}`}>{findings.length}</span>}</summary>
+      <div className="disclosure-body">
+      <div className="row2">
+        <label className="field">Filter severity<select value={severity} onChange={(e) => setSeverity(e.target.value as typeof severity)}>
+          <option value="all">All severities</option>{Object.entries(severityLabel).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+        </select></label>
+        <label className="field">Filter category<select value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+          <option value="all">All categories</option>{categories.map((c) => <option key={c}>{c}</option>)}
+        </select></label>
+      </div>
+      {visible.length ? <ul className="safety-findings">{visible.map(renderFinding)}</ul> : <p className="hint">{result ? "No findings match these filters." : "Run safety analysis to review findings."}</p>}
+      </div>
+    </details>
+
+    <details className="disclosure">
+      <summary>Floor loading and supports{floor && <span className="count">{format(floor.loadKgM2)} kg/m²</span>}</summary>
+      <div className="disclosure-body">
       <p className="hint">{floor ? `${floor.moduleName} · ${floor.name} · ${format(floor.occupiedM2)} m² occupied · ${format(floor.equipmentKg)} kg equipment · ${format(floor.loadKgM2)} kg/m² average` : "Select a module and floor."}</p>
       <details>
         <summary>Configure support points</summary>
@@ -117,30 +138,23 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
         <button className="btn small" disabled={(view.habitat.supports?.length ?? 0) >= 32} onClick={() => onSupports([...(view.habitat.supports ?? []), { x: view.habitat.width / 2, y: view.habitat.length / 2 }])}>Add support point</button>
         {view.habitat.supports !== undefined && <button className="btn small" onClick={() => onSupports(undefined)}>Mark supports unspecified</button>}
       </details>
-    </section>
+      </div>
+    </details>
 
-    <section>
-      <h3>Pressure networks</h3>
+    <details className="disclosure">
+      <summary>Pressure networks<span className="count">{pressure.zones.length} groups</span></summary>
+      <div className="disclosure-body">
       <p className="hint">{pressure.zones.length} connected pressure groups. Room doors can leak or share ventilated air. Hatch positions come from the entrance editor.</p>
       <details><summary>Pressure groups and boundary states</summary>
         <ul>{pressure.zones.map((z) => <li key={z.id}>Group {z.id} · {z.moduleIds.map(moduleName).join(", ")} · {z.roomIds.length} rooms{z.leakToExterior ? " · outer hatch open" : ""}{z.roomIds.length ? ` · ${names(z.roomIds)}` : ""}</li>)}</ul>
         <ul>{pressure.boundaries.map((b, i) => <li key={i}>{b.link.name} · {b.from !== b.to ? `${moduleName(b.from)} / ${moduleName(b.to)} · ` : ""}{b.state}</li>)}</ul>
       </details>
-    </section>
-
-    <section>
-      <h3>Findings</h3>
-      <div className="row2">
-        <label className="field">Filter severity<select value={severity} onChange={(e) => setSeverity(e.target.value as typeof severity)}>
-          <option value="all">All severities</option>{Object.entries(severityLabel).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-        </select></label>
-        <label className="field">Filter category<select value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
-          <option value="all">All categories</option>{categories.map((c) => <option key={c}>{c}</option>)}
-        </select></label>
       </div>
-      {visible.length ? <ul className="safety-findings">{visible.map(renderFinding)}</ul> : <p className="hint">{result ? "No findings match these filters." : "Run safety analysis to review findings."}</p>}
-    </section>
+    </details>
 
+    <details className="disclosure" open={!!comparison}>
+      <summary>Emergency resilience and drills{comparison && <span className={`count${comparison.lostRoutes.length ? " bad" : ""}`}>{comparison.lostRoutes.length} routes lost</span>}</summary>
+      <div className="disclosure-body">
     <section>
       <h3>Emergency comparison</h3>
       <div className="row2">
@@ -189,5 +203,7 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
     </section>
     <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId}
       onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} />
+      </div>
+    </details>
   </aside>;
 }

@@ -133,3 +133,15 @@ life-support `advance()`. `objectives.ts`, `pareto.ts` and `analysis.ts` are pur
 in `design/worker.ts` behind `DesignClient` (runId filtering, terminate-to-cancel, fingerprint cache, in-page
 fallback). `App.tsx` holds a read-only `designPreview` that the 2D plan and 3D view render instead of the project;
 edits are blocked while it is set and apply/restore require confirmation. Details: [DESIGN_INTELLIGENCE.md](DESIGN_INTELLIGENCE.md).
+
+## 12. UI structure (workspaces)
+
+The application shell (`src/App.tsx`) derives one of five workspaces from its existing view state
+(`consoleView`, `twinFocus`, `tab`): Mission Control, Habitat Designer, Design Intelligence, Digital Twin
+and Safety & Simulation. Each workspace shows only its own sub-tabs, but every panel stays mounted
+(hidden with the `hidden` attribute) so background work is never cancelled by navigation. Digital Twin
+is the Mission Control console with its side panels hidden by CSS (`.twin-focus`), so the console's state
+(anomaly selection, operator log, reserve margin) is shared. The selected-zone inspector is
+`ZoneInspector` (in `ScenarioPanel.tsx`), rendered in the designer's Properties tab. Design tokens and
+the responsive breakpoints are documented in [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md). No domain,
+simulation, persistence or 3D code changed in this pass.
