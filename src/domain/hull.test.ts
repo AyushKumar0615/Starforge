@@ -8,7 +8,8 @@ import { demoScenario } from "./sample";
 import { scenarioProblems } from "./validate";
 
 describe("curved hull examples", () => {
-  for (const ex of HULL_EXAMPLES)
+  // The Gaganyaan capsule is a ride, not a home: it is meant to fail the space target (see rocket.test.ts).
+  for (const ex of HULL_EXAMPLES.filter((x) => x.kind !== "capsule"))
     it(`${ex.label}: valid, every room inside the hull and reachable`, () => {
       const s = ex.make("2026-12-11T00:00:00.000Z");
       expect(scenarioProblems(s)).toEqual([]);

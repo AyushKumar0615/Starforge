@@ -12,15 +12,21 @@ export function HullOverlay({ scenario: s }: { scenario: HabitatScenario }) {
   const line = { fill: "none", stroke: "#7dd3fc", strokeWidth: 0.07 } as const;
   const shade = { fill: "url(#hull-outside)" } as const;
   const low = { fill: "#f59e0b", fillOpacity: 0.12, stroke: "#f59e0b", strokeOpacity: 0.5, strokeWidth: 0.025, strokeDasharray: "0.12 0.1" } as const;
-  const text = { fill: "#7dd3fc", fontSize: 0.32, fontWeight: 600 } as const;
+  // Text is sized in metres: shrink it on small plans (a 3 m capsule) so it stays inside the drawing.
+  const text = { fill: "#7dd3fc", fontSize: Math.min(0.32, Math.max(0.14, Math.min(W, L) * 0.045)), fontWeight: 600 } as const;
   const ground = s.exits.length > 0; // upper storeys of a building have no exterior exit
-  const label = `${HULL_LABEL[h.kind]} · Ø ${h.diameter} m`;
+  const label = `${HULL_LABEL[h.kind]} · Ø ${h.diameter} m${h.microgravity ? " · 0 g" : ""}`;
   const out: ReactElement[] = [];
   if (isRound(h)) {
     const rx = W / 2, ry = L / 2;
     // On a circular footprint the plan already ends at the circle; only a round shell on a square deck needs shading.
     if (s.habitat.shape !== "cylinder") out.push(<path key="outside" d={`M0,0 H${W} V${L} H0 Z M${W / 2 - rx},${L / 2} a${rx},${ry} 0 1,0 ${2 * rx},0 a${rx},${ry} 0 1,0 ${-2 * rx},0 Z`} fillRule="evenodd" style={shade} />);
     out.push(<ellipse key="shell" cx={W / 2} cy={L / 2} rx={rx} ry={ry} style={line} />);
+    if (h.microgravity) {
+      // 0 g: the shell wall itself is a work and stowage surface (dashed band just inside the shell).
+      const k = Math.max(0, 1 - 0.45 / (h.diameter / 2));
+      out.push(<ellipse key="zg" cx={W / 2} cy={L / 2} rx={rx * k} ry={ry * k} style={{ fill: "none", stroke: "#a78bfa", strokeWidth: 0.04, strokeDasharray: "0.15 0.12" }} />);
+    }
     if (h.kind === "dome" && ground) {
       const r = Math.sqrt(Math.max(0, (h.diameter / 2) ** 2 - STANDING_HEADROOM ** 2)), k = r / (h.diameter / 2);
       out.push(<path key="low" d={`M${W / 2 - rx},${L / 2} a${rx},${ry} 0 1,0 ${2 * rx},0 a${rx},${ry} 0 1,0 ${-2 * rx},0 Z M${W / 2 - rx * k},${L / 2} a${rx * k},${ry * k} 0 1,0 ${2 * rx * k},0 a${rx * k},${ry * k} 0 1,0 ${-2 * rx * k},0 Z`} fillRule="evenodd" style={low} />);
@@ -51,7 +57,7 @@ export function HullOverlay({ scenario: s }: { scenario: HabitatScenario }) {
         </pattern>
       </defs>
       {out}
-      <text x={W} y={L + 0.75} textAnchor="end" style={text}>{label}</text>
+      <text x={isRound(h) ? W / 2 : W} y={L + 0.75} textAnchor={isRound(h) ? "middle" : "end"} style={text}>{label}</text>
     </g>
   );
 }

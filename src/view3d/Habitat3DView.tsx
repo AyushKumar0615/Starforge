@@ -37,6 +37,7 @@ import type { MissionAction } from "../mission/mission";
 import { nodeStatus } from "../sim/atmosphere";
 import { buildSceneModel, COLORS, type SceneModel } from "./sceneModel";
 import { HullScene } from "./hullScene";
+import { ZeroGScene } from "./zeroG";
 import { hullTop } from "../domain/hull";
 import { storeyOptions } from "./storeys";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
@@ -841,6 +842,45 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.render();
   }, [scenario, storeys, gap, floorMode, hidden, floorId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { hullRef.current?.dispose(); hullRef.current = null; }, []);
+
+  // MICROGRAVITY (rocket stage, capsule): wall-mounted stowage and floating items that drift gently.
+  const zeroG = useRef<ZeroGScene | null>(null);
+  const [floatOn, setFloatOn] = useState(true);
+  const zeroGOn = !!scenario.hull?.microgravity;
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!zeroGOn) { zeroG.current?.dispose(); zeroG.current = null; t.render(); return; }
+    if (!zeroG.current) zeroG.current = new ZeroGScene(t.scene);
+    const z = zeroG.current;
+    z.set(scenario, fs.map((f) => ({ id: f.id, elevation: f.elevation, clearHeight: f.clearHeight, zones: floorScenario(scenario, f.id).zones.map((q) => q.rect), holes: (scenario.building?.connections ?? []).filter((c) => c.floorIds.includes(f.id)).map((c) => c.rect) })));
+    z.group.position.y = yOf("ground");
+    z.group.visible = gap === 0 && !presentation && layers.furniture && !motion; // hidden while walking (no bag in the face)
+    z.showDecks(shown);
+    t.shadowDirty = true;
+    t.render();
+  }, [scenario, zeroGOn, storeys, gap, presentation, layers, floorMode, hidden, floorId, motion]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { zeroG.current?.dispose(); zeroG.current = null; }, []);
+  useEffect(() => {
+    if (!zeroGOn || !floatOn) return;
+    let raf = 0, last = performance.now(), lastDraw = 0, wait = 40;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      // About 25 frames a second is plenty for a slow drift. On a slow machine (a frame costs more than
+      // 10 ms) wait 4× the frame cost, so the drift never uses more than about a fifth of the time.
+      if (now - lastDraw < wait || document.hidden) return;
+      const z = zeroG.current, t = three.current;
+      if (!z || !t || !z.group.visible || !z.active) { last = now; return; }
+      z.animate(now / 1000, Math.min(0.1, (now - last) / 1000));
+      last = now;
+      const t0 = performance.now();
+      t.render();
+      lastDraw = performance.now();
+      wait = Math.max(40, (lastDraw - t0) * 4);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [zeroGOn, floatOn]);
 
   // P0 EVACUATION DRILL: the plan comes from the evacuation engine (re-run on a drill copy of the layout with the
   // chosen hazards); the 3D layer only animates it. Rebuilt when the layout, hazards or storey placement change.
@@ -1683,6 +1723,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
         <div className="view3d-bar" role="toolbar" aria-label="Presentation">
           <button className={`btn small${labelsOn ? " active" : ""}`} aria-pressed={labelsOn} onClick={() => setLabelsOn((v) => !v)} title="Show every room's name in 3D">Room labels</button>
           <button className={`btn small${statsOn ? " active" : ""}`} aria-pressed={statsOn} onClick={() => setStatsOn((v) => !v)} title="Live mission statistics (hidden while the emergency drill panel is open)">Stats</button>
+          {zeroGOn && <button className={`btn small${floatOn ? " active" : ""}`} aria-pressed={floatOn} onClick={() => setFloatOn((v) => !v)} title="Microgravity: loose items float and drift (illustrative)">0 g float</button>}
           {multi && <button className={`btn small${explode > 0 ? " active" : ""}`} aria-pressed={explode > 0} onClick={() => setExplode((e) => (e > 0 ? 0 : 3))} title="Exploded structural view: lift the storeys apart (Layers & settings has a slider)">Exploded</button>}
         </div>
         {statsOn && !evacOn && <MissionStats scenario={scenario} building={building} life={life} mission={mission} drill={null} />}

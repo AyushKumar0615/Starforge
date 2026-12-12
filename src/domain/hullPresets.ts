@@ -105,11 +105,69 @@ function surfaceDome(now = new Date().toISOString()): HabitatScenario {
   };
 }
 
+// ROCKET SECTION. Skylab orbital workshop (1973): the third stage of a Saturn V rocket, fitted out on the
+// ground as a two-deck home. 6.6 m diameter, about 270 m³ habitable (NASA). Lower deck = crew quarters
+// (sleep, waste management, wardroom, experiment area, as on Skylab); upper deck = the tall forward
+// compartment with experiments and stowage, open up to the forward dome. The decks are linked by a hatch
+// in the grid floor (the crew floats through it). Real Skylab was entered through the forward dome; the
+// app's exit checks need a hatch on the lowest deck, so a side hatch stands in for it. Room sizes are
+// illustrative; diameter, deck count and volume are public figures.
+function skylabStage(now = new Date().toISOString()): HabitatScenario {
+  const D = 6.6;
+  const hull: Hull = { kind: "rocket", diameter: D, wallHeight: 6.5, microgravity: true };
+  const hatch = { x: 5.0, y: 3.25, width: 1, length: 1 }; // in the aisle, at its far end
+  return {
+    id: "example-rocket-" + now, name: "Rocket section — Skylab stage, two decks", crewSize: 3, missionDurationDays: 84,
+    habitat: { shape: "cylinder", width: D, length: D, clearHeight: 2.1 }, hull,
+    // Side hatch on the shell circle, opening onto the 1.5 m aisle (y 3–4.5 m).
+    exits: [{ id: "exit-1", position: radialPoint({ shape: "cylinder", width: D, length: D, clearHeight: 2.1 }, Math.PI - Math.asin(0.45 / 3.3)), width: 1 }],
+    zones: [
+      z("sk-sleep", "sleep", "Sleep compartments", 1.15, 0.8, 3.6, 2.2, "south"),
+      z("sk-work", "work", "Experiment area", 1.3, 4.5, 1.9, 1.4, "north"),
+      z("sk-medical", "medical", "Medical experiments", 3.2, 4.5, 2.1, 1.4, "north"),
+    ],
+    building: {
+      groundName: "Crew quarters (lower deck)",
+      floors: [{ id: "sk-forward", name: "Forward compartment (upper deck)", elevation: 2.3, clearHeight: 2.5, width: D, length: D, zones: [
+        z("sk-exercise", "exercise", "Bike & exercise", 1.15, 0.8, 2.05, 2.2, "south"),
+        z("sk-food", "food", "Wardroom", 3.2, 0.8, 2.25, 2.2, "south"),
+        z("sk-hygiene", "hygiene", "Waste management", 1.3, 4.5, 1.2, 1.4, "north"),
+        z("sk-storage", "storage", "Stowage lockers", 2.5, 4.5, 2.8, 1.4, "north"),
+      ] }],
+      connections: [{ id: "sk-hatch", name: "Floor hatch (float through)", kind: "ladder", rect: hatch, floorIds: ["ground", "sk-forward"] }],
+    },
+    createdAt: now, updatedAt: now,
+  };
+}
+
+// ISRO Gaganyaan crew module: outside about 3.5 m across and 3.58 m tall, 8 m³ for 3 crew, one level. The
+// shell here is the inside of the pressure vessel, sized so its volume is about 8 m³ (3.0 m across, 2.6 m
+// tall: estimated). A capsule is a ride, not a home: the audit shows it is far below the space target for
+// living, which is why the crew moves into the stage.
+function gaganyaanCapsule(now = new Date().toISOString()): HabitatScenario {
+  const D = 3;
+  const hull: Hull = { kind: "capsule", diameter: D, wallHeight: 2.6, topDiameter: 0.8, microgravity: true };
+  return {
+    id: "example-capsule-" + now, name: "Rocket section — Gaganyaan crew module", crewSize: 3, missionDurationDays: 3,
+    habitat: { shape: "cylinder", width: D, length: D, clearHeight: 2.0 }, hull,
+    exits: [{ id: "exit-1", position: { x: 0, y: D / 2 }, width: 1 }],
+    zones: [
+      z("gy-work", "work", "Crew seats & controls", 0.6, 0.3, 1.2, 0.7, "south"),
+      z("gy-food", "food", "Food & water", 1.8, 0.3, 0.6, 0.7, "south"),
+      z("gy-hygiene", "hygiene", "Waste bag", 0.6, 2, 0.5, 0.7, "north"),
+      z("gy-storage", "storage", "Stowage", 1.1, 2, 1.3, 0.7, "north"),
+    ],
+    createdAt: now, updatedAt: now,
+  };
+}
+
 export const HULL_EXAMPLES: HullExample[] = [
   { kind: "cylinder", label: "Rigid cylinder (ISS-class)", summary: "4.4 m × 12 m tube, 3 crew", make: cylinderModule },
   { kind: "modules", label: "Three-segment tube (ISS-style)", summary: "3 × 6 m segments, 1.3 m hatches, 4 crew", make: linkedModules },
   { kind: "inflatable", label: "Inflatable, two decks", summary: "8.2 m expandable module, 4 crew", make: inflatableModule },
   { kind: "dome", label: "Surface dome", summary: "12 m dome on the Moon or Mars, 4 crew", make: surfaceDome },
+  { kind: "rocket", label: "Rocket section: Skylab stage", summary: "6.6 m rocket stage, 2 decks, 0 g, 3 crew", make: skylabStage },
+  { kind: "capsule", label: "Rocket section: Gaganyaan capsule", summary: "ISRO crew module, 8 m³ for 3: too small to live in", make: gaganyaanCapsule },
 ];
 
 // Puts the current layout inside a hull of the chosen kind, keeping every room where it is. Tubes keep the
@@ -125,7 +183,12 @@ export function fitHull(s: HabitatScenario, kind: HullKind | "box"): HabitatScen
     return { ...s, hull, habitat: { ...s.habitat, shape: "rectangle" } };
   }
   const D = Math.max(W, L);
-  return roundDeck({ ...s, hull: kind === "dome" ? { kind, diameter: D } : { kind, diameter: D, wallHeight: Math.max(s.habitat.clearHeight + 0.5, 3) } }, D);
+  const top = Math.max(...[0, ...(s.building?.floors ?? []).map((f) => f.elevation + f.clearHeight)], s.habitat.clearHeight);
+  const hull: Hull = kind === "dome" ? { kind, diameter: D }
+    : kind === "rocket" ? { kind, diameter: D, wallHeight: Math.max(top + 1, 4), microgravity: true }
+    : kind === "capsule" ? { kind, diameter: D, wallHeight: Math.max(s.habitat.clearHeight + 1, 3), topDiameter: Math.max(0.5, Math.round(D * 0.3 * 10) / 10), microgravity: true }
+    : { kind, diameter: D, wallHeight: Math.max(s.habitat.clearHeight + 0.5, 3) };
+  return roundDeck({ ...s, hull }, D);
 }
 
 // Round hulls (dome, inflatable) sit on the circular footprint (habitat shape "cylinder") of the shell's

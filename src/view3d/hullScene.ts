@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { exitWall } from "../domain/egress";
-import { axisHeight, bulkheads, capHeightAt, inflatableWall, isTube, type Hull } from "../domain/hull";
+import { axisHeight, bulkheads, capHeightAt, capsuleHeight, capsuleTop, inflatableWall, isTube, noseRise, rocketWall, type Hull } from "../domain/hull";
 import type { HabitatScenario } from "../domain/types";
 
 // CURVED HULL in 3D (schematic). Builds the pressure shell of a cylinder module, linked modules, an
@@ -90,7 +90,7 @@ export class HullScene {
     this.key = key;
     this.clear();
     if (!h) return;
-    this.shellMat.color.set(h.kind === "inflatable" ? "#ece7dc" : "#c9d2e0");
+    this.shellMat.color.set(h.kind === "inflatable" ? "#ece7dc" : h.kind === "rocket" ? "#eef1f4" : h.kind === "capsule" ? "#dfe3e8" : "#c9d2e0");
     this.shellMat.roughness = h.kind === "inflatable" ? 0.9 : 0.55;
     this.shellMat.metalness = h.kind === "inflatable" ? 0 : 0.25;
     if (isTube(h)) this.buildTube(s, h);
@@ -169,6 +169,8 @@ export class HullScene {
     const exits = s.exits.map((e) => ({ a: Math.atan2(e.position.y - L / 2, e.position.x - W / 2), w: e.width }));
     const angDist = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
     const skip = (p: THREE.Vector3) => p.y > -0.05 && p.y < DOOR_H && exits.some((e) => angDist(Math.atan2(p.z, p.x), e.a) * R < e.w / 2 + 0.05);
+    if (h.kind === "rocket") { this.buildRocket(h, decks, skip); return; }
+    if (h.kind === "capsule") { this.buildCapsule(h, skip); return; }
     if (h.kind === "inflatable") {
       const top = inflatableWall(h), k = top + capHeightAt(h, 0) - top;
       const hoops = [0, ...decks.filter((y) => y > 0.1 && y < top - 0.1), top];
@@ -202,6 +204,55 @@ export class HullScene {
       }
   }
 
+  // Rocket stage (Skylab-style): upright barrel, ellipsoidal forward dome on top, and below the lowest deck
+  // the aft dome of the old propellant tank inside a skirt, so it reads as a rocket section.
+  private buildRocket(h: Hull, decks: number[], skip: (p: THREE.Vector3) => boolean) {
+    const R = h.diameter / 2, N = 16, top = rocketWall(h), k = noseRise(h), aft = -0.2, skirt = aft - k - 0.6;
+    const hoops = [0, ...decks.filter((y) => y > 0.1 && y < top - 0.1), top];
+    const dark = new THREE.MeshStandardMaterial({ color: "#2b3442", roughness: 0.6, metalness: 0.4 });
+    for (let i = 0; i < N; i++) {
+      const t0 = (2 * Math.PI * i) / N, t1 = (2 * Math.PI * (i + 1)) / N, tm = (t0 + t1) / 2;
+      const wall = patch((u, v) => new THREE.Vector3(R * Math.cos(u), v, R * Math.sin(u)), t0, t1, skirt, top, 6, Math.ceil((top - skirt) / 0.25), skip);
+      const rr = R + 0.04;
+      const ribs = [
+        ...hoops.map((y) => tube(arc((t) => new THREE.Vector3(rr * Math.cos(t), y, rr * Math.sin(t)), t0, t1, 4), 0.05)),
+        tube(arc((t) => new THREE.Vector3(rr * Math.cos(t), skirt, rr * Math.sin(t)), t0, t1, 4), 0.09),
+        tube([new THREE.Vector3(rr * Math.cos(t0), skirt, rr * Math.sin(t0)), new THREE.Vector3(rr * Math.cos(t0), top, rr * Math.sin(t0))], 0.035),
+      ];
+      this.add(wall, new THREE.Vector3(Math.cos(tm), 0, Math.sin(tm)), new THREE.Vector3(R * Math.cos(tm), (top + skirt) / 2, R * Math.sin(tm)), false, ribs);
+      const nose = patch((u, v) => new THREE.Vector3(v * Math.cos(u), top + k * Math.sqrt(Math.max(0, 1 - (v / R) ** 2)), v * Math.sin(u)), t0, t1, R, 0.01, 6, 8);
+      this.add(nose, new THREE.Vector3(Math.cos(tm) * 0.4, 1, Math.sin(tm) * 0.4), new THREE.Vector3(R * 0.6 * Math.cos(tm), top + k * 0.7, R * 0.6 * Math.sin(tm)), true, []);
+    }
+    // Aft dome (old tank bulkhead) under the lowest deck, and a docking port on the nose.
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(R * 0.99, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), dark);
+    dome.scale.set(1, k / R, 1); dome.position.y = aft; dome.name = "aft-dome";
+    const port = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.7, 24), this.ribMat);
+    port.position.y = top + k + 0.3; port.name = "docking-port";
+    const g = new THREE.Group(); g.add(dome, port);
+    this.group.add(g);
+    this.sectors.push({ obj: port, n: new THREE.Vector3(0, 1, 0), c: port.position.clone(), roof: true });
+  }
+
+  // Crew capsule: a cone from the deck to its flat top, a heat shield under the deck.
+  private buildCapsule(h: Hull, skip: (p: THREE.Vector3) => boolean) {
+    const R = h.diameter / 2, N = 16, H = capsuleHeight(h), rt = capsuleTop(h);
+    const rAt = (y: number) => R - ((R - rt) * Math.max(0, y)) / H;
+    for (let i = 0; i < N; i++) {
+      const t0 = (2 * Math.PI * i) / N, t1 = (2 * Math.PI * (i + 1)) / N, tm = (t0 + t1) / 2;
+      const cone = patch((u, v) => new THREE.Vector3(rAt(v) * Math.cos(u), v, rAt(v) * Math.sin(u)), t0, t1, -0.2, H, 4, Math.ceil(H / 0.25), skip);
+      const slope = (R - rt) / H;
+      const ribs = [tube([new THREE.Vector3((R + 0.04) * Math.cos(t0), -0.2, (R + 0.04) * Math.sin(t0)), new THREE.Vector3((rt + 0.04) * Math.cos(t0), H, (rt + 0.04) * Math.sin(t0))], 0.035)];
+      this.add(cone, new THREE.Vector3(Math.cos(tm), slope, Math.sin(tm)), new THREE.Vector3(rAt(H / 2) * Math.cos(tm), H / 2, rAt(H / 2) * Math.sin(tm)), false, ribs);
+    }
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(rt, rt, 0.12, 32), this.shellMat);
+    lid.position.y = H + 0.06;
+    this.add(new THREE.BufferGeometry(), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, H, 0), true, []);
+    this.sectors[this.sectors.length - 1].obj.add(lid);
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.12, R * 0.95, 0.35, 40), new THREE.MeshStandardMaterial({ color: "#5b4636", roughness: 0.9 }));
+    shield.position.y = -0.4; shield.name = "heat-shield";
+    this.group.add(shield);
+  }
+
   // Per frame: which panels show, opacity and clipping (section plane, and the cut at room-wall height).
   update(camera: THREE.Vector3, v: HullView) {
     const local = camera.clone().sub(this.group.position);
@@ -223,7 +274,7 @@ export class HullScene {
 
   cutHeight = 2.6; // m above the ground deck: bulkheads are cut here in cutaway/interior views
   private clear() {
-    this.group.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); if (o.name === "hatch-frame") ((o as THREE.Mesh).material as THREE.Material).dispose(); });
+    this.group.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); if (["hatch-frame", "aft-dome", "heat-shield"].includes(o.name)) ((o as THREE.Mesh).material as THREE.Material).dispose(); });
     this.group.clear();
     this.sectors = []; this.bulk = []; this.ribs = [];
   }
