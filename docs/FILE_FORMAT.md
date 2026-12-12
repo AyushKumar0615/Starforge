@@ -21,7 +21,7 @@ The format id `orbital-layouts` dates from the project's former name, ORBITAL. I
 ```json
 {
   "format": "orbital-layouts",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "exportedAt": "2026-11-19T14:48:50.198Z",
   "scenarios": [
     {
@@ -50,7 +50,11 @@ A single-layout export is the same structure with one entry in `scenarios`. Each
 The whole file is rejected, and nothing is imported, if any of these apply:
 
 - It is not valid JSON, is larger than 5 MB, or lacks `"format": "orbital-layouts"`.
-- `schemaVersion` is not `1`. Other versions are refused rather than guessed at.
+- `schemaVersion` is not `1` or `2`. Version 1 files are upgraded on import (no field changes). Files from a newer version are refused with a message saying so, rather than partly loaded.
+
+### Version 2 (M23, 12 Dec 2026)
+
+Exports and browser storage are written as version 2. The layout shape is unchanged; the version marks files that may carry the multi-module fields (`modules`, `moduleConnections`, `coreIsolated`, `habitat.supports`, exit `hatches`/`state`/`kind`, door `state`, zone `equipmentKg`). Builds that only read version 1 refuse these files instead of loading the core module and writing it back without its modules. On the first read of version 1 browser storage, an untouched copy is kept under `orbital.layouts.v1-backup`. Storage written by a newer version is left untouched and saving is turned off in that tab. Upgrades are explicit steps in `upgradeScenarios` (`src/storage.ts`).
 - `scenarios` is empty or has more than 500 entries.
 - Two layouts in the file share an `id`.
 - Any layout fails validation (`src/domain/validate.ts`):

@@ -11,6 +11,7 @@ import { exitDistanceAt, headBob, NAV, navWorld, spawnAstronaut, stepAstronaut, 
 import { routePose } from "./walker";
 import { buildStoreys, furnitureEverywhere } from "./storeys";
 import { buildStructure, defaultWallSettings, HULL, type Part } from "./structure";
+import { benchIt } from "../testing/bench";
 
 const T = "2026-01-01T00:00:00.000Z";
 const lo = (p: Part, k: "x" | "z") => p.box.centre[k] - p.box.size[k] / 2;
@@ -242,7 +243,7 @@ describe("M11 movement: collision index, gait, crouch", async () => {
     }
     expect([a.x, a.z]).toEqual([b.x, b.z]);
   });
-  it("benchmark: 10,000 collision steps on a 200-room storey, linear scan vs index", () => {
+  benchIt("benchmark: 10,000 collision steps on a 200-room storey, linear scan vs index", () => {
     const pos = { x: st[0].structure.spawn.x, z: st[0].structure.spawn.z };
     let t = performance.now();
     for (let i = 0; i < 10_000; i++) moveBy(pos, 0.02 * Math.cos(i), 0.02 * Math.sin(i), all, st[0].structure.bounds);
