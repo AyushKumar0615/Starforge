@@ -252,7 +252,7 @@ export function zonalFor(net: Network): Zonal {
       }
       if (m18) for (const i of net.airlocks!) if (hatchOpen(air, net.nodes[i].exitId!, "outer")) vent(i, PHYS.hatchM2);
       // Heat per node: crew, equipment and hull shares by volume, ducted thermal control towards the set point.
-      const out = outsideTempC(env, solarHourOf(s, env)), tcap = thermalCapacityW(h), therm = isRunning(s, "thermal");
+      const out = outsideTempC(env, solarHourOf(s, env)), tcap = thermalCapacityW(h, env), therm = isRunning(s, "thermal");
       // M18: running equipment heats its own room (cold plates take most of it while thermal control runs);
       // the rest of the load (base, lighting) is spread by volume. Air-side control needs the ducts (fans).
       const local = m18 ? net.nodes.map(() => 0) : null;

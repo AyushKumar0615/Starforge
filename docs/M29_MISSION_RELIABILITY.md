@@ -12,6 +12,6 @@ Outputs: share of runs with all objectives met / completed with problems / crew 
 
 Example (orbit, 10 days, 240 runs, demo layout): ~80 % all objectives met; scrubber capacity, crew CO₂ production and solar array size are the significant drivers.
 
-Limits: the ranges for team assumptions are chosen bands, not measured uncertainty, so results are "if our assumptions are this uncertain" probabilities, not predictions; the intervals cover sampling error only. No emergencies are injected. Lunar and Mars results depend on the power/thermal sizing (see M28 note).
+Limits: the ranges for team assumptions are chosen bands, not measured uncertainty, so results are "if our assumptions are this uncertain" probabilities, not predictions; the intervals cover sampling error only. No emergencies are injected. Lunar and Mars results depend on the surface power/thermal sizing (docs/SURFACE_SIZING.md); before that fix every 30-day lunar or Mars run lost the crew, after it a 30-run check gave about 57 % all objectives met.
 
 Code: `src/reliability/` (monteCarlo.ts, reliability.worker.ts, monteCarlo.test.ts), `src/components/ReliabilityPanel.tsx`.

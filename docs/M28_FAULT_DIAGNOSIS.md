@@ -15,6 +15,6 @@ Limits (shown in the panel): same model generates and explains the data, so fits
 
 Engine change: `Habitat.perf` (optional equipment performance multipliers) in `src/sim/lifeSupport.ts`, lumped model only; absent = identical behaviour (tested).
 
-Note: with healthy equipment, the existing lumped model overheats on the lunar surface after ~55 h (lunar day) and runs out of battery on Mars within a day. The panel shows this as the "no-fault baseline". It is a property of the prototype power/thermal coefficients, not of M28.
+Note: before the surface sizing fix (docs/SURFACE_SIZING.md) a healthy habitat overheated on the Moon after ~55 h and ran out of battery on Mars within a day. Healthy Moon and Mars habitats now stay within limits; the panel still shows a "no-fault baseline" if a layout ever fails without faults.
 
 Code: `src/diagnosis/diagnosis.ts`, `src/diagnosis/diagnosis.test.ts`, `src/components/DiagnosisPanel.tsx`.
