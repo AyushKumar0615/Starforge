@@ -1,3 +1,5 @@
+import type { Hull } from "./hull";
+
 // Units: metres. Origin is the habitat's top-left corner; x grows right, y grows down.
 // A Rect's (x, y) is its top-left corner.
 
@@ -49,6 +51,7 @@ export type HabitatScenario = {
   zones: HabitatZone[];
   dailyTrips?: DailyTrip[]; // per-layout copy of the trip table; absent = ASSUMPTIONS.dailyTrips
   building?: Building; // M9: other storeys and vertical connections; absent = single floor
+  hull?: Hull; // curved pressure shell (cylinder, linked modules, inflatable, dome); absent = rectangular box
   createdAt: string;
   updatedAt: string;
 };

@@ -29,6 +29,9 @@ import type { ImmersiveInput } from "./immersiveInput";
 import type { MissionAction } from "../mission/mission";
 import { nodeStatus } from "../sim/atmosphere";
 import { buildSceneModel, COLORS, type SceneModel } from "./sceneModel";
+import { HullScene } from "./hullScene";
+import { hullTop } from "../domain/hull";
+import { storeyOptions } from "./storeys";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
 import { defaultWallSettings, itemBounds, LAYERS, type Structure, type WallSettings } from "./structure";
 import { look, routePose, WALK } from "./walker";
@@ -98,6 +101,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     panels: { x: number; y: number; z: number; floorId: string; zoneId: string }[];
     floors: Map<string, FloorObjects>; chain: THREE.Line | null; outline: THREE.LineSegments | null; composer: EffectComposer | null; clip: THREE.Plane[]; render: () => void;
   } | null>(null);
+  const hullRef = useRef<HullScene | null>(null); // curved hull (cylinder, modules, inflatable, dome)
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("cutaway");
   const [overrides, setOverrides] = useState<Partial<Record<LayerKey, boolean>>>({});
@@ -324,6 +328,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       for (const fo of t.floors.values()) fo.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && m.clippingPlanes !== t.clip) { m.clippingPlanes = t.clip; m.needsUpdate = true; } });
       // M16: the sky dome stays centred under the camera (horizontally), so the far plane never cuts it.
       sky.position.x = camera.position.x; sky.position.z = camera.position.z;
+      const hs = hullRef.current;
+      if (hs) hs.update(camera.position, { floor: lay.floor, shell: lay.shell, roof: lay.roof, structure: lay.structure, cutaway: spec.cutaway && !v.walking, opacity: spec.shellOpacity, clip: t.clip, cutY: !v.walking && (spec.cutaway || !lay.roof) ? hs.cutHeight : null });
       if (t.composer) t.composer.render(); else renderer.render(scene, camera);
     };
     controls.addEventListener("change", () => t.render());
@@ -399,7 +405,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   // Camera presets frame the whole building (all storeys, exploded or not).
   const lo = fs[0], hi = fs[fs.length - 1];
   const bottom = yOf(lo.id), top = yOf(hi.id) + hi.clearHeight;
-  const envelope = { shape: "rectangle" as const, width: Math.max(...fs.map((f) => f.width)), length: Math.max(...fs.map((f) => f.length)), clearHeight: top - bottom };
+  const envelope = { shape: "rectangle" as const, width: Math.max(...fs.map((f) => f.width)), length: Math.max(...fs.map((f) => f.length)), clearHeight: Math.max(top - bottom, scenario.hull ? hullTop(scenario.hull, frame.length) : 0) };
   const setPreset = (name: PresetName) => {
     const t = three.current;
     if (!t) return;
@@ -503,6 +509,23 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     t.shadowDirty = true;
     t.render();
   }, [storeys, gap, floorMode, hidden, floorId, chain]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Curved hull: built from the layout's hull; hidden while the decks are pulled apart (exploded view).
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!scenario.hull) { hullRef.current?.dispose(); hullRef.current = null; t.render(); return; }
+    if (!hullRef.current) hullRef.current = new HullScene(t.scene);
+    const hs = hullRef.current;
+    hs.set(scenario, fs.map((f) => f.elevation));
+    hs.cutHeight = Math.max(...fs.filter((f) => f.elevation <= 0.01).map((f) => f.clearHeight), 2) + 0.15;
+    hs.group.position.y = yOf("ground");
+    hs.group.visible = gap === 0;
+    hs.setDecks(scenario, storeys.map((st, i) => ({ id: st.floor.id, y: yOf(st.floor.id), width: st.floor.width, length: st.floor.length, holes: storeyOptions(scenario, i, fs).slabHoles ?? [], visible: shown(st.floor.id) })));
+    t.shadowDirty = true;
+    t.render();
+  }, [scenario, storeys, gap, floorMode, hidden, floorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { hullRef.current?.dispose(); hullRef.current = null; }, []);
 
   // P0 EVACUATION DRILL: the plan comes from the evacuation engine (re-run on a drill copy of the layout with the
   // chosen hazards); the 3D layer only animates it. Rebuilt when the layout, hazards or storey placement change.

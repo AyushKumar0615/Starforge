@@ -289,7 +289,7 @@ export function App() {
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
 
       <main className="workspace">
-        <ScenarioPanel scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
+        <ScenarioPanel scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} onLoadExample={(x) => { replaceScenario(x); }} />
         <section className="stage" aria-label="Habitat editor">
           <div className="stage-bar">
             <div className="view-toggle" role="group" aria-label="View">

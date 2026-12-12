@@ -1,5 +1,6 @@
 import { ASSUMPTIONS, volumeTarget, type Assumptions } from "./assumptions";
 import { analyseEgress, exitClearance, type EgressAnalysis } from "./egress";
+import { hullFindings, hullVolume } from "./hull";
 import { area, gap, insideBounds, overlapArea, overlaps, round } from "./geometry";
 import { ZONE_TYPES, type AuditResult, type Category, type Finding, type HabitatScenario, type HabitatZone, type Severity } from "./types";
 
@@ -55,11 +56,14 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
 
   // AREA-01 (also CREW/MISSION-dependent: target steps with mission length, divided per crew member)
-  const volumePerCrew = round((opts.volumeM3 ?? W * L * H) / s.crewSize);
+  // Curved hull (single floor): the usable pressurised volume under the shell instead of W × L × H.
+  const shellVolume = opts.volumeM3 === undefined && s.hull && !s.building ? hullVolume(s.hull, W, L, [{ elevation: 0, clearHeight: H, width: W, length: L }]) : undefined;
+  const volumeM3 = opts.volumeM3 ?? shellVolume;
+  const volumePerCrew = round((volumeM3 ?? W * L * H) / s.crewSize);
   const vTarget = volumeTarget(s.missionDurationDays, a);
   if (volumePerCrew < vTarget && !opts.skipSpace) {
     const sev = volumePerCrew < vTarget * a.volumeErrorRatio ? "error" : "warning";
-    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${opts.volumeM3 !== undefined ? `${round(opts.volumeM3)} m³ over all storeys` : `${W} × ${L} × ${H} m`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
+    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${shellVolume !== undefined ? `${round(shellVolume)} m³ usable under the curved hull` : opts.volumeM3 !== undefined ? `${round(opts.volumeM3)} m³ over all storeys` : `${W} × ${L} × ${H} m`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
   }
 
   // REQ-01
@@ -96,6 +100,9 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
       if (g < a.noiseSeparation)
         f.push(finding("NOISE-01", "warning", "noise", [q, n], `${n.name} is too close to ${q.name}`, `Noisy ${n.type} zone is ${g} m from quiet ${q.type} zone; target separation is ${a.noiseSeparation} m.`, `Move ${n.name} at least ${round(a.noiseSeparation - g)} m further from ${q.name}.`, { gapM: g, targetM: a.noiseSeparation }));
     }
+
+  // HULL-01 / 02 / 03 (curved hull, single floor; a building checks every storey in auditBuilding)
+  if (s.hull && !s.building) f.push(...hullFindings(s, [{ id: "ground", name: "Ground floor", elevation: 0, clearHeight: H, width: W, length: L, isGround: true, zones: s.zones }], a));
 
   // EGR-01 / 04 / 05 / 06 (route model in egress.ts), EGR-02 / 03 (exit geometry)
   const eg = egress ?? analyseEgress(s, a);

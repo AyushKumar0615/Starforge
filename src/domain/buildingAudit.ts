@@ -3,6 +3,7 @@ import { audit, overallStatus, scoreFindings } from "./audit";
 import { allZones, floorScenario, floorsOf, GROUND_ID, validateBuilding } from "./building";
 import { analyseBuildingEgress, type BuildingEgress } from "./buildingEgress";
 import { round } from "./geometry";
+import { hullFindings, hullVolume } from "./hull";
 import type { AuditResult, Finding, HabitatScenario } from "./types";
 
 // AUDIT OF A WHOLE BUILDING (M9). A single-floor layout is audited exactly as before (audit()).
@@ -14,7 +15,7 @@ export function auditBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
   const eg = be ?? analyseBuildingEgress(s, a);
   const fs = floorsOf(s);
   const findings: Finding[] = [];
-  const volume = fs.reduce((t, f) => t + f.width * f.length * f.clearHeight, 0);
+  const volume = s.hull ? hullVolume(s.hull, s.habitat.width, s.habitat.length, fs) : fs.reduce((t, f) => t + f.width * f.length * f.clearHeight, 0);
   const floorArea = fs.reduce((t, f) => t + f.width * f.length, 0);
 
   // Space rules for the building: all rooms, total volume.
@@ -32,6 +33,7 @@ export function auditBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
   if (ev.groupEstimateS !== null && ev.groupEstimateS > a.evacuationTarget)
     findings.push({ id: "EGR-06:building", ruleId: "EGR-06", severity: "warning", category: "egress", title: "Estimated group evacuation time above target", message: `Indicative estimate for the whole building: ${a.responseTime} s response + ${ev.longestTimeS} s longest route (including stairs/ladders as equivalent walking distance) + (${s.crewSize} − 1) × ${a.exitHeadway} s exit queue = ${ev.groupEstimateS} s. The prototype target is ${a.evacuationTarget} s.`, recommendation: "Shorten the longest route: add or move a staircase closer to distant rooms, or move those rooms nearer the stairs.", affectedZoneIds: [], evidence: { groupEstimateS: ev.groupEstimateS, targetS: a.evacuationTarget } });
   findings.push(...validateBuilding(s, a));
+  if (s.hull) findings.push(...hullFindings(s, fs.map((f) => ({ ...f, zones: floorScenario(s, f.id).zones })), a));
 
   return {
     overallStatus: overallStatus(findings),

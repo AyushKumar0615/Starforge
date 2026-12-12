@@ -5,6 +5,7 @@ import { ZONE_TYPES } from "../domain/types";
 import { LIMITS } from "../domain/validate";
 import { exitSpec, placeExit, type Wall } from "../scenarioOps";
 import { ZONE_META } from "../zoneMeta";
+import { HullPicker } from "./HullPicker";
 import { NumberField } from "./NumberField";
 
 type Props = {
@@ -15,10 +16,11 @@ type Props = {
   selectedId: string | null;
   onRectChange: (id: string, r: Rect) => void;
   onDelete: (id: string) => void;
+  onLoadExample?: (s: HabitatScenario) => void; // real-world hull examples (replace the whole layout)
   storeyName?: string; // M9: set when the layout has several storeys; size/height/exit fields then apply to this storey
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName }: Props) {
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, selectedId, onRectChange, onDelete, storeyName, onLoadExample }: Props) {
   // Upper storeys have no exterior exit (they evacuate by stairs and ladders).
   const ex = s.exits.length ? exitSpec(s) : null;
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
@@ -49,7 +51,8 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
           <NumberField label="Length" unit="m" value={s.habitat.length} min={2} max={60} onCommit={(n) => setHabitat({ length: n })} />
           <NumberField label="Height" unit="m" value={s.habitat.clearHeight} min={1} max={20} step={0.1} onCommit={(n) => setHabitat({ clearHeight: n })} />
         </div>
-        <p className="hint">{storeyName ? <>Width, length and height of <b>{storeyName}</b>. All storeys share the ground floor's origin (top-left corner). </> : null}Shape: rectangle (MVP). Units are metres; origin is the top-left corner.</p>
+        <p className="hint">{storeyName ? <>Width, length and height of <b>{storeyName}</b>. All storeys share the ground floor's origin (top-left corner). </> : null}{s.hull ? "The plan is the flat deck inside the shell." : "Shape: rectangular box."} Units are metres; origin is the top-left corner.</p>
+        <HullPicker scenario={s} onChange={onChange} onLoadExample={onLoadExample} upperStorey={!!storeyName && !s.exits.length} />
         <h3>Emergency exit</h3>
         {!ex ? <p className="hint">{storeyName} has no exterior exit: its rooms evacuate by stairs and emergency ladders to the ground floor exit (Floors…).</p> : <div className="row3">
           <label className="field"><span className="field-label">Wall</span>

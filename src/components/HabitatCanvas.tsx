@@ -5,6 +5,7 @@ import { round } from "../domain/geometry";
 import type { HabitatScenario, HabitatZone, Point, Rect, Route, VerticalConnection } from "../domain/types";
 import { sameRect } from "../undo";
 import { ZONE_META } from "../zoneMeta";
+import { HullOverlay } from "./HullOverlay";
 
 type Props = {
   scenario: HabitatScenario;
@@ -106,6 +107,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
       {ticks}
       <text x={W + 0.15} y={-0.35} className="tick">m</text>
       <rect x={0} y={0} width={W} height={L} className="boundary" />
+      <HullOverlay scenario={scenario} />
 
       {scenario.exits.map((e) => {
         const c = exitClearance(e, W, L);
