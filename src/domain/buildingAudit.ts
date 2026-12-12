@@ -4,7 +4,7 @@ import { analyseModuleEgress } from "./moduleEgress";
 import { moduleGraph, moduleGeometryIssues, modulesOf, moduleScenario } from "./modules";
 import { storeyVolumes } from "./volume";
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
-import { audit, overallStatus, scoreFindings } from "./audit";
+import { audit, summarise } from "./audit";
 import { allZones, floorScenario, floorsOf, GROUND_ID, validateBuilding } from "./building";
 import { analyseBuildingEgress, type BuildingEgress } from "./buildingEgress";
 import { round } from "./geometry";
@@ -19,7 +19,9 @@ export function auditBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
   const baseline = auditGeometry(s, a, now, be);
   const pressureConfigured = modulesOf(s).some((m) => m.exits.some((e) => e.hatches)) || s.moduleConnections?.some((c) => c.state === "failed" || c.state === "open");
   const findings = [...baseline.findings, ...structuralSafety(s, a).findings, ...(pressureConfigured ? pressureSafety(s).findings : [])];
-  return { ...baseline, findings, overallStatus: overallStatus(findings) };
+  // P0-1: re-score with the structural and pressure findings (before P0 only the status was updated).
+  const { scoreCappedFrom: _previousCap, ...rest } = baseline;
+  return { ...rest, findings, ...summarise(findings, a) };
 }
 
 function auditGeometry(s: HabitatScenario, a: Assumptions, now: Date, be?: BuildingEgress): AuditResult {
@@ -52,9 +54,7 @@ function auditGeometry(s: HabitatScenario, a: Assumptions, now: Date, be?: Build
   if (s.hull) findings.push(...hullFindings(s, fs.map((f) => ({ ...f, zones: floorScenario(s, f.id).zones })), a));
 
   return {
-    overallStatus: overallStatus(findings),
-    score: scoreFindings(findings, a).reduce((t, b) => t + b.score, 0),
-    scoreBreakdown: scoreFindings(findings, a),
+    ...summarise(findings, a),
     findings,
     metrics: { totalFloorArea: round(floorArea), occupiedArea: round(occupied), areaPerCrewMember: round(floorArea / s.crewSize), volumePerCrewMember: round(volume / s.crewSize), reachableZoneCount: reachable, totalZoneCount: total },
     routes: [...eg.floors.values()].flatMap((e) => e.routes),
@@ -86,9 +86,8 @@ function auditModules(s: HabitatScenario, a: Assumptions, now: Date): AuditResul
   for (const issue of moduleGeometryIssues(s)) findings.push({ id: `MOD-03:${issue.id}`, ruleId: "MOD-03", category: "structure", severity: "error", title: "Invalid module geometry",
     location: { moduleId: issue.moduleIds[0], floorId: GROUND_ID }, affectedModuleIds: issue.moduleIds, evidence: issue.evidence,
     message: issue.message, recommendation: "Adjust module positions or passage dimensions.", affectedZoneIds: [] });
-  const scoreBreakdown = scoreFindings(findings, a);
   const sum = (key: "occupiedArea" | "reachableZoneCount" | "totalZoneCount") => results.reduce((n, result) => n + result.metrics[key], 0);
-  return { findings, scoreBreakdown, score: scoreBreakdown.reduce((n, b) => n + b.score, 0), overallStatus: overallStatus(findings),
+  return { findings, ...summarise(findings, a),
     metrics: { totalFloorArea: round(floorArea), occupiedArea: round(sum("occupiedArea")), areaPerCrewMember: round(floorArea / s.crewSize),
       volumePerCrewMember: round(accessible / s.crewSize), reachableZoneCount: sum("reachableZoneCount"), totalZoneCount: sum("totalZoneCount") },
     routes: results.flatMap((r) => r.routes), auditedAt: now.toISOString() };

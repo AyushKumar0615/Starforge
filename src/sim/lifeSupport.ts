@@ -22,7 +22,8 @@ export const LS = {
   recyclerRecovery: 0.85, recyclerPowerKW: 0.6,
   basePowerKW: 1.0, lightingKWPerM2: 0.01,
   solarPeakFactor: 3, // array sized at 3 × the nominal load (enough to also charge the battery for the night)
-  batteryHours: 24, initialBattery: 0.8, // battery sized for 24 h of nominal load (a 12 h night incl. heating, with margin; M13)
+  // Energy storage: ENVIRONMENTS[env].storageHours of nominal load (24 h before P0 everywhere; M13).
+  initialBattery: 0.8,
   waterDaysInitial: 14, reserveO2PerCrewKg: 3, emergencyReleaseKgPerMin: 0.5,
   thermalMassKJPerKM3: 30, hullUA_WPerM2K: 0.05, thermalGainWPerK: 5000, thermalMaxW: 6000, thermalMaxWPerM3: 20, coolingCOP: 3, // MLI hull; thermal capacity scales with volume (M13), at least thermalMaxW
   breachFractionPerHour: 0.05,
@@ -32,6 +33,36 @@ export const LS = {
 export const R = 8.314, M = { o2: 0.032, co2: 0.044, n2: 0.028 }; // J/(mol·K), kg/mol
 
 export type Environment = "lunar" | "mars" | "orbit" | "earth"; // earth (M16): an analog test site on Earth's surface
+
+// DAY/NIGHT PER ENVIRONMENT (P0-3, PH-01). Before P0 every environment had a 24 h Sun cycle.
+//  sunCycleH: one full Sun cycle (sunrise to sunrise) in Earth hours; sunlitFraction: share of it in sunlight;
+//  trackingArray: arrays face the Sun the whole sunlit time (orbit) instead of following a day arc;
+//  storageHours: energy storage sized as hours of nominal load (PROTOTYPE sizing rule: the longest night + 25 % for
+//  night-time heating and margin, at least 24 h; the 24 h store before P0 is kept where nights are short). The crew keep a 24 h clock (hourOf) everywhere; only the Sun follows the environment.
+export type EnvironmentProfile = { sunCycleH: number; sunlitFraction: number; trackingArray: boolean; storageHours: number; source: string };
+export const ENVIRONMENTS: Record<Environment, EnvironmentProfile> = {
+  // Synodic month 29.53 d: a non-polar lunar site has ≈ 14.8 Earth days of sunlight, then ≈ 14.8 days of night.
+  lunar: { sunCycleH: 29.530589 * 24, sunlitFraction: 0.5, trackingArray: false, storageHours: 450, source: "synodic month 29.53 d (non-polar site; polar sites are not modelled)" },
+  // Mars solar day (sol) 24 h 39 min 35 s.
+  mars: { sunCycleH: 24.6597, sunlitFraction: 0.5, trackingArray: false, storageHours: 24, source: "Mars sol 24.66 h (equatorial, equinox)" },
+  // ISS-like low Earth orbit: ≈ 92.7 min period, up to ≈ 36 min in Earth's shadow (beta angle 0).
+  orbit: { sunCycleH: 92.7 / 60, sunlitFraction: 0.61, trackingArray: true, storageHours: 24, source: "LEO ≈ 92.7 min orbit, ≈ 36 min eclipse at beta 0" },
+  earth: { sunCycleH: 24, sunlitFraction: 0.5, trackingArray: false, storageHours: 24, source: "Earth solar day" },
+};
+// Sun position as a 0–24 "solar hour" dial (12 = local noon, 6 and 18 = sunrise and sunset when half the cycle
+// is sunlit), whatever the environment's real cycle length. At t = 0 it equals the start hour.
+export function solarHourOf(s: Pick<LsState, "startHour" | "t">, env: Environment): number {
+  const phase = s.startHour / 24 + s.t / 3600 / ENVIRONMENTS[env].sunCycleH;
+  return ((phase % 1) + 1) % 1 * 24;
+}
+// Sunlight factor (0–1) at a solar hour: a day arc between sunrise and sunset (same arc as the 3D sun; for a
+// half-sunlit cycle this is exactly daylightAt), or full sunlight outside eclipse for Sun-tracking orbit arrays.
+export function sunlightAt(env: Environment, solarHour: number): number {
+  const { sunlitFraction: f, trackingArray } = ENVIRONMENTS[env];
+  const rise = 12 - 12 * f, set = 12 + 12 * f;
+  if (solarHour <= rise || solarHour >= set) return 0;
+  return trackingArray ? 1 : Math.min(1, Math.sin((Math.PI * (solarHour - rise)) / (set - rise)) * 3);
+}
 export type SystemKey = "o2Generator" | "scrubber" | "fans" | "thermal" | "recycler";
 export const SYSTEMS: SystemKey[] = ["o2Generator", "scrubber", "fans", "thermal", "recycler"];
 export const SYSTEM_LABEL: Record<SystemKey, string> = { o2Generator: "O₂ generator (electrolysis)", scrubber: "CO₂ scrubber", fans: "Ventilation fans", thermal: "Thermal control", recycler: "Water recycler" };
@@ -86,17 +117,17 @@ export function habitatOf(s: HabitatScenario): Habitat {
 }
 
 export const molesAt = (kPa: number, tempC: number, v: number) => (kPa * 1000 * v) / (R * (tempC + 273.15));
-export function initialState(h: Habitat, startHour = 6): LsState {
+export function initialState(h: Habitat, startHour = 6, env: Environment = "orbit"): LsState {
   const T = LS.initialTempC;
   return {
     t: 0, startHour,
     n: { o2: molesAt(LS.o2TargetKPa, T, h.volumeM3), co2: molesAt(LS.initialCo2KPa, T, h.volumeM3), n2: molesAt(LS.initialPressureKPa - LS.o2TargetKPa - LS.initialCo2KPa, T, h.volumeM3) },
-    tempC: T, waterKg: h.crew * LS.waterPerCrewKgDay * LS.waterDaysInitial, batteryKWh: batteryCapacity(h) * LS.initialBattery, reserveO2Kg: h.crew * LS.reserveO2PerCrewKg,
+    tempC: T, waterKg: h.crew * LS.waterPerCrewKgDay * LS.waterDaysInitial, batteryKWh: batteryCapacity(h, env) * LS.initialBattery, reserveO2Kg: h.crew * LS.reserveO2PerCrewKg,
     systems: { o2Generator: true, scrubber: true, fans: true, thermal: true, recycler: true }, shed: [], setpointC: 22,
     events: { breach: false, powerFailure: false, releasing: false }, lastThermalW: 0,
   };
 }
-export const batteryCapacity = (h: Habitat) => nominalLoadKW(h) * LS.batteryHours;
+export const batteryCapacity = (h: Habitat, env: Environment = "orbit") => nominalLoadKW(h) * ENVIRONMENTS[env].storageHours;
 export const thermalCapacityW = (h: Habitat) => Math.max(LS.thermalMaxW, LS.thermalMaxWPerM3 * h.volumeM3);
 export const nominalLoadKW = (h: Habitat) => LS.basePowerKW + h.floorAreaM2 * LS.lightingKWPerM2 + LS.o2GenPowerKW + LS.scrubberPowerKW + LS.fansPowerKW + LS.recyclerPowerKW;
 export const solarPeakKW = (h: Habitat) => nominalLoadKW(h) * LS.solarPeakFactor;
@@ -110,8 +141,9 @@ export const hourOf = (s: LsState) => (((s.startHour + s.t / 3600) % 24) + 24) %
 export const daylightAt = (hour: number) => Math.max(0, Math.min(1, Math.sin((Math.PI * (hour - 6)) / 12) * 3));
 // Outside temperature the hull exchanges heat with (°C, illustrative): lunar surface swings hard between day
 // and night; Mars is cold with a smaller swing; in orbit the sink is cold and constant.
-export function outsideTempC(env: Environment, hour: number): number {
-  const d = daylightAt(hour);
+// `solarHour`: the Sun dial from solarHourOf (P0-3), not the crew clock.
+export function outsideTempC(env: Environment, solarHour: number): number {
+  const d = env === "orbit" ? 0 : sunlightAt(env, solarHour);
   return env === "lunar" ? -150 + 250 * d : env === "mars" ? -80 + 60 * d : env === "earth" ? 8 + 12 * d : -40;
 }
 const active = (s: LsState, k: SystemKey) => s.systems[k] && !s.shed.includes(k) && !s.failed?.includes(k);
@@ -125,7 +157,7 @@ export function loadKW(s: LsState, h: Habitat): number {
 }
 export function generationKW(s: LsState, h: Habitat, env: Environment): number {
   if (s.events.powerFailure) return 0;
-  return solarPeakKW(h) * daylightAt(hourOf(s)) * (env === "mars" ? LS.marsSolarFactor : env === "earth" ? LS.earthSolarFactor : 1);
+  return solarPeakKW(h) * sunlightAt(env, solarHourOf(s, env)) * (env === "mars" ? LS.marsSolarFactor : env === "earth" ? LS.earthSolarFactor : 1);
 }
 
 // One fixed step of dt seconds. Pure: returns a new state.
@@ -140,7 +172,7 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
 
   // Power: generation and load into the battery; shed (and later restore) systems when it runs out.
   const gen = generationKW(s, h, env), load = loadKW(s, h);
-  const cap = batteryCapacity(h);
+  const cap = batteryCapacity(h, env);
   s.batteryKWh = Math.min(cap, Math.max(0, s.batteryKWh + ((gen - load) * dt) / 3600));
   if (s.batteryKWh <= 0 && gen < load) {
     const next = (s.shedOrder ?? SHED_ORDER).find((k) => s.systems[k] && !s.shed.includes(k));
@@ -185,7 +217,7 @@ export function step(s0: LsState, h: Habitat, env: Environment, dt = LS.stepS): 
   // Heat: crew + electrical load (except thermal control, whose own power is either the heat it delivers
   // or work rejected outside by the heat pump) + hull conduction + thermal control towards the set point.
   const C = LS.thermalMassKJPerKM3 * 1000 * h.volumeM3; // J/K
-  const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * (outsideTempC(env, hourOf(s)) - s.tempC);
+  const hull = LS.hullUA_WPerM2K * h.hullAreaM2 * (outsideTempC(env, solarHourOf(s, env)) - s.tempC);
   const tcap = thermalCapacityW(h);
   const ctrl = active(s, "thermal") ? Math.max(-tcap, Math.min(tcap, -LS.thermalGainWPerK * (s.tempC - s.setpointC))) : 0;
   const equipmentW = (load - thermalKW(s)) * 1000;
@@ -206,7 +238,10 @@ export function advance(s: LsState, h: Habitat, env: Environment, seconds: numbe
 export type Status = "nominal" | "caution" | "unsafe";
 export type Reading = { key: string; label: string; value: number; unit: string; status: Status; note: string };
 export const LIMITS_LS = {
-  o2: { caution: 19, unsafe: 16 }, co2: { caution: 0.5, unsafe: 1.0 }, pressure: { caution: 90, unsafe: 70 },
+  o2: { caution: 19, unsafe: 16 },
+  // CO₂ caution 0.40 kPa = 3 mmHg, the NASA-STD-3001 Vol. 2 Rev. B [V2 6004] 1-hour average limit (P0, was 0.5).
+  // Compared with the instantaneous value here (no 1-h averaging yet). Unsafe 1.0 kPa stays a prototype assumption.
+  co2: { caution: 0.4, unsafe: 1.0 }, pressure: { caution: 90, unsafe: 70 },
   temp: { caution: [18, 27], unsafe: [10, 35] }, waterDays: { caution: 3, unsafe: 1 }, battery: { caution: 0.2, unsafe: 0.05 },
   tox: { caution: 1, unsafe: 20 }, // M15 airborne contaminants (mg/m³): prototype assumption, not an exposure standard
 };
@@ -229,7 +264,7 @@ export function readings(s: LsState, h: Habitat, env: Environment): Reading[] {
     { key: "pressure", label: "Cabin pressure", value: round(p.total, 1), unit: "kPa", status: low(p.total, L.pressure), note: `caution < ${L.pressure.caution}, unsafe < ${L.pressure.unsafe} kPa${at("pressure")}` },
     { key: "temp", label: "Cabin temperature", value: round(tempC, 1), unit: "°C", status: tempStatus, note: `nominal ${t.caution[0]}–${t.caution[1]} °C${at("temp")}` },
     { key: "water", label: "Water", value: round(s.waterKg, 0), unit: "kg", status: low(waterDays, L.waterDays), note: `≈ ${round(waterDays, 1)} days at the current net use` },
-    { key: "power", label: "Battery", value: round((s.batteryKWh / batteryCapacity(h)) * 100, 0), unit: "%", status: low(s.batteryKWh / batteryCapacity(h), L.battery), note: `generation ${round(gen, 1)} kW, load ${round(load, 1)} kW` },
+    { key: "power", label: "Battery", value: round((s.batteryKWh / batteryCapacity(h, env)) * 100, 0), unit: "%", status: low(s.batteryKWh / batteryCapacity(h, env), L.battery), note: `generation ${round(gen, 1)} kW, load ${round(load, 1)} kW; storage ${ENVIRONMENTS[env].storageHours} h of nominal load` },
     { key: "ventilation", label: "Ventilation", value: active(s, "fans") ? 1 : 0, unit: "", status: active(s, "fans") ? "nominal" : "caution", note: active(s, "fans") ? "fans running" : w ? "fans off: rooms exchange air only through open doors" : "fans off: CO₂ removal halved" },
   ];
   if (w) out.push({ key: "tox", label: "Airborne contaminants", value: round(w.tox, 1), unit: "mg/m³", status: high(w.tox, L.tox), note: `smoke or chemical (prototype index); caution > ${L.tox.caution}, unsafe > ${L.tox.unsafe} mg/m³${at("tox")}` });
@@ -255,7 +290,7 @@ export function hoursToUnsafe(s: LsState, h: Habitat, env: Environment): Partial
   if (!(active(s, "o2Generator") && s.waterKg > 0)) set("o2", until(p.o2, L.o2.unsafe, r.o2KPa, true));
   set("co2", until(p.co2, L.co2.unsafe, r.co2KPa, false));
   set("pressure", until(p.total, L.pressure.unsafe, r.pressureKPa, true));
-  set("battery", until(s.batteryKWh, batteryCapacity(h) * L.battery.unsafe, r.batteryKWh, true));
+  set("battery", until(s.batteryKWh, batteryCapacity(h, env) * L.battery.unsafe, r.batteryKWh, true));
   set("water", until(s.waterKg, h.crew * LS.waterPerCrewKgDay * L.waterDays.unsafe, r.waterKg, true));
   return out;
 }

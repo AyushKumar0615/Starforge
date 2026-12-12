@@ -78,6 +78,7 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
         </div>
         <div className="score"><span className="score-num">{result.score}</span><span className="score-max">/100</span></div>
       </div>
+      {result.scoreCappedFrom !== undefined && <p className="hint">Score capped at {result.score} because the layout is unsafe (categories add up to {result.scoreCappedFrom}). Fix every error to lift the cap.</p>}
 
       {base && base.result !== result && <Compare base={base} result={result} onPin={() => setBase({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), result })} />}
       {base && base.result === result && <p className="hint compare-hint">This audit is the comparison baseline. Edit the layout (or apply an optimizer suggestion) and re-run the audit to see a before/after comparison.</p>}

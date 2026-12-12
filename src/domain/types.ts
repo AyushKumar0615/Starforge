@@ -109,6 +109,8 @@ export type AuditResult = {
   overallStatus: "safe" | "caution" | "unsafe";
   score: number;
   scoreBreakdown: Array<{ category: Category; label: string; score: number; maxScore: number; explanation: string }>;
+  // P0-1: the category sum before the unsafe cap, present only when the cap lowered the score.
+  scoreCappedFrom?: number;
   findings: Finding[];
   metrics: {
     totalFloorArea: number;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HabitatScenario } from "../domain/types";
-import { advance, habitatOf, hourOf, hoursToUnsafe, initialState, isRunning, SYSTEMS, overall, ratesPerHour, readings, type Environment, type LsState, type SystemKey } from "./lifeSupport";
+import { advance, ENVIRONMENTS, habitatOf, hourOf, hoursToUnsafe, initialState, solarHourOf, isRunning, SYSTEMS, overall, ratesPerHour, readings, type Environment, type LsState, type SystemKey } from "./lifeSupport";
 
 // LIFE-SUPPORT RUNNER (M12): owns the simulation state for the App, ticks it while running, keeps a short
 // history for the dashboard's trend lines, and exposes the crew's controls. One instance is shared by the
@@ -14,7 +14,7 @@ export type Sample = { t: number; o2: number; co2: number; pressure: number; tem
 export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour: number) {
   const h = useMemo(() => habitatOf(scenario), [scenario.crewSize, scenario.habitat, scenario.building, scenario.modules]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${h.crew}|${h.volumeM3}|${h.floorAreaM2}|${h.hullAreaM2}`;
-  const [state, setStateRaw] = useState<LsState>(() => initialState(h, hour));
+  const [state, setStateRaw] = useState<LsState>(() => initialState(h, hour, env));
   // The latest state lives in a ref too, so ticks and crew actions never race (no side effects in updaters).
   const ref = useRef(state);
   const setState = (next: LsState | ((s: LsState) => LsState)) => { ref.current = typeof next === "function" ? next(ref.current) : next; setStateRaw(ref.current); };
@@ -30,7 +30,7 @@ export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour
   useEffect(() => {
     if (firstKey.current === key) return;
     firstKey.current = key;
-    setState(initialState(h, hour));
+    setState(initialState(h, hour, envRef.current));
     setHistory([]);
     setResetNote("Simulation restarted because the habitat changed (crew, size or storeys).");
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -53,12 +53,12 @@ export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour
     setSetpoint: (c: number) => setState((s) => ({ ...s, setpointC: c })),
     setEvent: (k: "breach" | "powerFailure", on: boolean) => setState((s) => ({ ...s, events: { ...s.events, [k]: on } })),
     releaseO2: () => setState((s) => (s.reserveO2Kg > 0 ? { ...s, events: { ...s.events, releasing: true } } : s)),
-    // Paused: moving the time-of-day moves the simulation clock with it (same day).
-    setHour: (hr: number) => setState((s) => ({ ...s, startHour: hr - (s.t / 3600) % 24 })),
-    reset: () => { setState(initialState(h, hour)); setHistory([]); setResetNote(null); },
+    // Paused: the time-of-day slider moves the Sun (P0-3: the environment's own cycle; same as the clock on Earth).
+    setHour: (hr: number) => setState((s) => ({ ...s, startHour: ((((hr / 24 - s.t / 3600 / ENVIRONMENTS[envRef.current].sunCycleH) % 1) + 1) % 1) * 24 })),
+    reset: () => { setState(initialState(h, hour, envRef.current)); setHistory([]); setResetNote(null); },
   };
   return {
-    habitat: h, state, readings: rs, status: overall(rs), hour: hourOf(state),
+    habitat: h, state, readings: rs, status: overall(rs), hour: hourOf(state), solarHour: solarHourOf(state, env),
     rates: useMemo(() => ratesPerHour(state, h, env), [state, h, env]),
     forecasts: useMemo(() => hoursToUnsafe(state, h, env), [state, h, env]),
     running, setRunning, speed, setSpeed, history, resetNote, ...actions,

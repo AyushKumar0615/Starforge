@@ -26,7 +26,7 @@ import { useLifeSupport } from "./sim/useLifeSupport";
 import { MissionPanel } from "./components/MissionPanel";
 import { DESTINATION_LABEL, habitatFor, missionClock, PHASE_LABEL } from "./mission/mission";
 import { useMission } from "./mission/useMission";
-import { hourOf, SYSTEM_LABEL } from "./sim/lifeSupport";
+import { solarHourOf, SYSTEM_LABEL } from "./sim/lifeSupport";
 import type { Surroundings } from "./view3d/environment";
 import { missionImmersive, sandboxImmersive } from "./view3d/immersiveInput";
 import type { MissionAction } from "./mission/mission";
@@ -99,7 +99,7 @@ export function App() {
   const [findingLocation, setFindingLocation] = useState<Finding["location"]>();
   const json = JSON.stringify(project);
   const comparison = tab === "safety" && emergencyResult?.json === json ? emergencyResult.comparison : null;
-  const runEmergency = (event: Emergency) => setEmergencyResult({ json, comparison: compareEmergency(project, event, undefined, result && !stale ? result.audit : undefined) });
+  const runEmergency = (event: Emergency) => setEmergencyResult({ json, comparison: compareEmergency(project, event, undefined, result && !stale ? result.audit : undefined, env.surroundings) });
   const saved = library.find((l) => l.id === project.id);
   const dirty = !saved || JSON.stringify(saved) !== json;
   const stale = !!result && result.json !== json;
@@ -277,7 +277,7 @@ export function App() {
   // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
   const mission = useMission();
   const mLs = mission.active?.state.ls ?? null;
-  const envNow = mission.active ? { surroundings: mission.active.destination, hour: mLs ? hourOf(mLs) : env.hour } : { surroundings: env.surroundings, hour: ls.running ? ls.hour : env.hour };
+  const envNow = mission.active ? { surroundings: mission.active.destination, hour: mLs ? solarHourOf(mLs, mission.active.destination) : env.hour } : { surroundings: env.surroundings, hour: ls.running ? ls.solarHour : env.hour };
   const changeEnv = (p: Partial<typeof env>) => { setEnv((e) => ({ ...e, ...p })); if (p.hour !== undefined) ls.setHour(p.hour); };
   const life = mission.active && mLs && mission.view?.readings ? { status: mission.view.status, readings: mission.view.readings, state: mLs } : { status: ls.status, readings: ls.readings, state: ls.state };
   const onEquipment = (a: "life-support" | "fans" | "release-o2", zoneId?: string) => {
@@ -492,7 +492,7 @@ export function App() {
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         )}
         {tab === "safety" && <SafetyPanel project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor} selectedId={selectedId}
-          result={result?.audit ?? null} stale={stale} running={auditing} comparison={comparison} onRun={runAudit} onCompare={runEmergency}
+          result={result?.audit ?? null} stale={stale} running={auditing} comparison={comparison} environment={env.surroundings} onRun={runAudit} onCompare={runEmergency}
           onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }} onWalkthrough={openWalkthrough}
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))} />}
