@@ -48,6 +48,8 @@ import { applyUndo, redoFor, snapshot, undoLabel, UNDO_LIMIT, type UndoEntry } f
 import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
 import { EvidencePanel } from "./components/EvidencePanel";
+import { SitePanel } from "./components/SitePanel";
+import { projectFootprint, sceneHeightFn, useSite } from "./planet/useSite";
 import { useEvidence } from "./science/useEvidence";
 import { evidenceSectionsForReport } from "./science/report";
 import { assumptionRegistry } from "./science/assumptionRegistry";
@@ -90,7 +92,7 @@ export function App() {
   const [libOpen, setLibOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<FloorUndo[]>([]);
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
-  const [tab, setTab] = useState<"audit" | "safety" | "optimize" | "life" | "mission">("audit");
+  const [tab, setTab] = useState<"audit" | "safety" | "optimize" | "life" | "mission" | "site">("audit");
   // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
   const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "lunar", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
@@ -322,6 +324,11 @@ export function App() {
   const floors = floorsOf(scenario);
   const thresholds = useThresholds(); // M21: active threshold profile (classification only)
   // M24: standards traceability + assumption registry for the layout on screen (Audit tab only, frozen while dragging).
+  // M26: lunar build site on real terrain (own storage key; the 3D view uses it on the lunar surface).
+  const site = useSite();
+  const siteFp = projectFootprint(projectSource.current);
+  const sitePadR = Math.hypot(siteFp.w, siteFp.l) / 2 + 7;
+  const siteTerrain = useMemo(() => site.placed ? { key: `${site.placed.placement.siteId}:${site.placed.placement.cx}:${site.placed.placement.cy}:${sitePadR.toFixed(1)}`, name: site.placed.terrain.meta.name, height: sceneHeightFn(site.placed.terrain, site.placed.placement, sitePadR) } : null, [site.placed, sitePadR]);
   const evidenceJson = useRef(json);
   if (!dragging) evidenceJson.current = json;
   const evidence = useEvidence(tab === "audit", evidenceJson.current, projectSource.current, !stale ? result?.audit ?? null : null, thresholds.profile, env.surroundings);
@@ -423,13 +430,14 @@ export function App() {
     optimize: "Suggested fixes (nothing changes until Apply)",
     life: "Air, water and power over time",
     mission: "Fly a simulated mission",
+    site: "Choose a build site on real lunar terrain",
   } as const;
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
-      {(["audit", "safety", "optimize", "life", "mission"] as const).map((t, i, all) => (
+      {(["audit", "safety", "optimize", "life", "mission", "site"] as const).map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{t === "audit" ? "Audit" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
+          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{t === "site" ? "Site" : t === "audit" ? "Audit" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
       ))}
     </div>
   );
@@ -501,7 +509,7 @@ export function App() {
             {opened3d && (
               <ErrorBoundary label="The 3D view" hidden={viewMode !== "3d"} className="view3d-error">
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
-                <Habitat3DView twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom} engineeringRequest={engineeringRequest}
+                <Habitat3DView siteTerrain={siteTerrain} twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom} engineeringRequest={engineeringRequest}
                   drillOverlay={consoleView && !twinSafety ? null : currentDrill} showRoutes={showRoutes && (!consoleView || twinSafety)} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale && (!consoleView || twinSafety) ? result.audit.findings : undefined}
                   selectedId={selectedId} preview={preview} onSelect={stableSelect} env={consoleView && !consoleMission ? env : envNow} onEnv={changeEnv} life={consoleView && !consoleMission ? { status: ls.status, readings: ls.readings, state: ls.state } : life}
                   onEquipment={(action, zone) => {
@@ -556,6 +564,7 @@ export function App() {
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
         <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
+        {tab === "site" && <ErrorBoundary label="Lunar site" resetKey={json}><SitePanel site={site} project={projectSource.current} onPlace={(p) => { site.setPlacement(p); changeEnv({ surroundings: "lunar" }); setViewMode("3d"); setOpened3d(true); }} /></ErrorBoundary>}
         {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}
         {tab === "audit" && <ReportPanel extraSections={evidenceSections} result={result} currentJson={json} layoutName={project.name} saved={library} auditing={auditing} onRun={runAudit} suggestions={optSuggestions}
           thresholds={thresholdsForReport(thresholds.profile, thresholds.fingerprint)} stressTests={stressRun ? stressSectionsForReport(stressRun.report, stressRun.stale || stressRun.json !== json) : null} />}
