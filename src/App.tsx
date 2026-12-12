@@ -288,10 +288,11 @@ export function App() {
     return true;
   };
   const restoreDesign = () => {
-    if (!designOriginal || !confirm(`Restore “${designOriginal.name}” as it was before the candidate was applied? Changes made since then are discarded.`)) return;
+    if (!designOriginal || !confirm(`Restore “${designOriginal.name}” as it was before the candidate was applied? Changes made since then are discarded.`)) return false;
     setProject(designOriginal);
     setDesignOriginal(null);
     resetEditorState();
+    return true;
   };
   const saveDesignAsNew = (c: Candidate) => {
     const now = new Date().toISOString();

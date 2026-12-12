@@ -273,6 +273,89 @@ Browser at 1366 × 768: app loads with no console errors, no horizontal overflow
 mounted, the thresholds dialog renders correctly with all three tabs, the audit runs, and the export and
 stress controls are present.
 
-**Not verified in a browser:** the multi-storey and modular paths (the three-deck demo is behind a
-`confirm()` the Claude browser pane cannot answer), Design Intelligence generation, and the Emergency
-Simulation workspace. These are covered by unit tests only — walk them by hand before the demo.
+**Browser walkthrough of the modular and Design Intelligence paths, 2026-12-13.** Both were walked end to
+end at 1366 x 768, including failure cases. What was exercised, and what it did:
+
+| Path | Checked | Result |
+| --- | --- | --- |
+| Modular | add a module, connect it, add a room to it | passage appears on the module map; the audit marks itself stale on the change (the `auditInputKey` fix, seen live) |
+| Modular | egress through a passage | a room in the far module routes 20.18 m out through the core's exit, and `EGR-01` clears once it can |
+| Modular | passage set to `failed` | the module reads "disconnected", routes drop to "0 clear / 1 none", and the audit adds `MOD-01`, `EGR-01` and `PRE-01` |
+| Modular | the 12-module limit | stops at 12 and disables "Add module" |
+| Modular | delete a module | the confirm names the module and what goes with it; Cancel leaves the count unchanged |
+| Modular | 12 modules audited at once | 27 findings, no console error, no horizontal overflow |
+| Design Intelligence | a modular project | generation is turned off with a stated reason, and no generate control is rendered |
+| Design Intelligence | generate on the demo | 4 candidates with real metrics, Pareto flags and a reasoned star recommendation |
+| Design Intelligence | cancel mid-run | previous results are kept and it says so |
+| Design Intelligence | preview, apply, restore | the apply confirm itemises every change; restore puts the hull back to 12 x 8 |
+| Design Intelligence | min volume 500 m3 | every candidate goes infeasible and none is recommended |
+| Design Intelligence | change a requirement after generating | Apply disables with "Generate again first" |
+| Design Intelligence | Table, Pareto frontier, Profile | all three render with real values |
+| Design Intelligence | save as new layout | the candidate lands in the library under its own name |
+| M24, re-checked | stress test with egress emergencies | "Way out of the habitat" still reports 0/7 rooms reaching an exit and 7 stranded, still marked as outside the habitat score |
+
+**Two defects were found and fixed:**
+
+| What | How it showed | Fix |
+| --- | --- | --- |
+| Design Intelligence generated from values it had refused. `NumberField` keeps invalid text but never commits it, so crew 0 and a 1 m hull sat on screen in red while Generate ran on the last accepted numbers (4 and 12) and returned four recommended candidates | only by typing an out-of-range value in the browser; no test covered it | `NumberField` gained an optional `onValidity`, and the panel now names the unusable fields and disables Generate until they are fixed |
+| "Candidate A applied to the current design. Save to keep it, or restore the original." stayed on screen after Restore, telling the user to restore something already back | only in the browser | the restore button clears the note it undoes |
+
+Regression tests are in `src/components/designPanel.test.tsx`: the refusal rule itself (`fieldError`, including
+the crew-0 and 1 m cases) and that a modular project renders the explanation and no generate control. The
+stale-note fix is verified in the browser only -- the project renders components with `renderToString` and
+has no DOM test environment, so a click cannot be driven in a test.
+
+**Caveat on how this was driven.** The browser pane cannot answer a native `confirm()`, so a recorder was
+installed in the page that captures the message and returns an answer under test control. The confirm
+*texts* quoted above are the real ones; the clicks on the OS dialog itself were not exercised.
+
+**Verification after the fixes, 2026-12-13.** `npx tsc --noEmit` clean. `npm run test:unit`: 779 passed,
+27 skipped, 64 files. `npm run test:perf`: 27 passed. `npm run build` succeeds (the >500 kB chunk warning
+is pre-existing and is an M25 item). Nothing is committed.
+
+**Multi-storey and Emergency Simulation, walked 2026-12-13 (both previously unverified).**
+
+The multi-storey path was never actually blocked. "Load 3-deck demo" sits in the Floors dialog and is not
+behind a `confirm()` -- only *removing* a storey is. The earlier note was wrong about the cause.
+
+| Workflow | Checked | Result |
+| --- | --- | --- |
+| Multi-storey | load the 3-deck demo | 3 storeys, "reach exit" 5/5, 5/5, 7/7 |
+| Multi-storey | vertical connections | stairs/ladders are evacuation routes at the stated prototype costs (2 m / 4 m of walking per metre climbed); lifts and shafts are excluded and block their floor |
+| Multi-storey | switch the edited storey | routes recompute: ground deck 1.91-10.31 m, Lab deck (+5.6 m) 24.76-31.84 m, group estimate 45 s -> 67 s, so routes really descend the stairs to the ground exit |
+| Multi-storey | break a room on an upper deck | the audit reports `GEO-01 Lab deck: Geology lab is outside the habitat`, storey-prefixed; score 65 -> 55 |
+| Multi-storey | stress test | the stair row appears only here: "Stair or lift blocked 7/17, 10 stranded" -- exactly the 10 rooms on the two upper decks |
+| Emergency Simulation | emergency comparison, 8 conditions | results differentiate: "Primary exit blocked" loses all 17 routes and strands every room (`EGR-01`); "Power failure" loses no route but takes out 5 systems (`RES-03`); "Room fire and evacuation" raises `RES-02` from the mission engine |
+| Emergency Simulation | timed drill | runs on a clock (900 s), Pause holds it, "Advance 10 s" steps exactly 610 -> 620 s, Reset clears it and re-disables the transport controls |
+| Emergency Simulation | drill results | 6/6 evacuated, 0 stranded, completion 21.31 s against a 21.31 s baseline, 17 rooms exposed to smoke, battery 140.13 kWh, and per-room arrival times whose longest (21.31 s) matches the completion estimate |
+
+**Native `confirm()` paths.** The browser pane shows no dialog and answers Cancel in about 2 ms, which makes
+every Cancel path testable with no instrumentation at all, and the OK path unreachable there:
+
+| Path | Driven | Result |
+| --- | --- | --- |
+| Remove a storey, cancelled | natively | stays at 3 storeys |
+| New layout over unsaved changes, cancelled | natively | the edited project is kept |
+| Load demo with nothing to discard | natively | no prompt, and none is due: the guard fires only when the project differs from its baseline |
+| Apply a candidate, cancelled | natively | no "applied" note, no restore button, the generation message untouched |
+| Restore, cancelled | natively | the note, the button and the hull all stay |
+| Apply / Restore confirmed (OK) | **not driven** | the pane cannot answer OK, and Claude in Chrome was not connected this session |
+
+**A defect in the previous fix, found and fixed here.** The restore button cleared the "candidate applied"
+note *before* calling `onRestore`, so cancelling the dialog wiped the explanation while leaving the design
+applied and the button on screen. `restoreDesign` now returns whether it happened, as `applyCandidate`
+already did, and the panel clears the note only on a real restore. Verified natively with no instrumentation
+in the page.
+
+**Other M24 features re-checked, 2026-12-13:** the thresholds dialog still renders as a flex column at
+860 px with its three tabs (the D-048 collapse has not returned); the audit card reads UNSAFE 65/100 with
+3 findings on the demo; the Markdown report export produces 4211 bytes containing the findings and the
+prototype disclaimer (captured in memory, nothing written to disk).
+
+**Verification, 2026-12-13 (after this round):** `npx tsc --noEmit` clean. `npm run test:unit`: 781 passed,
+27 skipped, 64 files. `npm run test:perf`: 27 passed. `npm run build` succeeds (the >500 kB chunk warning is
+pre-existing). Nothing is committed.
+
+**Still not driven in a browser:** the OK side of every `confirm()`, and the `.unscored` note (it needs a
+finding in a zero-point category, and the layouts walked here had none; it was seen on 2026-12-12).
