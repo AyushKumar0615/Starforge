@@ -1,3 +1,6 @@
+import { MissionControl, monitoringCoverage, TwinHeader, type TwinMode } from "./components/mission-control/MissionControl";
+import { fmt } from "./components/mission-control/ControlTools";
+import { generationKW, loadKW } from "./sim/lifeSupport";
 import type { DrillOverlay } from "./components/EmergencyDrillPanel";
 import { SafetyPanel, type SafetyComparison } from "./components/SafetyPanel";
 import { compareEmergency, type Emergency } from "./domain/resilience";
@@ -45,6 +48,12 @@ type FloorUndo = { e: UndoEntry; floorId: string; moduleId: string };
 const push = (st: FloorUndo[], x: FloorUndo) => [...st, x].slice(-UNDO_LIMIT);
 
 export function App() {
+  const [consoleView, setConsoleView] = useState(false);
+  const [twinMode, setTwinMode] = useState<TwinMode>("Overview");
+  const [coverageOverlay, setCoverageOverlay] = useState(false);
+  const [twinSafety, setTwinSafety] = useState(true);
+  const [cameraZoom, setCameraZoom] = useState<{ factor: number }>();
+  const [cameraReset, setCameraReset] = useState(0);
   const [project, setProject] = useState<HabitatScenario>(() => demoScenario());
   const [moduleId, setModuleId] = useState(CORE);
   const scenario = useMemo(() => {
@@ -293,6 +302,37 @@ export function App() {
     else if (c.type === "repair" && c.target === "power") ls.setEvent("powerFailure", false);
   };
 
+  useEffect(() => {
+    setConsoleView(true);
+    setViewMode("3d");
+    setOpened3d(true);
+    setEnv({ surroundings: "lunar", hour: 12 });
+    runAudit();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const sameMissionLayout = mission.active && mission.active.layout.id === project.id &&
+    JSON.stringify([mission.active.layout.habitat, mission.active.layout.exits, mission.active.layout.zones, mission.active.layout.building, mission.active.layout.modules, mission.active.layout.moduleConnections, mission.active.layout.coreIsolated]) ===
+    JSON.stringify([project.habitat, project.exits, project.zones, project.building, project.modules, project.moduleConnections, project.coreIsolated]);
+  const consoleMission = sameMissionLayout ? mission.active : null;
+  const consoleReadings = consoleMission ? mission.view?.readings ?? [] : ls.readings;
+  const currentDrill = drillOverlay?.drill.project === projectSource.current ? drillOverlay : null;
+  const missionRooms = consoleMission ? mission.view?.rooms ?? [] : [];
+  const coverage = useMemo(() => monitoringCoverage(projectSource.current, currentDrill ? currentDrill.frame.rooms.map((r) => ({ zoneId: r.id })) : missionRooms),
+    [projectSource.current, currentDrill, missionRooms]);
+  const navigate = (target: typeof tab) => { setConsoleView(false); setTab(target); };
+  const openConsole = () => { setConsoleView(true); setOpened3d(true); setViewMode("3d"); if (!result || stale) runAudit(); };
+  const sourceName = consoleMission ? "Mission model" : "Sandbox model";
+  const controlState = consoleMission ? mLs : ls.state;
+  const controlHabitat = consoleMission ? habitatFor(consoleMission) : ls.habitat;
+  const controlEnv = consoleMission?.destination ?? env.surroundings;
+  const read = (key: string) => consoleReadings.find((item) => item.key === key);
+  const twinLabels: { title: string; text: string; status?: string }[] = [
+    { title: "Air systems", text: `O₂ ${fmt(read("o2")?.value, 2)} kPa · CO₂ ${fmt(read("co2")?.value, 3)} kPa`, status: read("o2")?.status },
+    { title: "Power grid", text: controlState ? `${fmt(generationKW(controlState, controlHabitat, controlEnv))} kW gen · ${fmt(loadKW(controlState, controlHabitat))} kW draw` : "Operations pending", status: read("power")?.status },
+    { title: "Thermal control", text: `${fmt(read("temp")?.value)} °C · cabin`, status: read("temp")?.status },
+    { title: "Pressure envelope", text: `${fmt(read("pressure")?.value)} kPa · cabin`, status: read("pressure")?.status },
+  ];
+
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
       {(["audit", "safety", "optimize", "life", "mission"] as const).map((t, i, all) => (
@@ -304,13 +344,17 @@ export function App() {
   );
 
   return (
-    <div className="app">
+    <div className={`app${consoleView ? " mission-console" : ""}`}>
       <header className="topbar">
         <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">ORBITAL</div><div className="brand-sub">Habitat Layout Creator</div></div></div>
         <div className="current">
           <span className="current-name">{project.name || "Untitled"}</span>
           <span className={`save-state ${dirty ? "dirty" : ""}`}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</span>
         </div>
+        <nav className="mc-navigation" aria-label="Workspace">
+          <button className={`btn${consoleView ? " active" : ""}`} aria-pressed={consoleView} onClick={openConsole}>Mission Control</button>
+          <button className={`btn${!consoleView ? " active" : ""}`} aria-pressed={!consoleView} onClick={() => { setConsoleView(false); setViewMode("2d"); }}>Habitat Editor</button>
+        </nav>
         <div className="actions">
           <button className="btn ghost" onClick={() => replaceScenario(blankScenario())}>New</button>
           <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Replace the canvas with the demo layout (contains intentional issues)">Load demo</button>
@@ -321,9 +365,14 @@ export function App() {
       </header>
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
 
-      <main className="workspace">
+      <main className={`workspace${consoleView ? " mc-workspace" : ""}`}>
+        <div className="mc-editor-slot" hidden={consoleView}>
         <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
-        <section className="stage" aria-label="Habitat editor">
+        </div>
+        <section className="stage" aria-label={consoleView ? "Digital twin" : "Habitat editor"}>
+          {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={setCoverageOverlay}
+            selected={moduleId} onSelect={chooseModule} onInspect={() => navigate("safety")} onReset={() => setCameraReset((value) => value + 1)} onZoom={(factor) => setCameraZoom({ factor })}
+            safety={twinSafety} onSafety={setTwinSafety} />}
           <div className="stage-bar">
             <div className="view-toggle" role="group" aria-label="View">
               {(["2d", "3d"] as const).map((v) => (
@@ -359,13 +408,33 @@ export function App() {
             </div>
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
-                <Habitat3DView drillOverlay={drillOverlay?.drill.project === projectSource.current ? drillOverlay : null} showRoutes={showRoutes} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
-                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={life} onEquipment={onEquipment} mission={missionInfo} immersive={immersive} onCommand={onCommand} />
+                <Habitat3DView twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom}
+                  drillOverlay={consoleView && !twinSafety ? null : currentDrill} showRoutes={showRoutes && (!consoleView || twinSafety)} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale && (!consoleView || twinSafety) ? result.audit.findings : undefined}
+                  selectedId={selectedId} preview={preview} onSelect={stableSelect} env={consoleView && !consoleMission ? env : envNow} onEnv={changeEnv} life={consoleView && !consoleMission ? { status: ls.status, readings: ls.readings, state: ls.state } : life}
+                  onEquipment={(action, zone) => {
+                    if (!consoleView || confirm("Apply this equipment action to the current simulation?")) {
+                      if (consoleView && !consoleMission && mission.active) {
+                        if (action === "fans") ls.toggleSystem("fans");
+                        else if (action === "release-o2") ls.releaseO2();
+                        else { ls.toggleSystem("o2Generator"); ls.toggleSystem("scrubber"); }
+                      } else onEquipment(action, zone);
+                    }
+                  }} mission={consoleView && !consoleMission ? null : missionInfo}
+                  immersive={consoleView && !consoleMission ? sandboxImmersive(ls.state, ls.habitat, controlEnv) : immersive} onCommand={(command) => {
+                    if (!consoleView || confirm("Apply this command to the current simulation?")) {
+                      if (consoleView && !consoleMission && mission.active) {
+                        if (command.type === "toggle") ls.toggleSystem(command.system);
+                      } else onCommand(command);
+                    }
+                  }} />
               </Suspense>
             )}
+            {consoleView && viewMode === "3d" && <div className="mc-callouts" aria-label={sourceName}>
+              {twinLabels.map((label) => <div key={label.title} className={`mc-callout ${label.status ?? ""}`}><strong>{label.title}</strong><small>{label.text}</small></div>)}
+            </div>}
           </div>
         </section>
-        <div className="right-col">
+        <div className="right-col" hidden={consoleView}>
         {tabBar}
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
@@ -391,6 +460,11 @@ export function App() {
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
         <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
+        {consoleView && <MissionControl project={projectSource.current} audit={!stale ? result?.audit : null} auditing={auditing} readings={consoleReadings}
+          mission={consoleMission} rooms={missionRooms} sandbox={ls} outlook={consoleMission ? mission.outlook : null} outlookAt={mission.outlookInfo?.at} env={controlEnv} running={consoleMission ? mission.running : ls.running}
+          drill={currentDrill} coverage={coverage} selectedId={selectedId} onRun={runAudit}
+          onPlay={() => consoleMission ? mission.setRunning(!mission.running) : ls.setRunning(!ls.running)}
+          onNavigate={navigate} onSelectModule={chooseModule} onFinding={(finding) => { navigate("safety"); showFinding(finding); }} />}
       </main>
 
       <FloorsDialog open={floorsOpen} onClose={() => setFloorsOpen(false)} scenario={scenario} egress={building} floorId={activeFloor}

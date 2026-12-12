@@ -164,6 +164,20 @@ Choose **Show simulation in 3D**, then open **Simulation layers**. Toggle fire o
 
 Phase 3 defaults in [assumptions.ts](src/domain/assumptions.ts) use a 10 s step, up to 120 minutes, a 90 s linear fire ramp to 20 kW and 50 mg/s smoke, 0.08 m³/s failed-door exchange, 1 m/s crew speed, 10 s response delay, 0.65 people/s narrow-passage throughput, and 1 person/s exit throughput. Temperature transfer uses the existing atmospheric coefficients. These are configurable prototype assumptions.
 
+## Mission Control Centre
+
+ORBITAL opens in **Mission Control**. Select **Habitat Editor** to return to layout editing, optimization, Safety drills, Life support and Mission operations. Both workspaces share one Three.js stage and the same editable habitat. The digital twin shows the local lunar environment by default, with mode tabs for overview, air systems, power, thermal, structure, environment, and emergencies. Use the module selector, camera controls and overlay switches to inspect the layout.
+
+The **readiness** model in [readiness.ts](src/mission/readiness.ts) combines the latest valid layout audit, existing life-support statuses, equipment state, the active matching mission's roster and logistics, and any current timed drill. Critical evidence yields **NOT READY**. Warnings yield **READY WITH WARNINGS**. **READY** requires a completed audit with no active blockers or warnings. Missing information appears as unobserved, unmodelled or awaiting audit. A mission snapshot that differs from the editor layout is available in Mission operations, while the console uses the sandbox for the edited habitat.
+
+System health and anomaly details link to the originating audit rule or simulation measurement. Diagnostics state a cause when the existing evidence directly supports it. The ranking uses severity and evidence identifiers, with no probability estimates. Recommended actions navigate to existing screens or diagnostics. Equipment commands from the twin require confirmation.
+
+The monitoring map measures the share of rooms with a spatial mission or drill reading. It does not infer sensor accuracy. Telemetry priority labels reflect existing critical and warning states, and active streams older than two wall-clock seconds are marked stale. Rates, historical samples and playback come from ORBITAL's local models. Missing historical values are left blank. The trend selector includes pressure, airlock pressure when available, oxygen, CO₂, temperature, battery energy in kWh, water, system availability and drill evacuation counts. Operator notes are stored separately in this browser, scoped to the current layout or mission.
+
+**Run mission scenarios** evaluates eight cases in a worker using the mission engine, with identical initial reserves, a common six-hour operations horizon and explicit equipment failures. The fire case issues an evacuation order after 60 simulated seconds. The resource panel uses existing life-support rates, mission logistics and the current mission outlook when available. Battery endurance assumes no generation and current power demand. The default reserve margin is three days and can be adjusted in the console.
+
+Readiness and monitoring defaults live in [assumptions.ts](src/domain/assumptions.ts). Crew health and fatigue are simulated percentages, the scenario horizon is in simulation hours, the reserve margin is in days and telemetry age uses wall-clock seconds. Network bandwidth, real sensors, radio delay, environmental dose and statistical uncertainty are unmodelled. Playback scrubs recorded chart samples. It does not rewind the editable habitat. ORBITAL is a prototype and is not certified for aerospace, structural, medical or life-support operations.
+
 ## Known limitations and future scope
 
 **Limitations**

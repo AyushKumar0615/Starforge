@@ -50,7 +50,7 @@ const M_N2 = 0.028, M_O2 = 0.032, M_CO2 = 0.044;
 
 export type Objective = { id: "survive" | "health" | "nominal" | "reserves" | "recover"; label: string; status: "pending" | "met" | "failed"; detail: string };
 export type LogEntry = { t: number; kind: "phase" | "alert" | "event" | "action" | "objective" | "health"; severity: "info" | "caution" | "unsafe" | "ok"; text: string };
-export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; water: number; battery: number; health: number };
+export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; water: number; battery: number; batteryKWh?: number; available?: number; airlock?: number; health: number };
 export type Repair = { target: RepairTarget; doneAt: number; crewId?: string; workH?: number; doneH?: number }; // M14: crew-hours of work (doneAt = estimate)
 export type Fire = { zoneId: string; floorId: string; active: boolean; outAt: number | null; burnS?: number; damaged?: boolean };
 // M14 operations settings; a mission without `ops` (every M13 mission) runs the M13 model unchanged.
@@ -390,7 +390,7 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   // Trend samples.
   if (s.t >= s.nextSample) {
     const v = (k: string) => rs.find((r) => r.key === k)!.value;
-    let hist = [...s.history, { t: s.t, o2: v("o2"), co2: v("co2"), pressure: v("pressure"), temp: v("temp"), water: v("water"), battery: v("power"), health: Math.round(s.health * 10) / 10 }];
+    let hist = [...s.history, { t: s.t, o2: v("o2"), co2: v("co2"), pressure: v("pressure"), temp: v("temp"), water: v("water"), battery: v("power"), batteryKWh: ls.batteryKWh, available: SYSTEMS.filter((system) => isRunning(ls, system)).length, airlock: net?.airlocks?.[0] !== undefined && ls.air ? nodeValues(ls.air, net, net.airlocks[0]).total : undefined, health: Math.round(s.health * 10) / 10 }];
     // Keep the whole mission at a coarser spacing once the history is full.
     if (hist.length > MISSION.historyMax) { hist = hist.filter((_, i) => i % 2 === 0); s.sampleEvery *= 2; }
     s.history = hist;

@@ -1,3 +1,4 @@
+import { coverageColor, type Coverage, type TwinMode } from "../components/mission-control/MissionControl";
 import type { DrillOverlay } from "../components/EmergencyDrillPanel";
 import { DRILL_LAYER_IDS, DRILL_LAYERS, drillGeometry, type DrillLayer } from "./drillOverlay";
 import { connectionGeometry, footprint, moduleGraph, modulesOf, moduleScenario } from "../domain/modules";
@@ -52,6 +53,10 @@ import { look, routePose, WALK } from "./walker";
 
 type Props = {
   visible: boolean;
+  twinMode?: TwinMode;
+  coverage?: Coverage;
+  cameraReset?: number;
+  cameraZoom?: { factor: number };
   drillOverlay?: DrillOverlay | null;
   project?: HabitatScenario;
   showRoutes?: boolean;
@@ -90,7 +95,7 @@ const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull",
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, project, drillOverlay, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
+export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
@@ -446,6 +451,51 @@ export default function Habitat3DView({ visible, project, drillOverlay, showRout
     t.controls.update();
     t.render();
   };
+
+  useEffect(() => {
+    if (!twinMode) return;
+    setMode(twinMode === "Structural" ? "structural" : twinMode === "Emergency" ? "transparent" : twinMode === "Power" ? "exterior" : twinMode === "Thermal" ? "section" : "cutaway");
+    setOverrides(twinMode === "Emergency" ? { routes: true, safety: true, analysis: true } : {});
+    setAirMetric(twinMode === "Thermal" ? "temp" : twinMode === "Life support" ? "o2" : twinMode === "Environment" ? "tox" : "off");
+    setSimLayers(twinMode === "Power" ? { ...ALL_SIM_LAYERS, vents: false, airflow: false, haze: false } : ALL_SIM_LAYERS);
+  }, [twinMode]);
+
+  useEffect(() => {
+    const t = three.current;
+    if (!t || !cameraZoom || !t.controls.enabled) return;
+    const offset = t.camera.position.clone().sub(t.controls.target);
+    t.camera.position.copy(t.controls.target).addScaledVector(offset, cameraZoom.factor);
+    t.controls.update();
+    t.render();
+  }, [cameraZoom]);
+
+  useEffect(() => {
+    if (cameraReset) setPreset("iso");
+  }, [cameraReset]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const t = three.current;
+    if (!visible || !t || !coverage || !project) return;
+    const modules = modulesOf(project), activeModule = modules.find((m) => m.id === moduleId) ?? modules[0];
+    const group = new THREE.Group();
+    group.name = "Monitoring coverage";
+    for (const m of modules) {
+      const { width, length, shape } = m.habitat;
+      const path = shape === "cylinder" ? Array.from({ length: 65 }, (_, i) => ({ x: (1 + Math.cos(i * Math.PI / 32)) * width / 2, y: (1 + Math.sin(i * Math.PI / 32)) * length / 2 }))
+        : [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: length }, { x: 0, y: length }, { x: 0, y: 0 }];
+      const positions = path.map((p) => {
+        const at = toScene(scenario.habitat, { x: p.x + m.position.x - activeModule.position.x, y: p.y + m.position.y - activeModule.position.y }, 0.12);
+        return new THREE.Vector3(at.x, at.y, at.z);
+      });
+      const color = coverageColor(coverage[m.id]);
+      const halo = new THREE.Line(new THREE.BufferGeometry().setFromPoints(positions), new THREE.LineBasicMaterial({ color, depthTest: false }));
+      halo.renderOrder = 12;
+      group.add(halo);
+    }
+    t.scene.add(group);
+    t.render();
+    return () => { t.scene.remove(group); disposeObject(group); t.render(); };
+  }, [visible, coverage, project, moduleId, scenario.habitat]);
 
   // Architecture: per storey; a storey is rebuilt only when its own structure changed (storeys.ts caches them).
   const firstFrame = useRef(true);
