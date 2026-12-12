@@ -16,7 +16,7 @@ import { ZONE_META } from "../zoneMeta";
 import { applyOverlayVisibility, applySceneModel, applyStructure, makeMaterialSet, type Built, type BuiltStructure, type MaterialSet, type Pick } from "./applyScene";
 import { cameraPreset, PRESET_LABELS, type PresetName } from "./cameraPresets";
 import { cutawaySides, MODE_HELP, MODE_LABELS, modeSpec, OVERLAYS, sectionPlane, VIEW_MODES, visibleLayers, type LayerKey, type ViewMode } from "./modes";
-import { toScene, VIEW3D } from "./coords";
+import { toScene, VIEW3D, type Box } from "./coords";
 import { AIR_METRIC_LABEL, AIR_METRICS, airColor, ALL_SIM_LAYERS, markerLayer, SIM_LAYER_LABEL, SIM_LAYERS, type AirMetric, type SimLayers } from "./atmosphereView";
 import type { NodeValues } from "../sim/atmosphere";
 import { doorColliders, doorTargetWith, leafKey, leafOffset, nearestDoor, stepDoor, type DoorMode } from "./doors";
@@ -40,7 +40,7 @@ import { HullScene } from "./hullScene";
 import { hullTop } from "../domain/hull";
 import { storeyOptions } from "./storeys";
 import { buildStoreys, chainPoints, furnitureEverywhere, type Detail, type Storey } from "./storeys";
-import { defaultWallSettings, itemBounds, LAYERS, type Structure, type WallSettings } from "./structure";
+import { defaultWallSettings, itemBounds, LAYERS, partBounds, type Part, type Structure, type WallSettings } from "./structure";
 import { look, routePose, WALK } from "./walker";
 import { fitHabitatExterior, loadHabitatExterior, type HabitatExterior } from "./habitatExterior";
 import { drillProgress as drillProgressOf, NO_HAZARDS, planDrill, type DrillConfig } from "../domain/evacSim";
@@ -83,6 +83,9 @@ type Props = {
   selectedId: string | null;
   preview: { to: HabitatZone[]; routes: Route[]; valid: boolean } | null; // optimizer preview (active storey)
   onSelect: (id: string | null) => void;
+  // Phase 5: entrances, module passages and other modules picked in 3D; the selected entrance is outlined.
+  selectedExitId?: string | null;
+  onPick?: (p: { kind: "exit" | "passage" | "module"; id: string }) => void;
   // M12: shared environment (with the life-support simulation) and the simulation's live state.
   env: { surroundings: Surroundings; hour: number };
   onEnv: (p: Partial<{ surroundings: Surroundings; hour: number }>) => void;
@@ -105,6 +108,9 @@ type Quality = "low" | "medium" | "high";
 type Motion = { kind: "walk" } | { kind: "route"; zoneId: string } | null;
 type FloorMode = "all" | "isolate" | "below";
 type FloorObjects = { group: THREE.Group; exterior?: THREE.Group; src: Structure | null; structure: BuiltStructure | null; overlays: Built | null; model: SceneModel | null; leaves: THREE.InstancedMesh | null };
+// What a click (or hover) on the 3D view lands on. "scene" is a room, furniture or vertical connection (as before).
+type Target = { kind: "crew" | "unit" | "module" | "passage" | "exit"; id: string; label: string } | { kind: "scene"; hit: Pick; label: string };
+const targetKey = (x: Target | null) => (!x ? "" : x.kind === "scene" ? `scene:${x.hit.zoneId ?? ""}:${x.hit.itemId ?? ""}:${x.hit.connId ?? ""}` : `${x.kind}:${x.id}`);
 type Hud = { floor: string; x: number; y: number; heading: number; exit: number | null; hint: string; floorId?: string; zoneId?: string | null };
 
 const lunarSun = { x: -0.66, y: 0.58, z: 0.46 };
@@ -113,7 +119,7 @@ const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull",
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, engineeringRequest, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand, siteTerrain = null }: Props) {
+export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, engineeringRequest, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, selectedExitId = null, onPick, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand, siteTerrain = null }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const cameraMove = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -137,6 +143,10 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
   const [speed, setSpeed] = useState(WALK.speed);
   const [motion, setMotion] = useState<Motion>(null);
   const [item, setItem] = useState<Pick | null>(null);
+  // Hover (fine pointers only): what a click would select, outlined and named before the click.
+  const [hover, setHover] = useState<Target | null>(null);
+  const connected = useRef<THREE.Group | null>(null);
+  const focusAfterPick = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [floorMode, setFloorMode] = useState<FloorMode>("all");
   const [hidden, setHidden] = useState<string[]>([]);
@@ -658,11 +668,13 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       const moduleStoreys = buildStoreys({ ...layout, exits: [...layout.exits, ...complex.entrances(m.id)] }, defaultWallSettings(layout));
       for (const storey of moduleStoreys) {
         const built = applyStructure(storey.structure, t.materials);
+        built.group.userData.moduleId = m.id;
         built.group.position.set(m.position.x - offset.x + (m.habitat.width - frame.width) / 2, storey.floor.elevation, m.position.y - offset.y + (m.habitat.length - frame.length) / 2);
         const exterior = asset && moduleStoreys.length === 1 ? fitHabitatExterior(asset, m.habitat, m.id) : undefined;
         if (exterior) {
           exterior.position.copy(built.group.position);
           exterior.visible = presentation;
+          exterior.userData.moduleId = m.id;
           group.add(exterior);
         }
         built.apply(layers, [], null, null, exterior?.visible);
@@ -678,6 +690,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.04), h, Math.max(l, 0.04)),
           new THREE.MeshStandardMaterial({ color: open ? connection.kind === "airlock" ? "#8969b1" : "#5296a5" : "#a85a62", roughness: 0.7 }));
         mesh.position.set(cx, cy, cz);
+        mesh.userData.passageId = connection.id;
         group.add(mesh);
         passageParts.push(mesh);
       };
@@ -691,10 +704,12 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     }
     group.visible = motion?.kind !== "walk";
     t.scene.add(group);
+    connected.current = group;
     t.shadowDirty = true;
     t.render();
     return () => {
       t.scene.remove(group);
+      if (connected.current === group) connected.current = null;
       for (const built of otherStructures) built.dispose();
       t.shadowDirty = true;
       for (const mesh of passageParts) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
@@ -1230,6 +1245,60 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.render();
   }, [item, storeys]);
 
+  // Hover (accent) and selected-entrance (amber) outlines. Entrances and passage ends are outlined from this
+  // module's parts; other modules and passages from their recorded footprint (the same data that placed them).
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    const made: THREE.Object3D[] = [];
+    const outline = (b: Box, color: string, parent: THREE.Object3D) => {
+      // Drawn over the geometry (no depth test) so the outline stays visible through hull and walls.
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(b.size.x + 0.08, b.size.y + 0.08, b.size.z + 0.08)), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+      line.renderOrder = 10;
+      line.position.set(b.centre.x, b.centre.y, b.centre.z);
+      parent.add(line);
+      made.push(line);
+      // WebGL lines are always 1 px wide: a faint fill makes the highlight readable at any size.
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(b.size.x + 0.08, b.size.y + 0.08, b.size.z + 0.08), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, depthWrite: false }));
+      fill.renderOrder = 9;
+      fill.position.copy(line.position);
+      parent.add(fill);
+      made.push(fill);
+    };
+    const inStoreys = (match: (p: Part) => boolean, color: string) => {
+      for (const st of storeys) {
+        const b = partBounds(st.structure, match), g = t.floors.get(st.floor.id)?.group;
+        if (b && g?.visible) outline(b, color, g);
+      }
+    };
+    const offset = complex?.current.position;
+    const draw = (x: Target, color: string) => {
+      if (x.kind === "exit" || x.kind === "passage") inStoreys((p) => p.exitId === x.id, color);
+      if (x.kind === "passage" && complex && offset) {
+        const g = complex.passages.find((p) => p.connection.id === x.id);
+        if (g) { const r = g.geometry.rect; outline({ centre: { x: r.x - offset.x - frame.width / 2 + r.width / 2, y: g.connection.height / 2, z: r.y - offset.y - frame.length / 2 + r.length / 2 }, size: { x: r.width, y: g.connection.height, z: r.length } }, color, t.scene); }
+      }
+      if (x.kind === "module" && complex && offset && project) {
+        const m = complex.modules.find((mm) => mm.id === x.id);
+        if (m) {
+          const top = Math.max(...floorsOf(moduleScenario(project, m)).map((f) => f.elevation + f.clearHeight));
+          outline({ centre: { x: m.position.x - offset.x + m.habitat.width / 2 - frame.width / 2, y: top / 2, z: m.position.y - offset.y + m.habitat.length / 2 - frame.length / 2 }, size: { x: m.habitat.width, y: top, z: m.habitat.length } }, color, t.scene);
+        }
+      }
+      if (x.kind === "scene") {
+        const { itemId, connId, zoneId } = x.hit;
+        if (itemId) inStoreys((p) => p.itemId === itemId, color);
+        else if (connId) inStoreys((p) => p.connId === connId, color);
+        else if (zoneId) inStoreys((p) => p.zoneId === zoneId && p.layer !== "furniture", color);
+      }
+    };
+    const selectedKind = selectedExitId && complex?.passages.some((p) => p.connection.id === selectedExitId) ? "passage" : "exit";
+    if (selectedExitId) draw({ kind: selectedKind, id: selectedExitId, label: "" }, "#fbbf24");
+    if (hover && hover.kind !== "crew" && hover.kind !== "unit" && targetKey(hover) !== `${selectedKind}:${selectedExitId}`) draw(hover, "#46c6ff");
+    t.render();
+    return () => { for (const m of made) { m.parent?.remove(m); disposeObject(m); } t.render(); };
+  }, [hover, selectedExitId, storeys, complex, frame, project]);
+
   // DOORS: openness per leaf (0 closed … 1 open), animated by a short loop while any leaf moves.
   const openness = useRef(new Map<string, number>());
   const doorOverride = useRef(new Map<string, "open" | "closed">());
@@ -1486,14 +1555,13 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     if (motionRef.current?.kind === "route") setMotion(null);
   }, [building, moduleId]);
 
-  // Click (not drag) picks a piece of furniture or a room; empty space clears the selection.
-  const down = useRef<{ x: number; y: number } | null>(null);
-  const onPointerUp = (e: React.PointerEvent) => {
-    const t = three.current, d = down.current;
-    down.current = null;
-    if (!t || motion || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
-    const rect = canvas.current!.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  // What lies under a screen point: crew and equipment units in front, then the nearest of this module's
+  // architecture (rooms, furniture, vertical connections, entrances) and the connected modules and passages.
+  const pickAt = (clientX: number, clientY: number): Target | null => {
+    const t = three.current;
+    if (!t || !canvas.current) return null;
+    const rect = canvas.current.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, t.camera);
     // Visible storeys only (the raycaster ignores visibility itself); pickers per storey.
@@ -1503,19 +1571,74 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
       ...(presentation ? [] : fo.overlays?.group.children ?? []).filter((o) => o.visible),
     ]);
     const planes = t.clip;
-    const hits = ray.intersectObjects(objects, false).filter((h) => planes.every((p) => p.distanceToPoint(h.point) >= 0));
+    const unclipped = (h: THREE.Intersection) => planes.every((p) => p.distanceToPoint(h.point) >= 0);
+    const hits = ray.intersectObjects(objects, false).filter(unclipped);
     const pickers = shownFloors.flatMap((fo) => [fo.structure, fo.overlays]).filter(Boolean) as Built[];
-    // M16: crew figures and equipment units in front of the architecture.
-    const ih = imm.current ? ray.intersectObjects(imm.current.pickables(), true).find((h) => planes.every((p) => p.distanceToPoint(h.point) >= 0) && (!hits[0] || h.distance <= hits[0].distance + 0.05)) : undefined;
     const tag = (o: THREE.Object3D | null, k: string): string | null => { for (let x = o; x; x = x.parent) if (x.userData[k]) return x.userData[k]; return null; };
+    // M16: crew figures and equipment units in front of the architecture.
+    const ih = imm.current ? ray.intersectObjects(imm.current.pickables(), true).find((h) => unclipped(h) && (!hits[0] || h.distance <= hits[0].distance + 0.05)) : undefined;
     const cid = ih ? tag(ih.object, "crewId") : null, uid = ih && !cid ? tag(ih.object, "unitId") : null;
-    if (cid || uid) { setCrewSel(cid); setUnitSel(uid); setItem(null); if (!cid) setFollow(false); return; }
+    if (cid) return { kind: "crew", id: cid, label: "Crew member" };
+    if (uid) return { kind: "unit", id: uid, label: "Equipment unit" };
+    const first = hits.map((h) => ({ h, p: pickers.map((b) => b.pick(h.object, h.instanceId)).find((p) => p) ?? null })).find((x) => x.p !== null);
+    const shown = (o: THREE.Object3D) => { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    const other = connected.current?.visible ? ray.intersectObject(connected.current, true).find((h) => shown(h.object) && unclipped(h)) : undefined;
+    const moduleName = (id: string) => complex?.modules.find((m) => m.id === id)?.name || id;
+    const passageLabel = (id: string) => { const c = complex?.passages.find((x) => x.connection.id === id)?.connection; return c ? `${moduleName(c.from)} – ${moduleName(c.to)} ${c.kind}` : "Passage"; };
+    if (other && (!first || other.distance < first.h.distance)) {
+      const pid = tag(other.object, "passageId"), mid = pid ? null : tag(other.object, "moduleId");
+      if (pid) return { kind: "passage", id: pid, label: passageLabel(pid) };
+      if (mid) return { kind: "module", id: mid, label: moduleName(mid) };
+    }
+    if (!first?.p) return null;
+    const p = first.p;
+    if (p.exitId) {
+      if (complex?.passages.some((x) => x.connection.id === p.exitId)) return { kind: "passage", id: p.exitId, label: passageLabel(p.exitId) };
+      const n = scenario.exits.findIndex((e) => e.id === p.exitId);
+      return { kind: "exit", id: p.exitId, label: `Entrance ${n + 1}` };
+    }
+    const zone = p.zoneId ? allZones(scenario).find((z) => z.id === p.zoneId)?.name : undefined;
+    return { kind: "scene", hit: p, label: [p.label, zone].filter(Boolean).join(" · ") || "Room" };
+  };
+
+  // Click (not drag) selects what pickAt finds; empty space clears the selection.
+  const down = useRef<{ x: number; y: number } | null>(null);
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = down.current;
+    down.current = null;
+    if (!three.current || motion || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+    const target = pickAt(e.clientX, e.clientY);
+    if (target?.kind === "crew" || target?.kind === "unit") {
+      setCrewSel(target.kind === "crew" ? target.id : null); setUnitSel(target.kind === "unit" ? target.id : null); setItem(null);
+      if (target.kind !== "crew") setFollow(false);
+      return;
+    }
     setCrewSel(null); setUnitSel(null); setFollow(false);
-    const hit = hits.map((h) => pickers.map((b) => b.pick(h.object, h.instanceId)).find((p) => p) ?? null).find((p) => p !== null) ?? null;
+    if (onPick && (target?.kind === "exit" || target?.kind === "passage" || target?.kind === "module")) {
+      setItem(null);
+      // Picking another module makes it the edited module; the camera then frames it (see the effect below).
+      if (target.kind === "module") focusAfterPick.current = true;
+      onPick({ kind: target.kind, id: target.id });
+      return;
+    }
+    const hit = target?.kind === "scene" ? target.hit : null;
     // Furniture and connections show a label; rooms (also on other storeys) become the selection everywhere.
     setItem(hit?.itemId || hit?.connId ? hit : null);
     onSelect(hit?.zoneId ?? null);
   };
+  // Hover: at most one raycast every 50 ms, fine pointers only, never while dragging or walking.
+  const hoverAt = useRef(0);
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (motion || e.buttons || e.pointerType === "touch") { if (hover) setHover(null); return; }
+    const now = e.timeStamp;
+    if (now - hoverAt.current < 50) return;
+    hoverAt.current = now;
+    const next = pickAt(e.clientX, e.clientY);
+    setHover((prev) => (targetKey(prev) === targetKey(next) ? prev : next));
+  };
+  // After a module is picked in 3D, frame it once the view has moved to it.
+  useEffect(() => { setHover(null); if (focusAfterPick.current) { focusAfterPick.current = false; setPreset("inspect"); } }, [moduleId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (motion) return;
     const i = Number(e.key) - 1;
@@ -1539,7 +1662,8 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     <div className="view3d" data-presentation={presentation} ref={wrap} hidden={!visible}>
       {error ? <p className="view3d-error" role="alert">{error}</p> : (
         <canvas ref={canvas} tabIndex={0} role="img" aria-label={summary} onKeyDown={onKeyDown}
-          onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })} onPointerUp={onPointerUp}
+          onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })} onPointerUp={onPointerUp} onPointerMove={onPointerMove} onPointerLeave={() => setHover(null)}
+          style={hover && (onPick || hover.kind === "scene" || hover.kind === "crew" || hover.kind === "unit") ? { cursor: "pointer" } : undefined}
           onClick={() => { if (motion?.kind === "walk" && document.pointerLockElement !== canvas.current) canvas.current?.requestPointerLock()?.catch?.(() => {}); }} />
       )}
       {!motion && <div className="view3d-top">
@@ -1551,7 +1675,8 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
           {VIEW_MODES.map((m) => <button key={m} className={`btn small${m === renderMode ? " active" : ""}`} aria-pressed={m === renderMode} title={MODE_HELP[m]} onClick={() => setMode2(m)}>{MODE_LABELS[m]}</button>)}
         </div>}
         <div className="view3d-bar view3d-camera" role="toolbar" aria-label="Camera presets">
-          {(["cinematic", "inspect"] as const).map((p) => <button key={p} className="btn small" onClick={() => setPreset(p)}>{PRESET_LABELS[p]}</button>)}
+          {(["cinematic", "inspect"] as const).map((p) => <button key={p} className="btn small" onClick={() => setPreset(p)}
+            title={p === "inspect" && complex ? `Frame the module being edited (${complex.current.name || complex.current.id})` : undefined}>{p === "inspect" && complex ? "Focus module" : PRESET_LABELS[p]}</button>)}
           {(twinMode || presentation ? PRESETS.slice(0, 1) : PRESETS).map((p, i) => <button key={p} className="btn small" onClick={() => setPreset(p)} aria-keyshortcuts={String(i + 1)} title={`${PRESET_LABELS[p]} (key ${i + 1})`}>{PRESET_LABELS[p]}</button>)}
         </div>
         <div className="view3d-bar" role="toolbar" aria-label="Presentation">
