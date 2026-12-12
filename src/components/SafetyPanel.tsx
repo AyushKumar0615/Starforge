@@ -1,3 +1,4 @@
+import { EmergencyDrillPanel, type DrillOverlay } from "./EmergencyDrillPanel";
 import { roomDoors } from "../domain/egress";
 import { useMemo, useState } from "react";
 import { allZones, floorInfo } from "../domain/building";
@@ -25,13 +26,16 @@ type Props = {
   running: boolean;
   comparison: SafetyComparison | null;
   onRun: () => void;
+  onDrillOverlay: (overlay: DrillOverlay | null) => void;
+  onLocateRoom: (id: string) => void;
+  onShow3D: () => void;
   onCompare: (event: Emergency) => void;
   onClearComparison: () => void;
   onFinding: (finding: Finding) => void;
   onSupports: (supports: Point[] | undefined) => void;
 };
 
-export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, onRun, onCompare, onClearComparison, onFinding, onSupports }: Props) {
+export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D }: Props) {
   const [severity, setSeverity] = useState<Severity | "all">("all");
   const [category, setCategory] = useState<SafetyCategory | "all">("all");
   const [kind, setKind] = useState<SafetyEvent>("primary");
@@ -58,6 +62,8 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
   const exits = focus.exits.filter(emergencyExit);
   const exitId = exit === "*" || exits.some((e) => e.id === exit) ? exit : exits[0]?.id ?? "";
   const disabled = (kind === "doors" && !targetedDoors.length) || (kind === "fire" && !targetedRooms.length) || (kind === "passage" && !passageId) || (kind === "primary" && !exits.length) || (kind === "exit" && !exitId);
+  const event: Emergency = { kind, moduleId: focus.id, zoneIds: kind === "fire" ? targetedRooms.slice(0, 1) : [],
+    doors: kind === "doors" ? targetedDoors : undefined, passageId, exitId };
   const pressure = useMemo(() => pressureSafety(project), [project]);
   const structure = useMemo(() => structuralSafety(project), [project]);
   const moduleName = (id: string) => modules.find((m) => m.id === id)?.name || id;
@@ -154,7 +160,7 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
       {kind === "passage" && <label className="field">Passage<select value={passageId} onChange={(e) => setPassage(e.target.value)}>
         {connections.map((c) => <option value={c.id} key={c.id}>{moduleName(c.from)} / {moduleName(c.to)} · {c.state}</option>)}
       </select></label>}
-      <button className="btn primary" disabled={disabled} onClick={() => onCompare({ kind, moduleId: focus.id, zoneIds: kind === "fire" ? targetedRooms.slice(0, 1) : [], doors: kind === "doors" ? targetedDoors : undefined, passageId, exitId })}>Compare emergency</button>
+      <button className="btn primary" disabled={disabled} onClick={() => onCompare(event)}>Compare emergency</button>
       {comparison && <>
         <button className="btn small" onClick={onClearComparison}>Clear comparison</button>
         <div className="safety-status" role="status"><strong>Baseline {comparison.baseline.overallStatus} → Emergency {comparison.status}</strong>
@@ -181,5 +187,7 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
         <p><b>Recovery</b> {comparison.recovery}</p>
       </>}
     </section>
+    <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId}
+      onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} />
   </aside>;
 }

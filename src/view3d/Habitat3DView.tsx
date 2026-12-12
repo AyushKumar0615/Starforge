@@ -1,3 +1,5 @@
+import type { DrillOverlay } from "../components/EmergencyDrillPanel";
+import { DRILL_LAYER_IDS, DRILL_LAYERS, drillGeometry, type DrillLayer } from "./drillOverlay";
 import { connectionGeometry, footprint, moduleGraph, modulesOf, moduleScenario } from "../domain/modules";
 import type { Exit } from "../domain/types";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -50,6 +52,7 @@ import { look, routePose, WALK } from "./walker";
 
 type Props = {
   visible: boolean;
+  drillOverlay?: DrillOverlay | null;
   project?: HabitatScenario;
   showRoutes?: boolean;
   moduleId?: string;
@@ -87,7 +90,7 @@ const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull",
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, project, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
+export default function Habitat3DView({ visible, project, drillOverlay, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
@@ -117,6 +120,7 @@ export default function Habitat3DView({ visible, project, showRoutes = true, mod
   const [doorMode, setDoorMode] = useState<DoorMode>("auto");
   const [lampOn, setLampOn] = useState(true);
   const [sim, setSim] = useState<SimMode>("normal");
+  const [drillLayers, setDrillLayers] = useState<DrillLayer[]>(DRILL_LAYER_IDS.slice());
   const [airMetric, setAirMetric] = useState<AirMetric | "off">("status"); // M15 room atmosphere overlay
   const [simLayers, setSimLayers] = useState<SimLayers>(ALL_SIM_LAYERS); // M18 layer controls
   const hour = env.hour, setHour = (v: number) => onEnv({ hour: v });
@@ -520,6 +524,51 @@ export default function Habitat3DView({ visible, project, showRoutes = true, mod
       for (const mesh of passageParts) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
     };
   }, [complex, project, moduleId, frame, layers, motion]);
+
+  useEffect(() => {
+    const t = three.current;
+    if (!visible || !t || !drillOverlay || !drillLayers.length) return;
+    const geometry = drillGeometry(drillOverlay.drill, drillOverlay.frame, scenario, moduleId, selectedId, yOf);
+    const group = new THREE.Group();
+    group.name = "Timed emergency simulation";
+    for (const layer of drillLayers) {
+      const color = new THREE.Color(DRILL_LAYERS[layer][1]);
+      const patches = geometry.patches.filter((p) => p.layer === layer);
+      if (patches.length) {
+        const plane = new THREE.PlaneGeometry(1, 1);
+        plane.rotateX(-Math.PI / 2);
+        const mesh = new THREE.InstancedMesh(plane, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.68, depthWrite: false, toneMapped: false }), patches.length);
+        const instance = new THREE.Object3D();
+        patches.forEach((patch, index) => {
+          instance.position.set(patch.centre.x, patch.centre.y, patch.centre.z);
+          instance.scale.set(patch.width * 0.92, 1, patch.length * 0.92);
+          instance.updateMatrix();
+          mesh.setMatrixAt(index, instance.matrix);
+          mesh.setColorAt(index, color.clone().multiplyScalar(patch.selected ? 1 : patch.intensity));
+        });
+        mesh.renderOrder = 8;
+        group.add(mesh);
+      }
+      const segments: number[] = [], seen = new Set<string>();
+      for (const line of geometry.lines.filter((l) => l.layer === layer)) for (let i = 1; i < line.points.length; i++) {
+        const a = line.points[i - 1], b = line.points[i];
+        const id = `${a.x},${a.y},${a.z}:${b.x},${b.y},${b.z}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        segments.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+      if (segments.length) {
+        const points = new THREE.BufferGeometry();
+        points.setAttribute("position", new THREE.Float32BufferAttribute(segments, 3));
+        const line = new THREE.LineSegments(points, new THREE.LineBasicMaterial({ color, depthTest: false, toneMapped: false }));
+        line.renderOrder = 9;
+        group.add(line);
+      }
+    }
+    t.scene.add(group);
+    t.render();
+    return () => { t.scene.remove(group); disposeObject(group); t.render(); };
+  }, [visible, drillOverlay, drillLayers, scenario, moduleId, selectedId, storeys, gap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Overlays: rebuilt on selection, audit, preview or route changes (cheap).
   useEffect(() => {
@@ -1223,6 +1272,17 @@ export default function Habitat3DView({ visible, project, showRoutes = true, mod
         {!motion && showRoutes && routeModules.length > 1 && <p className="view3d-label">Evacuation route · {routeModules.map((m) => m.name).join(" → ")} → emergency exit</p>}
         {notice && <p className="view3d-notice" role="status">{notice} <button className="btn small" onClick={() => setNotice(null)}>Dismiss</button></p>}
       </div>}
+      {drillOverlay && !motion && <details className="view3d-panel drill-legend">
+        <summary className="btn small">Simulation layers · {drillOverlay.frame.seconds} s</summary>
+        <div className="view3d-panel-body">
+          <fieldset><legend>Safety overlay legend</legend>{DRILL_LAYER_IDS.map((layer) => <label key={layer}>
+            <input type="checkbox" checked={drillLayers.includes(layer)}
+              onChange={(e) => setDrillLayers((layers) => e.target.checked ? [...layers, layer] : layers.filter((current) => current !== layer))} />
+            <i aria-hidden style={{ background: DRILL_LAYERS[layer][1] }} />{DRILL_LAYERS[layer][0]}
+          </label>)}</fieldset>
+          <p className="hint">Brighter room overlays indicate a higher reading or the selected room. Temperature and pressure are measured against the baseline run.</p>
+        </div>
+      </details>}
       <div className="view3d-bottom">
         {!motion && <div className="view3d-tools">
           <button className="btn small" onClick={startWalk} disabled={!canWalk} title={canWalk ? "First-person walkthrough from the edited storey (WASD to move, arrows to turn, mouse to look, E/Q stairs, ladders and lifts up/down, F doors, L helmet lamp, Shift faster, Esc to leave)" : "Walkthrough needs a mouse and keyboard"}>Walk through</button>

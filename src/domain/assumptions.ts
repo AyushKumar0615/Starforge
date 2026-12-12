@@ -65,6 +65,12 @@ export const ASSUMPTIONS = {
     powerHours: 24,
     eventMinutes: 15,
   },
+  drill: {
+    stepS: 10, maxMinutes: 120, startHour: 12, fireGrowthS: 90, fireHeatW: 20000, smokeMgS: 50,
+    fireO2KgH: 5.4961832061, extinguishO2KPa: 15, failedDoorExchangeM3s: 0.08,
+    walkingMps: 1, responseS: 10, passagePeoplePerS: 0.65, exitPeoplePerS: 1,
+    temperatureRiseC: 5,
+  },
   deduction: { error: 15, warning: 5, info: 0 },
 };
 

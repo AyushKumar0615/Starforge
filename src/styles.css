@@ -463,3 +463,15 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .safety-concern { fill: none; stroke: #fb7185; stroke-width: 0.085; }
 .safety-alternate { fill: none; stroke: #a7f3d0; stroke-width: 0.085; stroke-dasharray: 0.19 0.09; pointer-events: none; }
 .canvas .zone-outline.pressure-exposed { stroke-width: 0.09; stroke-dasharray: 0.14 0.07; }
+
+.drill-controls { display: flex; flex-wrap: wrap; gap: .35rem; }
+.drill-trend { margin: .65rem 0; }
+.drill-trend svg { display: block; width: 100%; }
+.drill-trend path, .drill-trend polyline { fill: none; stroke-width: 1.6; }
+.drill-axis { stroke: #657889; }
+.drill-baseline { stroke: #9bb0c1; stroke-dasharray: 4 3; }
+.drill-emergency { stroke: #5ef3b7; }
+.drill-legend label { display: flex; align-items: center; gap: .35rem; }
+.drill-legend i { display: inline-block; width: .7rem; height: .7rem; border-radius: .15rem; }
+.drill-legend { position: absolute; right: .55rem; bottom: 4.8rem; z-index: 4; max-width: min(18rem, calc(100% - 1.1rem)); }
+.drill-legend .view3d-panel-body { left: auto; right: 0; max-height: 44vh; overflow-y: auto; }

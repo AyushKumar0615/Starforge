@@ -1,3 +1,4 @@
+import type { DrillOverlay } from "./components/EmergencyDrillPanel";
 import { SafetyPanel, type SafetyComparison } from "./components/SafetyPanel";
 import { compareEmergency, type Emergency } from "./domain/resilience";
 import { optimizationFloor } from "./optimize/moduleContext";
@@ -77,6 +78,7 @@ export function App() {
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(project));
 
+  const [drillOverlay, setDrillOverlay] = useState<DrillOverlay | null>(null);
   const [emergencyResult, setEmergencyResult] = useState<{ json: string; comparison: SafetyComparison } | null>(null);
   const [findingLocation, setFindingLocation] = useState<Finding["location"]>();
   const json = JSON.stringify(project);
@@ -357,7 +359,7 @@ export function App() {
             </div>
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
-                <Habitat3DView showRoutes={showRoutes} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
+                <Habitat3DView drillOverlay={drillOverlay?.drill.project === projectSource.current ? drillOverlay : null} showRoutes={showRoutes} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={result && !stale ? result.audit.findings : undefined}
                   selectedId={selectedId} preview={preview} onSelect={stableSelect} env={envNow} onEnv={changeEnv} life={life} onEquipment={onEquipment} mission={missionInfo} immersive={immersive} onCommand={onCommand} />
               </Suspense>
             )}
@@ -381,6 +383,7 @@ export function App() {
         )}
         {tab === "safety" && <SafetyPanel project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor} selectedId={selectedId}
           result={result?.audit ?? null} stale={stale} running={auditing} comparison={comparison} onRun={runAudit} onCompare={runEmergency}
+          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { setViewMode("3d"); setOpened3d(true); }}
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))} />}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
