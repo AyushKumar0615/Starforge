@@ -6,7 +6,7 @@ import { hullFindings, hullVolume } from "./hull";
 import { area, gap, overlapArea, overlaps, round } from "./geometry";
 import { ZONE_TYPES, type AuditResult, type Category, type Finding, type HabitatScenario, type HabitatZone, type Severity } from "./types";
 
-const CATEGORY_LABEL: Record<Category, string> = {
+export const CATEGORY_LABEL: Record<Category, string> = {
   geometry: "Bounds & overlap",
   space: "Habitable space",
   adjacency: "Neighbour conflicts",
@@ -37,6 +37,16 @@ export function summarise(f: Finding[], a: Assumptions = ASSUMPTIONS): Pick<Audi
   const capped = status === "unsafe" && sum > a.unsafeScoreCap;
   return { overallStatus: status, score: capped ? a.unsafeScoreCap : sum, scoreBreakdown, ...(capped ? { scoreCappedFrom: sum } : {}) };
 }
+// Findings in a category whose categoryMax is 0 ("structure" since M9). They set the overall status like any
+// other finding, but cost no points, so a layout can read UNSAFE at full score — which looks like a scoring
+// bug and is not one (D-044). The score answers "how good is this layout against the scored categories";
+// the status answers "is anything wrong". Every caller that shows a score must show these next to it.
+// Nothing is hidden, removed or downgraded here: this is a view of findings the audit already reports.
+// `<= 0`, not `=== 0`, so this stays the exact complement of scoreFindings' `categoryMax[c] > 0` filter: if the
+// two predicates ever disagree the UI names the wrong findings as unscored, which is worse than either rule.
+export const unscoredFindings = (f: Finding[], a: Assumptions = ASSUMPTIONS): Finding[] => f.filter((x) => (a.categoryMax[x.category] ?? 0) <= 0);
+// The unscored categories actually present, for naming them to the user.
+export const unscoredCategories = (f: Finding[], a: Assumptions = ASSUMPTIONS): Category[] => [...new Set(unscoredFindings(f, a).map((x) => x.category))];
 
 // M9 options for auditing one storey of a multi-storey building (all default off = single-floor behaviour):
 // skipSpace — volume/required-type/sleep/storage rules are checked once for the whole building instead;
@@ -142,8 +152,13 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
   // ACC-01 (M11): accessibility of door openings (clear width), an assumption, not a standard.
   for (const z of s.zones)
-    if (z.door && (z.door.width ?? a.doorWidth) < a.accessibleDoorWidth)
-      f.push(finding("ACC-01", "warning", "egress", [z], `Door of ${z.name} is narrower than the accessible width`, `${z.name}'s door is ${z.door.width} m wide; the prototype accessible clear width is ${a.accessibleDoorWidth} m (wheelchair or stretcher access).`, `Widen ${z.name}'s door to at least ${a.accessibleDoorWidth} m.`, { doorWidthM: z.door.width!, accessibleWidthM: a.accessibleDoorWidth }));
+    if (z.door && (z.door.width ?? a.doorWidth) < a.accessibleDoorWidth) {
+      const w = z.door.width ?? a.doorWidth; // M23: a door without its own width has the default width
+      f.push(finding("ACC-01", "warning", "egress", [z], `Door of ${z.name} is narrower than the accessible width`, `${z.name}'s door is ${w} m wide${z.door.width === undefined ? " (default width)" : ""}; the prototype accessible clear width is ${a.accessibleDoorWidth} m (wheelchair or stretcher access).`, `Widen ${z.name}'s door to at least ${a.accessibleDoorWidth} m.`, { doorWidthM: w!, accessibleWidthM: a.accessibleDoorWidth }));
+    }
+  // M24 merge: ACC-01 keeps the M23 fix (a door with no width of its own is the default width, not
+  // "undefined m wide"); EGR-05 takes the multi-door form, so a room whose only opening is an additional
+  // door is no longer reported as having no door at all.
   const noDoor = s.zones.filter((z) => !roomDoors(z).length);
   if (noDoor.length)
     f.push(finding("EGR-05", "info", "egress", noDoor, `${noDoor.length} zone(s) have no door set`, `Routes for ${noDoor.map((z) => z.name).slice(0, 5).join(", ")}${noDoor.length > 5 ? ", …" : ""} assume the zone can be left from any side (layouts saved before doors existed).`, "Select each zone and set its door side in the inspector.", { zones: noDoor.length }));
@@ -181,3 +196,10 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     auditedAt: now.toISOString(),
   };
 }
+
+// M23: what an audit result depends on (geometry, rooms, doors, exits, crew, mission length, storeys). Name, id and
+// timestamps are left out, so saving or renaming a layout does not make a valid audit look stale.
+// M24 merge: the module fields are part of the key because auditBuilding branches on `modules` and reads
+// `moduleConnections` and `coreIsolated` (src/domain/buildingAudit.ts), and runAudit audits the whole
+// project. Without them a modular project's audit result stays marked fresh after a module moves.
+export const auditInputKey = (s: HabitatScenario) => JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.building ?? null, s.modules ?? null, s.moduleConnections ?? null, s.coreIsolated ?? false, s.hull ?? null]);

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { round } from "../domain/geometry";
 import type { HabitatScenario } from "../domain/types";
 import { bestIndex, checkAlternative, COMPARE_ROWS, dedupe, diffLayouts, exploreSpec, MAX_ALTERNATIVES, PRESET_SPECS, type Alternative, type ZoneChange } from "../optimize/alternatives";
@@ -11,6 +12,7 @@ import type { PreviewData } from "./OptimizePanel";
 import { PlanThumb } from "./PlanThumb";
 
 type Props = {
+  assumptions?: Assumptions; // M21: the active thresholds
   visible: boolean;
   scenario: HabitatScenario;
   dragging: boolean;
@@ -27,22 +29,22 @@ const LETTERS = "ABCD";
 const fmt = (v: number | null, unit = "") => (v === null ? "—" : `${round(v)}${unit ? " " + unit : ""}`);
 const STATUS = { complete: "complete", "partial-budget": "partial (work budget used)", "partial-time": "partial (5 s safety limit)", cancelled: "cancelled" } as const;
 
-export function AlternativesView({ visible, scenario, dragging, moves, client, otherRunning, onRunningChange, previewId, onPreview, onOpen }: Props) {
+export function AlternativesView({ assumptions = ASSUMPTIONS, visible, scenario, dragging, moves, client, otherRunning, onRunningChange, previewId, onPreview, onOpen }: Props) {
   const [alts, setAlts] = useState<Alternative[]>([]);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ index: number; total: number; p: Progress } | null>(null);
   const [nextSeed, setNextSeed] = useState(1);
   const [message, setMessage] = useState("");
 
-  const stale = alts.length > 0 && isStale(alts[0], scenario);
-  const current = useMemo(() => (visible && alts.length ? evaluateFull(scenario) : null), [visible, alts.length, scenario]);
+  const stale = alts.length > 0 && isStale(alts[0], scenario, assumptions);
+  const current = useMemo(() => (visible && alts.length ? evaluateFull(scenario, assumptions) : null), [visible, alts.length, scenario, assumptions]);
   const listed = dedupe(alts);
   const changes = useMemo(() => new Map(alts.map((a) => [a.spec.id, diffLayouts(scenario, a.final.scenario)])), [alts, scenario]);
 
   const generate = async (specs: typeof PRESET_SPECS, keep: Alternative[]) => {
     onPreview(null);
     setRunning(true); onRunningChange(true); setProgress(null); setMessage("");
-    const o = await client().runAlternatives(scenario, specs, moves, { onProgress: (index, total, p) => setProgress({ index, total, p }), onAlternative: (alt) => setAlts((list) => [...list, alt]) });
+    const o = await client().runAlternatives(scenario, specs, moves, { onProgress: (index, total, p) => setProgress({ index, total, p }), onAlternative: (alt) => setAlts((list) => [...list, alt]) }, assumptions !== ASSUMPTIONS ? assumptions : undefined);
     setRunning(false); onRunningChange(false);
     // Use the outcome as the source of truth (also covers the in-page fallback, which re-sends nothing).
     setAlts([...keep, ...o.alternatives]);
@@ -56,12 +58,12 @@ export function AlternativesView({ visible, scenario, dragging, moves, client, o
     const pid = `alt:${alt.spec.id}`;
     if (previewId === pid) { onPreview(null); return; }
     const ids = new Set((changes.get(alt.spec.id) ?? []).map((c) => c.id));
-    const check = checkAlternative(scenario, alt);
+    const check = checkAlternative(scenario, alt, assumptions);
     onPreview({ recId: pid, from: scenario.zones.filter((z) => ids.has(z.id)), to: alt.final.scenario.zones.filter((z) => ids.has(z.id)), routes: alt.final.egress.routes, valid: check.ok });
     if (window.matchMedia("(max-width: 1100px)").matches) document.querySelector(".stage")?.scrollIntoView({ block: "start" });
   };
   const open = (alt: Alternative) => {
-    const check = checkAlternative(scenario, alt); // fresh check at the moment of opening
+    const check = checkAlternative(scenario, alt, assumptions); // fresh check at the moment of opening
     if (!check.ok) { setMessage(`Not opened: ${check.reasons.join("; ")}.`); return; }
     onPreview(null);
     if (onOpen(alt)) setMessage(`Opened “${alt.spec.label}” as a new unsaved layout. The previous layout was not changed; save this one to keep it.`);

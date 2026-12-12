@@ -1,7 +1,7 @@
 import { floorScenario, floorsOf, GROUND_ID } from "../domain/building";
 import { CORE, moduleFloorId, modulesOf, moduleScenario } from "../domain/modules";
 import type { HabitatScenario, Point, Rect } from "../domain/types";
-import type { DrillFrame, DrillSetup } from "../sim/emergencyDrill";
+import type { DrillFrame, DrillSetup } from "../safety/emergencyDrill";
 import { toScene, type Vec3 } from "./coords";
 import { chainPoints } from "./storeys";
 

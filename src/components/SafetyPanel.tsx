@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { allZones } from "../domain/building";
 import { modulesOf } from "../domain/modules";
-import { categoryOf, compareEmergency } from "../domain/resilience";
+import { categoryOf, compareEmergency } from "../safety/resilience";
 import type { structuralSafety } from "../domain/structuralSafety";
 import type { AuditResult, Finding, HabitatScenario, Point, SafetyCategory, Severity } from "../domain/types";
 import { FindingItem, formatNumber as format, severityLabel } from "./safety/FindingItem";

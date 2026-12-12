@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { auditCacheSize, cachedAudit, clearAuditCache, peekAudit, pruneAudits, rememberAudit } from "./audit/auditCache";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ReportPanel } from "./components/ReportPanel";
-import { auditBuilding } from "./domain/buildingAudit";
+import { auditBuilding } from "./safety/buildingAudit";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { HabitatScenario } from "./domain/types";
 import { commitMissions, loadMissions, MISSION_KEY } from "./mission/missionStore";
 import { createMission } from "./mission/mission";
 import { mergeById } from "./persist/merge";
-import { auditReportHtml, auditReportMarkdown, buildAuditReport, builtInThresholds, checkReport, fingerprint, floorPlanSvg, layoutFingerprint, REPORT_FORMAT } from "./report/auditReport";
+import { auditReportHtml, auditReportMarkdown, buildAuditReport, builtInThresholds, checkReport, fingerprint, floorPlanSvg, layoutFingerprint, REPORT_FORMAT } from "./report/habitatReport";
 import { reportFileName } from "./report/output";
 import { BACKUP_KEY, commitLayouts, loadLayouts, SCHEMA_VERSION, STORAGE_KEY, V1_BACKUP_KEY } from "./storage";
 import { exportJson, parseImport } from "./transfer";
@@ -307,25 +307,29 @@ describe("M22 audit report", () => {
 });
 
 describe("M22 report: M19–M21 plug-ins", async () => {
-  const { PROFILES, thresholdFingerprint } = await import("./domain/thresholds");
-  const { runStressTests } = await import("./mission/stressTests");
-  const { thresholdsForReport, stressSectionsForReport } = await import("./report/auditReport");
-  it("lists the active safety profile with its references, then the design assumptions", () => {
-    const t = thresholdsForReport(PROFILES.nasa, thresholdFingerprint(PROFILES.nasa));
-    expect(t.name).toMatch(/safety thresholds/);
-    const co2 = t.values.find((v) => v.key === "co2.caution");
+  const { DEFAULT_THRESHOLDS, nasaPreset } = await import("./thresholds");
+  const { runStressTest, STRESS } = await import("./safety/stressTest");
+  const { thresholdsForReport, stressSectionsForReport } = await import("./report/habitatReport");
+  it("lists the thresholds in force with their NASA-STD-3001 references, then the design assumptions", () => {
+    const t = thresholdsForReport(nasaPreset());
+    expect(t.name).toMatch(/NASA-STD-3001 preset safety thresholds/);
+    const co2 = t.values.find((v) => v.key === "life.co2.caution");
     expect(co2?.unit).toBe("kPa");
-    expect(String(co2?.source)).toMatch(/3001|standard/);
-    expect(t.values.some((v) => v.key === "walkingSpeed")).toBe(true);
+    expect(String(co2?.source)).toMatch(/3001.*V2 6004/);
+    expect(t.values.find((v) => v.key === "life.pressureHigh")?.value).toBe(103);
+    expect(t.values.some((v) => v.key === "gridStep")).toBe(true);
+    expect(thresholdsForReport(DEFAULT_THRESHOLDS).name).toMatch(/App defaults/);
+    expect(thresholdsForReport(DEFAULT_THRESHOLDS).values.some((v) => v.key === "life.pressureHigh")).toBe(false);
   });
-  it("turns a stress-test run into a report section, worst cases first", () => {
+  it("turns a stress-test run into report sections (emergencies, then way-out emergencies)", () => {
     const s = demoScenario(T);
-    const r = runStressTests(s, PROFILES.prototype, { kinds: ["primary", "power"], maxCases: 4, minutes: 2 });
-    const [sec] = stressSectionsForReport(r, true);
-    expect(sec.status).toMatch(/pass .* caution .* fail/);
-    expect(sec.summary).toMatch(/STALE/);
-    expect(sec.table!.rows.length).toBe(r.cases.length);
-    const md = auditReportMarkdown(buildAuditReport({ audit: auditBuilding(s, undefined, new Date(T)), auditedJson: JSON.stringify(s), currentJson: JSON.stringify(s), appVersion: "t", stressTests: [sec] }));
-    expect(md).toContain("Stress tests (");
+    const r = runStressTest(s);
+    const secs = stressSectionsForReport({ result: r, config: STRESS, stale: true });
+    expect(secs[0].summary).toMatch(/STALE/);
+    expect(secs[0].table!.rows.length).toBe(r.ok ? r.scenarios.length : 0);
+    expect(secs.map((x) => x.id)).toEqual(["stress-tests", "stress-egress"]);
+    const md = auditReportMarkdown(buildAuditReport({ audit: auditBuilding(s, undefined, new Date(T)), auditedJson: JSON.stringify(s), currentJson: JSON.stringify(s), appVersion: "t", stressTests: secs }));
+    expect(md).toContain("Stress test (");
+    expect(stressSectionsForReport({ result: { ok: false, reason: "no rooms" }, config: STRESS, stale: false })[0].status).toBe("NOT RUN");
   }, 60_000);
 });

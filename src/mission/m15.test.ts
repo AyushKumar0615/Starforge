@@ -12,7 +12,7 @@ import { logistics, project } from "./logistics";
 import { advanceMission, airLinks, applyAction, createMission, foodPerDay, habitatFor, missionMarkers, opsStart, roomStates, type Mission, type MissionState, type Ops, type ScenarioKind } from "./mission";
 import { loadMissions, missionProblems, saveMissions } from "./missionStore";
 import { missionReport } from "./report";
-import { benchDescribe } from "../testing/bench";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const H = 3600, D = 86400;
@@ -356,8 +356,8 @@ describe("3D integration data (M15)", () => {
   });
 });
 
-benchDescribe("benchmarks (M15 vs M14)", () => {
-  it("30-day mission, 48 h forecast and the advisor on the three-deck demo", () => {
+describe("benchmarks (M15 vs M14)", () => {
+  perfIt("30-day mission, 48 h forecast and the advisor on the three-deck demo", () => {
     const days = 30, mk = (spatial: boolean) => make("none", { spatial, autoRepair: true, failures: true }, { days, seed: 11 });
     const time = (f: () => void) => { const t = performance.now(); f(); return performance.now() - t; };
     let a: MissionState | null = null, b: MissionState | null = null;
@@ -370,5 +370,5 @@ benchDescribe("benchmarks (M15 vs M14)", () => {
     let ev = 0;
     const adv = time(() => (ev = advise(fire, s).evaluated));
     console.log(`M15 bench: 30-day mission ${t15.toFixed(0)} ms (same mission on the M14 model ${t14.toFixed(0)} ms), 48 h forecast ${fc.toFixed(0)} ms, advisor ${adv.toFixed(0)} ms (${ev} forecasts)`);
-  }, 60_000); // a benchmark, not a time limit: it simulates two 30-day missions (~10 s on a slow machine)
+  }, 60_000); // a benchmark: no time limit is asserted (runs in the sequential perf pass)
 });

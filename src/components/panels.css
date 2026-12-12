@@ -1,20 +1,14 @@
-/* M19–M21: thresholds and stress-test panels (kept out of styles.css to avoid merge conflicts). */
-.m21-thresholds, .m19-stress { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
 .m21-profiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.m21-table, .m19-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; }
-.m21-table th, .m21-table td, .m19-table th, .m19-table td { border-bottom: 1px solid var(--line); padding: 4px 4px; text-align: left; vertical-align: top; }
-.m21-table input { width: 64px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+.m19-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; }
+.m19-table th, .m19-table td { border-bottom: 1px solid var(--line); padding: 4px 4px; text-align: left; vertical-align: top; }
 .origin { display: inline-block; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; border-radius: 4px; padding: 1px 5px; border: 1px solid var(--line); white-space: nowrap; }
 .origin.standard { color: var(--accent); border-color: var(--accent); }
 .origin.prototype { color: var(--muted); }
 .origin.user { color: var(--caution); border-color: var(--caution); }
 .m21-ref { font-size: 11px; color: var(--muted); margin: 2px 0 0; }
-.m21-errors, .m19-error { color: var(--unsafe); font-size: 12px; }
 .verdict { white-space: nowrap; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 .verdict.pass { color: var(--safe); } .verdict.caution { color: var(--caution); } .verdict.fail { color: var(--unsafe); }
 .m19-summary { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; margin: 6px 0; }
-.m19-kinds { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin: 6px 0; }
-.m19-kinds label { display: inline-flex; gap: 4px; align-items: center; }
 .m19-table tr.selected { background: var(--surface-2); }
 .m19-table button.linkish { background: none; border: 0; color: var(--text); text-align: left; padding: 0; cursor: pointer; font: inherit; }
 .m19-table button.linkish:hover { color: var(--accent); }
@@ -22,15 +16,7 @@
 .m19-detail ul { margin: 4px 0; padding-left: 18px; }
 .m19-bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 4px 0; }
 .m19-bar > span { display: block; height: 100%; background: var(--accent); }
-.m21-list { list-style: none; margin: 6px 0; padding: 0; }
-.m21-list > li { border-bottom: 1px solid var(--line); padding: 6px 0; font-size: 12px; }
-.m21-head { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
-.m21-values { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 3px; }
-.m21-values input { width: 64px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
 .m19-table { table-layout: auto; }
-.m20-list { list-style: none; padding: 0; margin: 4px 0; }
-.m20-list > li { border-bottom: 1px solid var(--line); padding: 4px 0; }
-.m20-list ul { margin: 2px 0; padding-left: 16px; }
 /* M24 evidence panel */
 .m24-evidence .verdict.muted { color: var(--muted); }
 .right-col > .panel.m24-evidence { flex: 0 0 auto; }
@@ -110,6 +96,7 @@
 .m30d-work select, .m30d-work input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
 .m30d-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin: 2px 0 6px; }
 .m30d-legend i, .m30d-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+/* Mission and Life tabs hold several collapsible panels: like Audit { overflow-y: auto; max-height: 100%; }
 /* Mission and Life tabs hold several collapsible panels: like Audit, the column scrolls as one so no panel is squeezed */
 .right-col.tab-mission, .right-col.tab-life { overflow-y: auto; max-height: 100%; }
 .right-col.tab-mission > .panel, .right-col.tab-mission > .panel.open, .right-col.tab-life > .panel, .right-col.tab-life > .panel.open { flex: none; overflow: visible; }

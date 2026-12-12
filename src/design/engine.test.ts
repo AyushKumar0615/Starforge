@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditBuilding } from "../domain/buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { contains, emergencyExit, openingFits } from "../domain/envelope";
 import { overlapArea } from "../domain/geometry";
 import { demoBuilding, demoScenario } from "../domain/sample";

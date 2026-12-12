@@ -1,4 +1,4 @@
-import type { ReportSection } from "../report/auditReport";
+import type { ReportSection } from "../report/habitatReport";
 import { KIND_LABEL, type Assumption } from "./assumptionRegistry";
 import { STATUS_LABEL, TRACE_NOTE, traceSummary, type TraceRow } from "./requirements";
 

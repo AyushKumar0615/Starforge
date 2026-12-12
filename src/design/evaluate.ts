@@ -1,7 +1,7 @@
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
-import { auditBuilding } from "../domain/buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { CORE } from "../domain/modules";
-import { compareEmergency } from "../domain/resilience";
+import { compareEmergency } from "../safety/resilience";
 import { structuralSafety } from "../domain/structuralSafety";
 import type { Finding, HabitatScenario, Route } from "../domain/types";
 import { evaluationKey } from "../optimize/cache";

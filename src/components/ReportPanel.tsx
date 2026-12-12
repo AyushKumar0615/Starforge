@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { APP_VERSION } from "../appVersion";
 import type { AuditResult, HabitatScenario } from "../domain/types";
-import { auditReportHtml, auditReportMarkdown, buildAuditReport, checkReport, type ReportInput, type ReportSection, type ReportSuggestions, type ThresholdProfile } from "../report/auditReport";
+import { auditReportHtml, auditReportMarkdown, buildAuditReport, checkReport, type ReportInput, type ReportSection, type ReportSuggestions, type ThresholdProfile } from "../report/habitatReport";
 import { downloadText, printHtml, reportFileName } from "../report/output";
 
 // AUDIT REPORT EXPORT (M22). Markdown download, and a printable page for "Save as PDF". A report made while the

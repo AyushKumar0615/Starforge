@@ -1,5 +1,5 @@
 import { allZones } from "../domain/building";
-import { EVENTS, type Emergency, type SafetyEvent } from "../domain/resilience";
+import { EVENTS, type Emergency, type SafetyEvent } from "../safety/resilience";
 import type { Finding, HabitatScenario } from "../domain/types";
 import { EmergencyDrillPanel, type DrillOverlay } from "./EmergencyDrillPanel";
 import { FindingItem, formatNumber } from "./safety/FindingItem";

@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "../../domain/assumptions";
 import { analyseEgress } from "../../domain/egress";
-import { auditBuilding } from "../../domain/buildingAudit";
+import { auditBuilding } from "../../safety/buildingAudit";
 import { CORE } from "../../domain/modules";
 import { demoScenario } from "../../domain/sample";
 import { roomLoadKgM2, structuralSafety } from "../../domain/structuralSafety";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { demoScenario } from "./domain/sample";
 import { BACKUP_KEY, loadLayouts, saveLayouts, STORAGE_KEY } from "./storage";
 
@@ -40,6 +40,24 @@ describe("storage", () => {
     const third = loadLayouts(s);
     expect(third.kept).toEqual([dup, longNote]);
     expect(JSON.stringify(third.kept[1])).toContain("x".repeat(3000));
+  });
+  // Each tab holds its own copy of the library, read when it opened. A tab that saves an older copy would
+  // erase what another tab saved since, silently. A fresh module instance is a second tab.
+  it("refuses to overwrite layouts another tab saved", async () => {
+    const s = mem();
+    const a = demoScenario("2026-01-01T00:00:00.000Z");
+    vi.resetModules();
+    const tabA = await import("./storage");
+    vi.resetModules();
+    const tabB = await import("./storage");
+    tabA.loadLayouts(s); // both tabs open on the same (empty) storage
+    tabB.loadLayouts(s);
+    expect(tabA.saveLayouts([a], s)).toBeUndefined();
+    expect(tabB.saveLayouts([], s)).toBe(tabB.CONFLICT); // this would have wiped tab A's layout
+    expect(tabA.loadLayouts(s).scenarios).toEqual([a]);
+    tabB.loadLayouts(s); // the user reloads tab B, as the message says
+    expect(tabB.saveLayouts([], s)).toBeUndefined();
+    expect(tabB.loadLayouts(s).scenarios).toEqual([]);
   });
   it("writes no unloadable field when nothing is kept", () => {
     const s = mem();

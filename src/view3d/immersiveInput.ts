@@ -18,7 +18,7 @@ export function missionImmersive(m: Mission): ImmersiveInput | null {
     generationKW: generationKW(ls, h, m.destination), batteryFrac: ls.batteryKWh / batteryCapacity(h, m.destination),
     // Progress of each repair: crew-hours done (M14+) or elapsed of the fixed time (M13).
     repairs: s.repairs.map((r) => ({ target: r.target, progress: r.workH ? Math.min(1, (r.doneH ?? 0) / r.workH) : Math.max(0, Math.min(1, 1 - (r.doneAt - s.t) / (MISSION.repairH[r.target] * 3600))) })),
-    rooms: rooms.length ? rooms.map((r) => ({ zoneId: r.zoneId, floorId: r.floorId, values: r.values, isolated: r.isolated })) : null,
+    rooms: rooms.length ? rooms.map((r) => ({ zoneId: r.zoneId, floorId: r.floorId, values: r.values, isolated: r.isolated, status: r.status })) : null,
     flows: airFlows(m), crew,
     fire: s.fire?.active && fireM ? { zoneId: s.fire.zoneId, floorId: fireM.floorId, x: fireM.x, y: fireM.y } : null,
     breach: ls.events.breach && breachM ? { floorId: breachM.floorId, x: breachM.x, y: breachM.y, kPa: breachRoom ? breachRoom.values.total : pressures(ls, h).total } : null,

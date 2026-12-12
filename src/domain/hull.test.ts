@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audit } from "./audit";
-import { auditBuilding } from "./buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { analyseEgress } from "./egress";
 import { ceilingAt, hullBlocksCell, hullFindings, hullVolume, onDeck, roomFit } from "./hull";
 import { fitHull, HULL_EXAMPLES } from "./hullPresets";

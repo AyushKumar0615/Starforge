@@ -3,11 +3,12 @@ import { audit } from "./audit";
 import { ASSUMPTIONS } from "./assumptions";
 import { addFloor, allZones, connectionsOn, floorOfZone, floorScenario, floorsOf, GROUND_ID, isMultiFloor, removeConnection, removeFloor, updateFloor, upsertConnection, validateBuilding, withFloorScenario } from "./building";
 import { analyseBuildingEgress } from "./buildingEgress";
-import { auditBuilding } from "./buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { analyseEgress } from "./egress";
 import { demoBuilding, demoScenario } from "./sample";
 import type { HabitatScenario, HabitatZone, VerticalConnection, ZoneType } from "./types";
 import { scenarioProblems } from "./validate";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const now = new Date(T);
@@ -227,7 +228,7 @@ describe("performance: 2, 5 and 10 storeys of 200 rooms", () => {
         ] } };
   };
   for (const n of [2, 5, 10])
-    it(`${n} storeys × 200 rooms: every room reaches the exit; evacuation and audit timings`, () => {
+    perfIt(`${n} storeys × 200 rooms: every room reaches the exit; evacuation and audit timings`, () => {
       const s = tower(n);
       expect(scenarioProblems(s)).toEqual([]);
       let t = performance.now();

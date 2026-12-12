@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "./assumptions";
 import { evidenceLabel, RULE_RATIONALE, thresholdFor } from "./ruleRationale";
 
-// Every rule id written in an engine source (domain, simulations, optimizer, design, mission) must have a
+// Every rule id written in an engine source (domain, simulations, optimizer, design, mission, safety) must have a
 // rationale entry, and every entry must belong to a rule that exists: a new rule cannot ship unexplained.
-const sources = import.meta.glob(["../{domain,sim,optimize,design,mission}/**/*.ts", "!../**/*.test.ts", "!./ruleRationale.ts"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+// M24 merge: safety/ joins the scan — buildingAudit (MOD-*) and resilience (RES-*) moved there when
+// origin/main gave them imports from sim and mission (D-02 allows only downward imports).
+const sources = import.meta.glob(["../{domain,sim,optimize,design,mission,safety}/**/*.ts", "!../**/*.test.ts", "!./ruleRationale.ts"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const emitted = new Set(Object.values(sources).flatMap((src) => [...src.matchAll(/["`]([A-Z]+-\d{2})["`:]/g)].map((m) => m[1])));
 
 describe("rule rationale catalogue", () => {

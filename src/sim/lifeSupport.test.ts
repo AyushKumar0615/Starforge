@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoBuilding, demoScenario } from "../domain/sample";
 import { advance, batteryCapacity, nominalLoadKW, habitatOf, hoursToUnsafe, initialState, LS, outsideTempC, overall, pressures, ratesPerHour, readings, step, type LsState } from "./lifeSupport";
-import { benchIt } from "../testing/bench";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const h = habitatOf(demoScenario(T)); // 12 × 8 × 2.4 m, 4 crew
@@ -124,7 +124,7 @@ describe("life-support model (M12): readings, rates and forecasts", () => {
     for (let i = 0; i < 36; i++) x = step(x, h, "lunar");
     expect(advance(s, h, "lunar", 360)).toEqual(x);
   });
-  benchIt("benchmark: 30 simulated days in 10 s steps", () => {
+  perfIt("benchmark: 30 simulated days in 10 s steps", () => {
     const t = performance.now();
     const s = advance(initialState(h), h, "lunar", 30 * DAY);
     const ms = performance.now() - t;

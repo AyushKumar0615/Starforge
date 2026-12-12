@@ -3,7 +3,7 @@ import { roomDoors } from "../../domain/egress";
 import { allZones } from "../../domain/building";
 import { emergencyExit } from "../../domain/envelope";
 import { modulesOf, moduleScenario } from "../../domain/modules";
-import type { Emergency, SafetyEvent } from "../../domain/resilience";
+import type { Emergency, SafetyEvent } from "../../safety/resilience";
 import type { HabitatScenario } from "../../domain/types";
 
 /**

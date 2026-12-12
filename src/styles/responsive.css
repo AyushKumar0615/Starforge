@@ -87,3 +87,16 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+/* M24 merge: narrow widths for the panels added in components.css. */
+@media (max-width: 560px) {
+  .stress-controls { grid-template-columns: 1fr; }
+  .stress .lib-table th, .stress .lib-table td { padding: 4px 6px; }
+}
+
+@media (max-width: 640px) {
+  .thresholds { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; margin: 0; padding: 12px; }
+  .thr-row { grid-template-columns: 1fr; }
+  .thr-body { max-height: none; flex: 1; }
+  .thr-meta { white-space: normal; }
+}

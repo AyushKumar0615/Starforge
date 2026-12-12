@@ -1,4 +1,4 @@
-import { auditBuilding } from "../domain/buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import type { AuditResult, HabitatScenario } from "../domain/types";
 
 // AUDIT RESULTS PER SAVED LAYOUT (M23), in memory for this tab only. The library dialog used to re-audit every

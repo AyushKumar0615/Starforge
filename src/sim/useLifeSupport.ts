@@ -12,7 +12,9 @@ export const HISTORY = 240;
 export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; battery: number; batteryKWh: number; available: number; water: number };
 
 export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour: number, limits?: Limits) { // limits: M21 threshold profile (classification only)
-  const h = useMemo(() => habitatOf(scenario), [scenario.crewSize, scenario.habitat, scenario.building, scenario.modules]); // eslint-disable-line react-hooks/exhaustive-deps
+  // M21: the status limits come from the thresholds panel (absent = defaults); changing them does not restart the run.
+  // M24 merge: scenario.modules joins the dependency list, so a module change re-derives the habitat too.
+  const h = useMemo(() => ({ ...habitatOf(scenario), ...(limits ? { limits } : {}) }), [scenario.crewSize, scenario.habitat, scenario.building, scenario.modules, limits]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${h.crew}|${h.volumeM3}|${h.floorAreaM2}|${h.hullAreaM2}`;
   const [state, setStateRaw] = useState<LsState>(() => initialState(h, hour, env));
   // The latest state lives in a ref too, so ticks and crew actions never race (no side effects in updaters).

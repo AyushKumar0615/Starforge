@@ -1,15 +1,15 @@
-import { structuralSafety } from "./structuralSafety";
+import { structuralSafety } from "../domain/structuralSafety";
 import { pressureSafety } from "../sim/pressureSafety";
-import { analyseModuleEgress } from "./moduleEgress";
-import { moduleGraph, moduleGeometryIssues, modulesOf, moduleScenario } from "./modules";
-import { storeyVolumes } from "./volume";
-import { ASSUMPTIONS, type Assumptions } from "./assumptions";
-import { audit, summarise } from "./audit";
-import { allZones, floorScenario, floorsOf, GROUND_ID, validateBuilding } from "./building";
-import { analyseBuildingEgress, type BuildingEgress } from "./buildingEgress";
-import { round } from "./geometry";
-import { hullFindings, hullVolume } from "./hull";
-import type { AuditResult, Finding, HabitatScenario } from "./types";
+import { analyseModuleEgress } from "../domain/moduleEgress";
+import { moduleGraph, moduleGeometryIssues, modulesOf, moduleScenario } from "../domain/modules";
+import { storeyVolumes } from "../domain/volume";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
+import { audit, summarise } from "../domain/audit";
+import { allZones, floorScenario, floorsOf, GROUND_ID, validateBuilding } from "../domain/building";
+import { analyseBuildingEgress, type BuildingEgress } from "../domain/buildingEgress";
+import { round } from "../domain/geometry";
+import { hullFindings, hullVolume } from "../domain/hull";
+import type { AuditResult, Finding, HabitatScenario } from "../domain/types";
 
 // AUDIT OF A WHOLE BUILDING (M9). A single-floor layout is audited exactly as before (audit()).
 // With storeys: each storey is audited on its own floor view (bounds, overlap, neighbours, noise, routes),

@@ -34,7 +34,8 @@ export function missionProblems(v: unknown): string[] {
   // M14 operations (optional; M13 records have none).
   if (v.ops !== undefined) {
     const o = v.ops;
-    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean") || (o.spatial !== undefined && typeof o.spatial !== "boolean") || (o.physics !== undefined && typeof o.physics !== "boolean")) p.push("invalid operations settings");
+    if (!obj(o) || !["single", "staggered"].includes(o.shifts) || !num(o.resupplyDays) || o.resupplyDays < 0 || typeof o.failures !== "boolean" || !num(o.spares) || o.spares < 0 || (o.autoRepair !== undefined && typeof o.autoRepair !== "boolean") || (o.spatial !== undefined && typeof o.spatial !== "boolean") || (o.physics !== undefined && typeof o.physics !== "boolean")
+      || (o.evacTransit !== undefined && typeof o.evacTransit !== "boolean") || (o.continueAfterLoss !== undefined && typeof o.continueAfterLoss !== "boolean")) p.push("invalid operations settings");
     if (!Array.isArray(v.plan) || !v.plan.every((f: any) => obj(f) && num(f.atHour) && SYSTEMS.includes(f.system))) p.push("invalid failure plan");
     const crewOk = Array.isArray(s.crew) && s.crew.length === v.crew && s.crew.every((c: any) => obj(c) && str(c.id, 200) && str(c.name) && num(c.health) && num(c.fatigue) && (c.group === 0 || c.group === 1) && (c.task === null || typeof c.task === "string"));
     if (!crewOk || !num(s.foodKg) || !num(s.spares) || !obj(s.stats) || !obj(s.stats.peaks) || !obj(s.stats.crewH)) p.push("invalid crew or supplies state");
@@ -42,9 +43,14 @@ export function missionProblems(v: unknown): string[] {
     if (o.spatial) {
       const al = s.alloc;
       if (!(s.refuge === null || s.refuge === undefined || str(s.refuge, 200)) || (s.stranded !== undefined && !(obj(s.stranded) && Object.values(s.stranded).every((n) => Number.isInteger(n))))
-        || (al !== undefined && !(obj(al) && ["oxygen", "crew"].includes(al.water) && ["air", "thermal"].includes(al.power) && [1, 0.75].includes(al.ration)))) p.push("invalid spatial mission state");
+        || (al !== undefined && !(obj(al) && ["oxygen", "crew"].includes(al.water) && ["air", "thermal"].includes(al.power) && [1, 0.75].includes(al.ration)))
+        // M20 (optional): evacuation transit (crew id → room node and arrival time)
+        || (s.transit !== undefined && !(obj(s.transit) && Object.values(s.transit).every((x: any) => obj(x) && Number.isInteger(x.node) && num(x.until))))) p.push("invalid spatial mission state");
     }
   }
+  // M21 snapshots (optional): life-support limits in a sensible order, evacuation timing as non-negative numbers.
+  if (v.limits !== undefined && !limitsOk(v.limits)) p.push("invalid life-support limits");
+  if (v.evacuation !== undefined && !(obj(v.evacuation) && ["responseTime", "exitHeadway", "walkingSpeed"].every((k) => num(v.evacuation[k]) && v.evacuation[k] >= 0) && v.evacuation.walkingSpeed > 0)) p.push("invalid evacuation timing");
   if (s.ls !== null) {
     const ls = s.ls;
     const ok = obj(ls) && num(ls.t) && obj(ls.n) && num(ls.n.o2) && num(ls.n.co2) && num(ls.n.n2) && num(ls.tempC) && num(ls.waterKg) && num(ls.batteryKWh) && num(ls.reserveO2Kg)
@@ -60,6 +66,15 @@ export function missionProblems(v: unknown): string[] {
     }
   }
   return p;
+}
+
+function limitsOk(l: any): boolean {
+  const pair = (x: any) => obj(x) && num(x.caution) && num(x.unsafe);
+  if (!obj(l) || !["o2", "co2", "pressure", "waterDays", "battery", "tox"].every((k) => pair(l[k])) || !obj(l.temp)) return false;
+  const t = l.temp, two = (a: any) => Array.isArray(a) && a.length === 2 && a.every(num);
+  if (!two(t.caution) || !two(t.unsafe)) return false;
+  return l.o2.unsafe < l.o2.caution && l.co2.unsafe > l.co2.caution && l.pressure.unsafe < l.pressure.caution && l.waterDays.unsafe < l.waterDays.caution
+    && l.battery.unsafe < l.battery.caution && l.tox.unsafe > l.tox.caution && t.unsafe[0] < t.caution[0] && t.caution[0] < t.caution[1] && t.caution[1] < t.unsafe[1];
 }
 
 export function loadMissions(storage: KV = localStorage): { missions: Mission[]; kept: unknown[]; warning?: string } {

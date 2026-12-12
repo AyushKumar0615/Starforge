@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ASSUMPTIONS } from "../../domain/assumptions";
-import { auditBuilding } from "../../domain/buildingAudit";
+import { auditBuilding } from "../../safety/buildingAudit";
 import { demoScenario } from "../../domain/sample";
 import type { Finding } from "../../domain/types";
 import { ReportsPanel } from "../ReportsPanel";

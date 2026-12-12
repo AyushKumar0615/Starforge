@@ -4,8 +4,8 @@ import { round } from "../domain/geometry";
 import { modulesOf, moduleScenario } from "../domain/modules";
 import type { AuditResult, Finding, HabitatScenario, Route, Severity } from "../domain/types";
 import type { Recommendation } from "../optimize/explain";
-import type { ThresholdProfile as SafetyProfile } from "../domain/thresholds";
-import type { StressReport } from "../mission/stressTests";
+import { RATING_LABEL, STRESS_LABEL, type StressSummary } from "../safety/stressTest";
+import { display, FIELDS, getPath, NASA_REFS, thresholdsFingerprint, thresholdsLabel, toAssumptions, type Thresholds } from "../thresholds";
 import { ZONE_META } from "../zoneMeta";
 
 // AUDIT REPORT (M22, pure). Builds one report model from an audit result and the exact layout it was computed
@@ -184,28 +184,41 @@ export function buildAuditReport(input: ReportInput): AuditReport {
   };
 }
 
-// M21 adapter: the active safety-threshold profile, followed by the built-in design assumptions it does not cover.
-export function thresholdsForReport(p: SafetyProfile, fingerprint: string): ThresholdProfile {
-  const v = (x: number | [number, number]) => (Array.isArray(x) ? `${x[0]}–${x[1]}` : x);
-  const values: ThresholdValue[] = p.thresholds.flatMap((t) => [
-    { key: `${t.key}.caution`, label: `${t.label} caution (${t.direction === "low" ? "below" : t.direction === "high" ? "above" : "outside"})`, value: v(t.caution), unit: t.unit, source: [t.origin, t.reference, t.averagingS ? `${t.averagingS / 60}-min average` : ""].filter(Boolean).join(" · ") },
-    { key: `${t.key}.unsafe`, label: `${t.label} unsafe`, value: v(t.unsafe), unit: t.unit, source: [t.origin, t.reference].filter(Boolean).join(" · ") },
-  ]);
-  const built = builtInThresholds();
-  return { id: `${p.id}:${fingerprint}`, name: `${p.label} safety thresholds + built-in design assumptions`, source: `${p.description} Design rules: ${built.source}`, editable: p.id === "custom",
-    values: [...values, ...built.values.map((x) => ({ ...x, source: "design assumption" }))] };
+// M21 adapter: the editable thresholds in force (Safety thresholds dialog), followed by the built-in design
+// assumptions they do not cover. A value that follows NASA-STD-3001 says so with its requirement id.
+export function thresholdsForReport(t: Thresholds): ThresholdProfile {
+  const std = (path: string, v: number) => (NASA_REFS[path] && v === 0.4 ? NASA_REFS[path] : "team assumption");
+  const values: ThresholdValue[] = FIELDS.map((f) => { const v = getPath(t, f.path); return { key: f.path, label: `${f.section}: ${f.label}`, value: display(f, v), unit: f.unit, source: std(f.path, v) }; });
+  const hi = t.life.pressureHigh;
+  if (hi) values.push({ key: "life.pressureHigh", label: "Pressure: upper bound (unsafe above)", value: hi.unsafe, unit: "kPa", source: NASA_REFS["life.pressureHigh"] });
+  const covered = new Set(["volumeTargets", "deduction"]);
+  const built = builtInThresholds(toAssumptions(t));
+  const label = thresholdsLabel(t);
+  return { id: `thresholds:${thresholdsFingerprint(t)}`, name: `${label} safety thresholds + built-in design assumptions`,
+    source: `Safety thresholds dialog (${label}). Values marked team assumption are prototype values, not NASA or ESA limits. Design rules: ${built.source}`, editable: label !== "App defaults",
+    values: [...values, ...built.values.filter((x) => !covered.has(x.key.split(".")[0]) && !FIELDS.some((f) => f.path === `layout.${x.key}`)).map((x) => ({ ...x, source: "design assumption" }))] };
 }
 
-// M19–M20 adapter: a stress-test report as report sections (summary, then one row per case).
-export function stressSectionsForReport(r: StressReport, stale: boolean): ReportSection[] {
-  const f = (x: number | null) => (x === null ? "—" : String(round(x, 1)));
-  return [{
-    id: "stress-tests", title: `Stress tests (${r.cases.length} cases, ${r.profile.label} thresholds)`,
-    status: `${r.counts.pass} pass · ${r.counts.caution} caution · ${r.counts.fail} fail · robustness ${Math.round(r.robustness * 100)} %`,
-    summary: `${r.model} Profile fingerprint ${r.profile.fingerprint}. ${r.options.minutes} min per case in ${r.options.environment}.${r.truncated ? ` ${r.truncated} further cases were not run (case limit).` : ""}${stale ? " STALE: the layout, thresholds or options changed after this run." : ""}`,
-    table: { columns: ["Case", "Verdict", "Evacuation s", "Baseline s", "Stranded", "First unsafe s", "Reasons"],
-      rows: [...r.cases].sort((a, b) => ({ fail: 0, caution: 1, pass: 2 })[a.verdict] - ({ fail: 0, caution: 1, pass: 2 })[b.verdict]).map((c) => [c.label, c.verdict.toUpperCase(), f(c.evacuation.completionS), f(c.evacuation.baselineS), c.evacuation.stranded, f(c.firstUnsafeS), c.reasons.join("; ") || "—"]) },
+// M19–M20 adapter: the habitat stress test (Safety tab) as report sections: one row per emergency, then the
+// emergencies that change the way out (M24), if the run has them.
+export function stressSectionsForReport(s: StressSummary): ReportSection[] {
+  const r = s.result;
+  if (!r.ok) return [{ id: "stress-tests", title: "Stress test", status: "NOT RUN", summary: r.reason }];
+  const out: ReportSection[] = [{
+    id: "stress-tests", title: `Stress test (${r.scenarios.length} emergencies, ${r.target.name})`,
+    status: `${RATING_LABEL[r.status]} · score ${Math.round(r.score)} / 100`,
+    summary: `Emergency room: ${r.target.name} (${r.target.why}). Site: ${r.destination}. Breach, fire and leak over ${s.config.windowH} h; power and O₂ failures over ${s.config.slowWindowH} h; crew response after ${Math.round(s.config.responseDelayS / 60)} min.${s.stale ? " STALE: the layout or thresholds changed after this run." : ""}`,
+    table: { columns: ["Emergency", "Rating", "Score", "Unsafe rooms", "With crew response", "Lowest crew health"],
+      rows: r.scenarios.map((x) => [STRESS_LABEL[x.kind] ?? x.label, RATING_LABEL[x.status], Math.round(x.score), x.rooms.filter((m) => m.status === "unsafe").length,
+        x.response ? `${x.response.label}: ${Math.round(x.response.score)}${x.response.helps ? "" : " (does not help)"}` : "—", `${Math.round(x.impact.lowestHealth)} %`]) },
+    notes: [...r.recommendations, ...r.notes],
   }];
+  if (r.egress) out.push({
+    id: "stress-egress", title: `Way-out emergencies (${r.egress.scenarios.length})`, status: `${RATING_LABEL[r.egress.status]} · ${Math.round(r.egress.score)} / 100`,
+    summary: `Worst: ${r.egress.worst}. Score = share of rooms that still reach an exit (not the audit score).`,
+    table: { columns: ["Emergency", "Assumed", "Rating", "Rooms reaching an exit"], rows: r.egress.scenarios.map((e) => [e.label, e.what, RATING_LABEL[e.status], `${Math.round(e.score)} %`]) },
+  });
+  return out;
 }
 
 // ---------- floor plan ----------

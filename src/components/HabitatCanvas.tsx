@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { blocksDoor, contains, radialAngle } from "../domain/envelope";
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { ASSUMPTIONS } from "../domain/assumptions";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { doorSegment, exitClearance, exitWall, roomDoors, type EgressAnalysis } from "../domain/egress";
 import { round } from "../domain/geometry";
 import type { HabitatScenario, HabitatZone, Point, Rect, Route, VerticalConnection } from "../domain/types";
@@ -10,6 +10,7 @@ import { ZONE_META } from "../zoneMeta";
 import { HullOverlay } from "./HullOverlay";
 
 type Props = {
+  assumptions?: Assumptions; // M21: active thresholds (exit keep-clear depth)
   scenario: HabitatScenario;
   showSupports?: boolean;
   concernPoint?: Point;
@@ -42,7 +43,7 @@ const CONN_CODE = { stair: "STAIR", elevator: "LIFT", ladder: "LADDER", shaft: "
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ passages = [], onSelectPassage, scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, showSupports, concernPoint, safetyRoutes, lostRouteIds, pressureZoneIds, connections = [], selectedExitId, onSelectExit }: Props) {
+export function HabitatCanvas({ assumptions, passages = [], onSelectPassage, scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, showSupports, concernPoint, safetyRoutes, lostRouteIds, pressureZoneIds, connections = [], selectedExitId, onSelectExit }: Props) {
   const { width: W, length: L, shape, wallThickness = 0.18 } = scenario.habitat;
   const circular = shape === "cylinder";
   const clip = useId();
@@ -64,8 +65,10 @@ export function HabitatCanvas({ passages = [], onSelectPassage, scenario, select
 
   const startDrag = (e: PointerEvent, id: string, mode: "move" | "resize", rect: Rect) => {
     e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
     drag.current = { id, mode, start: toMetres(e), rect };
+    // Capture keeps the drag alive outside the zone, but it throws if the pointer is already gone (a very
+    // fast tap, a cancelled touch). Move, up and cancel are on the SVG root, so the drag works without it.
+    try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* drag continues uncaptured */ }
     onDragActive(true);
     onSelect(id);
   };
@@ -129,7 +132,7 @@ export function HabitatCanvas({ passages = [], onSelectPassage, scenario, select
       <HullOverlay scenario={scenario} />
 
       {scenario.exits.map((e) => {
-        const c = exitClearance(e, W, L, undefined, shape);
+        const c = exitClearance(e, W, L, assumptions, shape); // M24 merge: active thresholds (M21) and the hull shape
         const vertical = ["west", "east"].includes(exitWall(e, W, L));
         const h = e.width / 2;
         const angle = radialAngle(scenario.habitat, e.position);
