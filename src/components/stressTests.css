@@ -66,3 +66,51 @@
 .m29-bar { position: absolute; top: 50%; height: 8px; margin-top: -4px; background: var(--accent); border-radius: 4px; }
 .m29-bar.weak { opacity: .35; }
 .m29-num { white-space: nowrap; font-variant-numeric: tabular-nums; } .m29-mc td.m21-ref { white-space: nowrap; }
+.right-col.tab-audit > .panel.m24-evidence, .right-col.tab-audit > .panel.m24-evidence.open { flex: none; overflow: visible; } /* the Audit column scrolls as one (debug pass) */
+/* M27a radiation shielding */
+.m27-shield { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.m27-shield h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m27-shield input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m27-chart { width: 100%; display: block; margin: 4px 0; }
+.m27-label { font-size: 9px; fill: var(--text); }
+.m27-switch { display: flex; gap: 4px; margin-bottom: 4px; }
+.m27-switch .btn.active { border-color: var(--accent); color: var(--text); }
+.m27-scroll { max-height: 260px; overflow: auto; }
+.m27-recs { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+.m27-notes summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 8px; }
+/* M30a communication delay */
+.right-col > .panel.m30-comms { flex: 0 0 auto; }
+.right-col > .panel.m30-comms.open { flex: 3 1 0; }
+.m30-comms h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m30-comms select, .m30-comms input[type=number] { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m30-comms input[type=range] { width: 100%; }
+.m30-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.m30-tiles > div { background: var(--surface-2); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; }
+.m30-tiles b { font-size: 16px; font-variant-numeric: tabular-nums; }
+/* M27b lunar dust */
+.right-col > .panel.m27b-dust { flex: 0 0 auto; }
+.right-col > .panel.m27b-dust.open { flex: 3 1 0; }
+.m27b-dust h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m27b-dust select, .m27b-dust input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m27b-dust tr.selected { background: var(--surface-2); }
+/* M30b maintenance */
+.right-col > .panel.m30b-maint { flex: 0 0 auto; }
+.right-col > .panel.m30b-maint.open { flex: 3 1 0; }
+.m30b-maint h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m30b-maint input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+/* M30c ISRU */
+.right-col > .panel.m30c-isru { flex: 0 0 auto; }
+.right-col > .panel.m30c-isru.open { flex: 3 1 0; }
+.m30c-isru h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m30c-isru select, .m30c-isru input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+/* M30d crew workload */
+.right-col > .panel.m30d-work { flex: 0 0 auto; }
+.right-col > .panel.m30d-work.open { flex: 3 1 0; }
+.m30d-work h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m30d-work select, .m30d-work input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m30d-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin: 2px 0 6px; }
+.m30d-legend i, .m30d-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+/* Mission and Life tabs hold several collapsible panels: like Audit, the column scrolls as one so no panel is squeezed */
+.right-col.tab-mission, .right-col.tab-life { overflow-y: auto; max-height: 100%; }
+.right-col.tab-mission > .panel, .right-col.tab-mission > .panel.open, .right-col.tab-life > .panel, .right-col.tab-life > .panel.open { flex: none; overflow: visible; }
+.right-col.tab-mission > .tabs, .right-col.tab-life > .tabs { position: sticky; top: 0; z-index: 2; background: var(--surface); }
