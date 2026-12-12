@@ -1,5 +1,27 @@
 # Next steps (in priority order)
 
+> ## The modular and Design Intelligence paths were walked in a browser (2026-12-13)
+>
+> Both paths work end to end, failure cases included; the table is in
+> [CURRENT_STATUS.md](CURRENT_STATUS.md). Two defects were found there and fixed: Design Intelligence
+> generated from values it had refused on screen, and the "candidate applied" note outlived a Restore.
+> Regression tests are in `src/components/designPanel.test.tsx`. After the fixes: `tsc` clean,
+> 779 unit tests pass in 64 files, 27 benchmarks pass, the build succeeds. **Nothing is committed.**
+>
+> Two things this turned up that are worth doing next, neither urgent:
+>
+> 1. **There is no DOM test environment.** Components are rendered with `renderToString`, so no test can
+>    click anything. Both defects above were reachable only by hand. Adding `jsdom` plus a testing library
+>    would let the apply/restore and field-validation flows be tested rather than walked.
+> 2. **Both are now walked (2026-12-13).** The multi-storey path and the Emergency Simulation workspace are
+>    verified end to end; the table is in [CURRENT_STATUS.md](CURRENT_STATUS.md). The multi-storey path was
+>    never blocked by a `confirm()` -- "Load 3-deck demo" is not guarded, only removing a storey is -- so the
+>    old M25 item about that dialog can be dropped.
+> 3. **The OK side of every `confirm()` is still undriven.** The browser pane answers Cancel in ~2 ms and
+>    shows no dialog, so Cancel paths test natively and OK paths cannot be reached there at all. Driving them
+>    needs Claude in Chrome connected, or moving these confirmations into in-page dialogs, which would also
+>    make them testable. Worth deciding before the demo.
+
 > **M23 is complete and verified** (2026-12-12): `npm test` passes 597/597 on three consecutive runs, the
 > build succeeds, and the browser checklist in §4 has been walked in full. Nothing is committed. The items
 > below are what comes *after* M23, and need the owner's agreement first.
