@@ -1,6 +1,6 @@
 import { EmergencyDrillPanel, type DrillOverlay } from "./EmergencyDrillPanel";
 import { roomDoors } from "../domain/egress";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { allZones, floorInfo } from "../domain/building";
 import { emergencyExit } from "../domain/envelope";
 import { modulesOf, moduleScenario } from "../domain/modules";
@@ -37,9 +37,10 @@ type Props = {
   onClearComparison: () => void;
   onFinding: (finding: Finding) => void;
   onSupports: (supports: Point[] | undefined) => void;
+  extra?: ReactNode; // M19–M21: thresholds and stress tests, rendered after the drill
 };
 
-export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, environment, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D, onWalkthrough }: Props) {
+export function SafetyPanel({ project, view, moduleId, floorId, selectedId, result, stale, running, comparison, environment, onRun, onCompare, onClearComparison, onFinding, onSupports, onDrillOverlay, onLocateRoom, onShow3D, onWalkthrough, extra }: Props) {
   const [severity, setSeverity] = useState<Severity | "all">("all");
   const [category, setCategory] = useState<SafetyCategory | "all">("all");
   const [kind, setKind] = useState<SafetyEvent>("primary");
@@ -193,5 +194,6 @@ export function SafetyPanel({ project, view, moduleId, floorId, selectedId, resu
     </section>
     <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId} environment={environment}
       onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} onWalkthrough={onWalkthrough} />
+    {extra}
   </aside>;
 }

@@ -22,6 +22,9 @@ import { GuideDialog, guideSeen, markGuideSeen, type GuideAction } from "./compo
 import { allZones, connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
 import { AuditClient } from "./audit/auditClient";
 import { LifeSupportPanel } from "./components/LifeSupportPanel";
+import { useThresholds } from "./components/useThresholds";
+import { ThresholdsPanel } from "./components/ThresholdsPanel";
+import { StressTestPanel } from "./components/StressTestPanel";
 import { useLifeSupport } from "./sim/useLifeSupport";
 import { MissionPanel } from "./components/MissionPanel";
 import { DESTINATION_LABEL, habitatFor, missionClock, PHASE_LABEL } from "./mission/mission";
@@ -272,10 +275,11 @@ export function App() {
     setFindingLocation(f.location);
   };
   const floors = floorsOf(scenario);
-  const ls = useLifeSupport(project, env.surroundings, env.hour);
+  const thresholds = useThresholds(); // M21: active threshold profile (classification only)
+  const ls = useLifeSupport(project, env.surroundings, env.hour, thresholds.limits);
   // M13: an open mission drives the 3D view (its destination, clock, life support, events); otherwise the
   // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
-  const mission = useMission();
+  const mission = useMission(thresholds.limits);
   const mLs = mission.active?.state.ls ?? null;
   const envNow = mission.active ? { surroundings: mission.active.destination, hour: mLs ? solarHourOf(mLs, mission.active.destination) : env.hour } : { surroundings: env.surroundings, hour: ls.running ? ls.solarHour : env.hour };
   const changeEnv = (p: Partial<typeof env>) => { setEnv((e) => ({ ...e, ...p })); if (p.hour !== undefined) ls.setHour(p.hour); };
@@ -495,7 +499,8 @@ export function App() {
           result={result?.audit ?? null} stale={stale} running={auditing} comparison={comparison} environment={env.surroundings} onRun={runAudit} onCompare={runEmergency}
           onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }} onWalkthrough={openWalkthrough}
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
-          onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))} />}
+          onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))}
+          extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} /></>} />}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
         <MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import type { HabitatScenario } from "../domain/types";
 import { newId } from "../scenarioOps";
-import { hoursToUnsafe, overall, ratesPerHour, readings } from "../sim/lifeSupport";
+import { hoursToUnsafe, overall, ratesPerHour, readings, type Limits } from "../sim/lifeSupport";
 import { adviseSteps, forecast, type Advice } from "./advisor";
 import { advanceMission, airFlows, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
@@ -18,7 +18,7 @@ export const MISSION_TICK_MS = 250;
 export const LIVE_FORECAST_MS = 2000;
 const initial = (() => { try { return loadMissions(); } catch { return { missions: [] as Mission[], kept: [] as unknown[], warning: "Missions could not be loaded." }; } })();
 
-export function useMission() {
+export function useMission(limits?: Limits) { // limits: M21 threshold profile for the displayed readings (the engine keeps its own)
   const [missions, setMissions] = useState<Mission[]>(initial.missions);
   const [notice, setNotice] = useState<string | undefined>(initial.warning);
   const [active, setActiveRaw] = useState<Mission | null>(null);
@@ -100,9 +100,9 @@ export function useMission() {
   const view = useMemo(() => {
     if (!active) return null;
     const h = habitatFor(active), ls = active.state.ls;
-    const rs = ls ? readings(ls, h, active.destination) : null;
-    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), flows: airFlows(active), logistics: logistics(active, active.state) };
-  }, [active]);
+    const rs = ls ? readings(ls, h, active.destination, limits) : null;
+    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination, limits) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), flows: airFlows(active), logistics: logistics(active, active.state) };
+  }, [active, limits]);
 
   return {
     missions, notice, setNotice, active, view, running, setRunning, speed, setSpeed, dirty, evacuationS, outlook,
