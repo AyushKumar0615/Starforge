@@ -54,3 +54,15 @@
 .m28-list li { margin-bottom: 6px; }
 .m28-spark { width: 100%; height: 40px; display: block; }
 .m28-prob { width: 38%; font-size: 11px; white-space: nowrap; }
+/* M29 reliability */
+.right-col > .panel.m29-mc { flex: 0 0 auto; }
+.right-col > .panel.m29-mc.open { flex: 3 1 0; }
+.m29-mc h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.m29-mc select, .m29-mc input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+.m29-stack, .m29-hist { width: 100%; display: block; margin: 4px 0; }
+.m29-axis { font-size: 9px; fill: var(--muted); }
+.m29-bar-cell { position: relative; width: 40%; min-width: 80px; }
+.m29-axis-mid { position: absolute; left: 50%; top: 2px; bottom: 2px; border-left: 1px solid var(--line); }
+.m29-bar { position: absolute; top: 50%; height: 8px; margin-top: -4px; background: var(--accent); border-radius: 4px; }
+.m29-bar.weak { opacity: .35; }
+.m29-num { white-space: nowrap; font-variant-numeric: tabular-nums; } .m29-mc td.m21-ref { white-space: nowrap; }
