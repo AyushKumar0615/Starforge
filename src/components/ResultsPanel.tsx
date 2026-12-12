@@ -4,7 +4,7 @@ import type { AuditResult, Finding } from "../domain/types";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Category } from "../domain/types";
 
-type Props = { hidden?: boolean; routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; layoutId?: string; zoneName?: (id: string) => string };
+type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; layoutId?: string; zoneName?: (id: string) => string };
 
 // P2: why each kind of problem matters (plain-language context for the rule's own message and evidence).
 export const WHY: Record<Category, string> = {
@@ -41,7 +41,7 @@ export function compareAudits(before: AuditResult, after: AuditResult) {
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, activeFindingId, layoutId, zoneName }: Props) {
+export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onFinding, activeFindingId, layoutId, zoneName }: Props) {
   // The first audit of a layout becomes the baseline automatically; "Set as baseline" moves it.
   const [base, setBase] = useState<Snapshot | null>(null);
   useEffect(() => setBase(null), [layoutId]);
@@ -49,13 +49,13 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
   if (!result)
     return (
       <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
-          {routes}
       <h2>Layout audit</h2>
         <div className="empty-state">
           <p>Checks have not been run on this layout yet.</p>
           <button className="btn primary" onClick={onRun}>Run audit</button>
           <p className="hint">Checks bounds, overlap, volume per crew, neighbour conflicts, noise separation, and emergency egress.</p>
         </div>
+        <Details routes={routes} volume={volume} />
         <Disclaimer />
       </aside>
     );
@@ -64,7 +64,6 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
   const m = result.metrics;
   return (
     <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
-      {routes}
       <h2>Layout audit</h2>
       {stale && (
         <div className="stale" role="status">
@@ -82,28 +81,6 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
 
       {base && base.result !== result && <Compare base={base} result={result} onPin={() => setBase({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), result })} />}
       {base && base.result === result && <p className="hint compare-hint">This audit is the comparison baseline. Edit the layout (or apply an optimizer suggestion) and re-run the audit to see a before/after comparison.</p>}
-
-      <section>
-        <h3>Score breakdown</h3>
-        {result.scoreBreakdown.map((b) => (
-          <div key={b.category} className="bar-row" title={b.explanation}>
-            <div className="bar-head"><span>{b.label}</span><span className="mono">{b.score}/{b.maxScore}</span></div>
-            <div className="bar"><div className={`bar-fill ${b.score === b.maxScore ? "ok" : b.score === 0 ? "bad" : "mid"}`} style={{ width: `${(b.score / b.maxScore) * 100}%` }} /></div>
-            <div className="bar-note">{b.explanation}</div>
-          </div>
-        ))}
-      </section>
-
-      <section>
-        <h3>Metrics</h3>
-        <dl className="metrics">
-          <dt>Floor area</dt><dd>{m.totalFloorArea} m²</dd>
-          <dt>Zones occupy</dt><dd>{m.occupiedArea} m²</dd>
-          <dt>Floor per crew</dt><dd>{m.areaPerCrewMember} m²</dd>
-          <dt>Volume per crew</dt><dd>{m.volumePerCrewMember} m³</dd>
-          <dt>Zones with exit route</dt><dd>{m.reachableZoneCount} / {m.totalZoneCount}</dd>
-        </dl>
-      </section>
 
       <section>
         <h3>Findings</h3>
@@ -134,6 +111,28 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
         ) : null)}
       </section>
 
+      <Details routes={routes} volume={volume} />
+      <details className="disclosure">
+        <summary>Score breakdown and metrics</summary>
+        <div className="disclosure-body">
+        <h4>Score breakdown</h4>
+        {result.scoreBreakdown.map((b) => (
+          <div key={b.category} className="bar-row" title={b.explanation}>
+            <div className="bar-head"><span>{b.label}</span><span className="mono">{b.score}/{b.maxScore}</span></div>
+            <div className="bar"><div className={`bar-fill ${b.score === b.maxScore ? "ok" : b.score === 0 ? "bad" : "mid"}`} style={{ width: `${(b.score / b.maxScore) * 100}%` }} /></div>
+            <div className="bar-note">{b.explanation}</div>
+          </div>
+        ))}
+        <h4>Metrics</h4>
+        <dl className="metrics">
+          <dt>Floor area</dt><dd>{m.totalFloorArea} m²</dd>
+          <dt>Zones occupy</dt><dd>{m.occupiedArea} m²</dd>
+          <dt>Floor per crew</dt><dd>{m.areaPerCrewMember} m²</dd>
+          <dt>Volume per crew</dt><dd>{m.volumePerCrewMember} m³</dd>
+          <dt>Zones with exit route</dt><dd>{m.reachableZoneCount} / {m.totalZoneCount}</dd>
+        </dl>
+      </div>
+      </details>
       <details className="assumptions">
         <summary>Prototype assumptions</summary>
         <ul>
@@ -152,6 +151,18 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
     </aside>
   );
 }
+
+// Route table and volume ledger: one click away, below the audit status and findings.
+const Details = ({ routes, volume }: { routes: ReactNode; volume?: ReactNode }) => <>
+  <details className="disclosure" open>
+    <summary>Evacuation routes</summary>
+    <div className="disclosure-body">{routes}</div>
+  </details>
+  {volume && <details className="disclosure">
+    <summary>Volume breakdown</summary>
+    <div className="disclosure-body">{volume}</div>
+  </details>}
+</>;
 
 const Disclaimer = () => <p className="disclaimer">HABITERRA is a hackathon prototype. Thresholds are team-chosen assumptions, not NASA/ESA or flight-safety standards. A score is not proof of real-world safety.</p>;
 
