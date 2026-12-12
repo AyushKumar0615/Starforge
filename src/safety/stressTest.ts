@@ -3,7 +3,7 @@ import { allZones } from "../domain/building";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { scenarioProblems } from "../domain/validate";
 import type { HabitatScenario, ZoneType } from "../domain/types";
-import { batteryCapacity, hoursToUnsafe, LS, readings, type LifeLimits, type Status, type SystemKey } from "../sim/lifeSupport";
+import { batteryCapacity, hoursToUnsafe, readings, type LifeLimits, type Status, type SystemKey } from "../sim/lifeSupport";
 import { egressScenarios, egressSummary, type EgressScenarioResult } from "./scenarios";
 import { ACTIVITY_ROOM, scheduledActivity } from "../mission/crew";
 import { advanceMission, applyAction, createMission, habitatFor, MISSION, opsStart, roomStates, type Destination, type Mission, type MissionAction, type MissionState } from "../mission/mission";
@@ -73,6 +73,10 @@ export type StressResult =
       // M24 do not have it; every reader must handle its absence rather than assume an empty suite.
       egress?: { scenarios: EgressScenarioResult[]; score: number; status: Status; worst: string } };
 
+// What the stress-test panel reports up: its last result, whether it is out of date, and the settings it used
+// (for the audit report and for saving with the layout).
+export type StressSummary = { result: StressResult; stale: boolean; config: StressConfig };
+
 export const rating = (score: number, C: StressConfig = STRESS): Status => (score >= C.ratings.resilient ? "nominal" : score >= C.ratings.degraded ? "caution" : "unsafe");
 export const RATING_LABEL: Record<Status, string> = { nominal: "Resilient", caution: "Degraded", unsafe: "Fragile" };
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -113,7 +117,7 @@ export function stressProblems(layout: HabitatScenario): string[] {
 // M20: what a result depends on (geometry, rooms, doors, exits, crew, storeys and the options), so a result is
 // stale only when one of these changes — not when the layout is merely renamed or re-created unchanged.
 export function stressKey(layout: HabitatScenario, opts: StressOptions = {}): string {
-  return JSON.stringify([layout.crewSize, layout.habitat, layout.exits, layout.zones, layout.building ?? null, opts.destination ?? "lunar", opts.zoneId ?? null, opts.mode ?? "auto", opts.config ?? null, opts.limits ?? null, opts.assumptions && opts.assumptions !== ASSUMPTIONS ? opts.assumptions : null]);
+  return JSON.stringify([layout.crewSize, layout.habitat, layout.exits, layout.zones, layout.building ?? null, layout.hull ?? null, opts.destination ?? "lunar", opts.zoneId ?? null, opts.mode ?? "auto", opts.config ?? null, opts.limits ?? null, opts.assumptions && opts.assumptions !== ASSUMPTIONS ? opts.assumptions : null]);
 }
 
 const mission = (layout: HabitatScenario, kind: StressKind, x: Ctx, zoneId: string, repair: boolean): Mission =>
@@ -179,7 +183,7 @@ function scenarioAdvice(kind: StressKind, run: Run, target: { zoneId: string; na
   else if (evac && evac.stranded) out.push(`${evac.stranded} crew member(s) have no route to the exit from where they are: fix the evacuation routes (EGR-01) in the audit.`);
   if (target && others.length) out.push(`${others.map((r) => r.name).slice(0, 5).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""} also became unsafe: they share air with ${target.name} through open doors and ducts.`);
   if (run.impact.crewLost) out.push(`Without a response the simulated crew is lost after ${fmtH(run.impact.crewLostH!)}: treat this scenario as a priority.`);
-  if (run.impact.shed.length) out.push(`Load shedding switched off: ${run.impact.shed.join(", ")} (battery sized for ${LS.batteryHours} h of nominal load, a prototype assumption).`);
+  if (run.impact.shed.length) out.push(`Load shedding switched off: ${run.impact.shed.join(", ")} (battery sized to cover the destination's night at nominal load, a prototype assumption).`);
   const proj = (Object.entries(run.impact.projectedH) as [keyof typeof PROJ_LABEL, number][]).filter(([, v]) => v < 7 * 24).sort((a, b) => a[1] - b[1])[0];
   if (proj) out.push(`Unmitigated, ${PROJ_LABEL[proj[0]]} would reach its unsafe limit about ${fmtH(proj[1])} after the test window (habitat average, current rate).`);
   if (run.impact.recoveredH !== null) out.push(`Recovered without action after ${fmtH(run.impact.recoveredH)}.`);

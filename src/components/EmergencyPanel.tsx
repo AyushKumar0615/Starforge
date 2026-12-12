@@ -5,6 +5,7 @@ import { EmergencyDrillPanel, type DrillOverlay } from "./EmergencyDrillPanel";
 import { FindingItem, formatNumber } from "./safety/FindingItem";
 import { useEmergencySetup } from "./safety/useEmergencySetup";
 import type { SafetyComparison } from "./SafetyPanel";
+import type { Environment } from "../sim/lifeSupport";
 
 type Props = {
   hidden: boolean;
@@ -18,13 +19,15 @@ type Props = {
   onDrillOverlay: (overlay: DrillOverlay | null) => void;
   onLocateRoom: (id: string) => void;
   onShow3D: () => void;
+  onWalkthrough?: () => void; // opens the 3D evacuation walk-through
+  environment?: Environment; // surroundings used by the drill (default orbit)
 };
 
 /**
  * Emergency Simulation workspace: the static emergency comparison and the timed drill, both driven by the
  * same emergency setup (src/components/safety/useEmergencySetup.ts). Moved unchanged from the Safety panel.
  */
-export function EmergencyPanel({ hidden, project, moduleId, selectedId, comparison, onCompare, onClearComparison, onFinding, onDrillOverlay, onLocateRoom, onShow3D }: Props) {
+export function EmergencyPanel({ hidden, project, moduleId, selectedId, comparison, onCompare, onClearComparison, onFinding, onDrillOverlay, onLocateRoom, onShow3D, onWalkthrough, environment }: Props) {
   const { kind, setKind, modules, focus, zones, targetedRooms, setZoneIds, doors, targetedDoors, setDoorIds, connections, passageId, setPassage, exits, exitId, setExit, disabled, event, chooseModule } = useEmergencySetup(project, moduleId, selectedId);
   const moduleName = (id: string) => modules.find((m) => m.id === id)?.name || id;
   const roomNames = new Map(allZones(project).map((z) => [z.id, z.name]));
@@ -81,8 +84,8 @@ export function EmergencyPanel({ hidden, project, moduleId, selectedId, comparis
   </section>
   <section>
     <h3>Timed drill</h3>
-    <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId}
-      onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} />
+    <EmergencyDrillPanel project={project} event={event} disabled={disabled} selectedId={selectedId} environment={environment}
+      onOverlay={onDrillOverlay} onLocate={onLocateRoom} onShow3D={onShow3D} onWalkthrough={onWalkthrough} />
   </section>
   </aside>;
 }

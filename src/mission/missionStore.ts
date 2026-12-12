@@ -1,3 +1,4 @@
+import { describeMergeNotes, mergeById, type MergeNote } from "../persist/merge";
 import { scenarioProblems } from "../domain/validate";
 import { SYSTEMS } from "../sim/lifeSupport";
 import type { Mission } from "./mission";
@@ -6,6 +7,7 @@ import type { Mission } from "./mission";
 // are never touched). Schema-versioned; records that fail validation are kept unchanged under `unloadable`
 // (never dropped by a later save), like layouts.
 
+// Kept from the ORBITAL era so saved missions still load. Do not rename.
 export const MISSION_KEY = "orbital.missions";
 export const MISSION_SCHEMA = 1;
 type KV = Pick<Storage, "getItem" | "setItem">;
@@ -103,4 +105,21 @@ export function saveMissions(missions: Mission[], storage: KV = localStorage, ke
 // A copy with a new id and name, from the start (state reset by the caller's createMission) or as-is.
 export function duplicateMission(m: Mission, id: string, now: string, name = `${m.name} (copy)`): Mission {
   return { ...structuredClone(m), id, name: name.slice(0, 2000), createdAt: now, updatedAt: now };
+}
+
+// M23 tab-safe save for missions (same three-way merge as layouts: persist/merge.ts). `base` is the list this
+// tab last read or wrote. A mission changed in two tabs keeps the other tab's version and adds this tab's as a
+// copy. Returns the stored list and a message describing any merge.
+export function commitMissions(base: Mission[], next: Mission[], storage: KV = localStorage, newId: () => string): { ok: true; missions: Mission[]; notes: MergeNote[]; message?: string } | { ok: false; error: string } {
+  const cur = loadMissions(storage);
+  if (cur.warning && cur.warning.startsWith("Browser storage is unavailable")) return { ok: false, error: cur.warning };
+  let raw: string | null = null;
+  try { raw = storage.getItem(MISSION_KEY); } catch { /* handled above */ }
+  // Unreadable stored data was backed up by loadMissions; with nothing readable, this tab's list is written.
+  const theirs = raw && !cur.missions.length && !cur.kept.length && cur.warning ? base : cur.missions;
+  const now = new Date().toISOString();
+  const merged = mergeById(base, next, theirs, (m) => duplicateMission(m, newId(), now, `${m.name} (conflict copy)`));
+  const err = saveMissions(merged.list, storage, cur.kept);
+  if (err) return { ok: false, error: err };
+  return { ok: true, missions: merged.list, notes: merged.notes, message: describeMergeNotes(merged.notes, "missions") };
 }

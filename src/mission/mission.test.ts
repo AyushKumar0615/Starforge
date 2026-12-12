@@ -238,7 +238,8 @@ describe("crew health model (M13)", async () => {
   const { healthRatePerH } = await import("./mission");
   const { readings, initialState } = await import("../sim/lifeSupport");
   it("caution conditions neither harm nor recover; unsafe harm; nominal recovers; evacuated crew is sheltered", () => {
-    const m = make(), h = habitatFor(m), ls = initialState(h);
+    // P0-3: energy storage is sized per environment, so the start state is built for the environment it is read in.
+    const m = make(), h = habitatFor(m), ls = initialState(h, 6, "lunar");
     const rs = readings(ls, h, "lunar");
     expect(healthRatePerH(rs, ls, false, false)).toBe(MISSION.recoveryPerH);
     const warm = { ...ls, tempC: 29 };

@@ -1,13 +1,14 @@
 {
-  "name": "orbital-habitat-designer",
+  "name": "habiterra",
   "private": true,
   "version": "0.1.0",
+  "description": "HABITERRA: Intelligent Space Habitat Design & Engineering Platform. Designing Humanity Beyond Earth.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "npm run test:unit && npm run test:perf",
+    "test": "vitest run",
     "test:unit": "vitest run",
     "test:perf": "ORBITAL_PERF=1 vitest run --no-file-parallelism -t '\\[perf\\]'",
     "test:watch": "vitest"

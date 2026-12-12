@@ -52,8 +52,8 @@ const STATUS_RANK: Record<Status, number> = { nominal: 0, caution: 1, unsafe: 2 
 // initial state. Energy is the load integrated over the samples.
 export function lifeSupportDay(s: HabitatScenario, destination: Environment): LifeSupportDay {
   const h = habitatOf(s);
-  const cap = batteryCapacity(h);
-  let st = initialState(h, 6);
+  const cap = batteryCapacity(h, destination); // storage is sized per destination (lunar night etc.)
+  let st = initialState(h, 6, destination);
   const water0 = st.waterKg;
   let energy = 0, minBattery = st.batteryKWh / cap, worst: Status = "nominal", worstReading: string | null = null;
   const SAMPLE = 600;

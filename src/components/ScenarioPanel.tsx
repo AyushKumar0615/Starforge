@@ -8,7 +8,10 @@ import { ZONE_TYPES } from "../domain/types";
 import { LIMITS } from "../domain/validate";
 import { exitSpec, newId, placeExit } from "../scenarioOps";
 import { ZONE_META } from "../zoneMeta";
+import { HullPicker } from "./HullPicker";
+import { isRound } from "../domain/hull";
 import { NumberField } from "./NumberField";
+import { TextField } from "./TextField";
 
 type Props = {
   reservedOpenings?: Exit[];
@@ -19,10 +22,11 @@ type Props = {
   upperStorey?: boolean;
   moduleSelected?: boolean;
   moduleControls?: React.ReactNode;
+  onLoadExample?: (s: HabitatScenario) => void; // real-world hull examples (replace the whole layout)
   storeyName?: string; // M9: set when the layout has several storeys; size/height/exit fields then apply to this storey
 };
 
-export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, storeyName, upperStorey, moduleSelected, moduleControls, reservedOpenings }: Props) {
+export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, storeyName, upperStorey, moduleSelected, moduleControls, reservedOpenings, onLoadExample }: Props) {
   const setHabitat = (patch: Partial<HabitatScenario["habitat"]>) => {
     const habitat = { ...s.habitat, ...patch };
     if (habitat.shape === "cylinder") habitat.length = habitat.width;
@@ -35,7 +39,13 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, storey
       alert("Move or resize the rooms and stairs before reducing the diameter.");
       return;
     }
-    const next = { ...s, habitat };
+    // Keep the curved shell consistent with the footprint: a horizontal tube needs a rectangular deck, a dome or
+    // inflatable shell needs the circular one (and follows its diameter).
+    const hull = !s.hull ? undefined
+      : habitat.shape === "cylinder" ? (isRound(s.hull) ? { ...s.hull, diameter: habitat.width } : undefined)
+      : isRound(s.hull) ? undefined : s.hull;
+    const { hull: _old, ...rest } = s;
+    const next = { ...rest, habitat, ...(hull ? { hull } : {}) };
     const exits = s.exits.map((e) => {
       const width = Math.min(habitat.width, e.width);
       const adjusted = { ...e, height: e.height === undefined ? undefined : Math.min(e.height, habitat.clearHeight) };
@@ -77,7 +87,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, storey
         </div>
         {!upperStorey && <label className="field">Habitat geometry
           <select value={s.habitat.shape} onChange={(e) => setHabitat({ shape: e.target.value as HabitatScenario["habitat"]["shape"] })}>
-            <option value="rectangle">Rectangular</option><option value="cylinder">Cylindrical</option>
+            <option value="rectangle">Rectangular</option><option value="cylinder">Circular (round module)</option>
           </select>
         </label>}
         <div className="row3">
@@ -88,6 +98,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, storey
           {!upperStorey && <NumberField label="New storey floor pitch" unit="m" value={s.habitat.floorPitch ?? s.habitat.clearHeight + 0.4} min={s.habitat.clearHeight + 0.1} max={25} step={0.1} onCommit={(floorPitch) => setHabitat({ floorPitch })} />}
         </div>
         {upperStorey && <p className="hint">{storeyName} evacuates through the ground storey via stairs or ladders.</p>}
+        {!moduleSelected && <HullPicker scenario={s} onChange={onChange} onLoadExample={onLoadExample} upperStorey={!!upperStorey} />}
         </div>
       </details>
       {!upperStorey && <details className="disclosure">
@@ -125,7 +136,7 @@ export function ZoneInspector({ scenario: s, selectedId, onChange, onRectChange,
         <h2>{zone ? `${ZONE_META[zone.type].label} · ${zone.name || "Unnamed room"}` : "Properties"}</h2>
         {!zone ? <EmptyState title="No room selected.">Click a room on the plan to edit its name, type, doors, size and equipment. Drag to move, drag the corner handle to resize. Keyboard: Tab to a room, arrows move, Shift+arrows resize, Delete removes.</EmptyState> : (
           <div className="inspector">
-            <label className="field"><span className="field-label">Name</span><input value={zone.name} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ name: e.target.value })} /></label>
+            <TextField key={zone.id} label="Name" value={zone.name} maxLength={LIMITS.textLength} required onCommit={(name) => updateZone({ name })} />
             <label className="field"><span className="field-label">Type</span>
               <select value={zone.type} onChange={(e) => updateZone({ type: e.target.value as ZoneType })}>
                 {ZONE_TYPES.map((t) => <option key={t} value={t}>{ZONE_META[t].label}</option>)}

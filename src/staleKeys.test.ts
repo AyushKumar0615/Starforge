@@ -27,6 +27,8 @@ const FIELDS: Record<keyof HabitatScenario, Key[] | string> = {
   building: ["audit", "stress"],
   // Only the optimizer reads the per-layout trip table; the audit and the stress test do not.
   dailyTrips: ["evaluation"],
+  // suman: the optional curved pressure shell changes usable volume, egress cells and the hull rules.
+  hull: ["audit", "stress", "evaluation"],
   // M24 merge: the module fields reach the audit only. runAudit audits the whole project, and
   // buildingAudit branches on `modules` and reads `moduleConnections` and `coreIsolated`. The stress test
   // and the optimizer are handed one module already flattened to a plain layout (App.tsx `routeSource` /
@@ -54,6 +56,7 @@ const CHANGE: Record<string, (s: HabitatScenario) => HabitatScenario> = {
   modules: (s) => ({ ...s, modules: [{ id: CORE, name: "Core", kind: "habitation", position: { x: 0, y: 0 }, habitat: s.habitat, exits: s.exits, zones: s.zones }] }),
   moduleConnections: (s) => ({ ...s, moduleConnections: [{ id: "c1", from: CORE, to: "lab", kind: "corridor", width: 1.4, height: 2.1, state: "closed" }] }),
   coreIsolated: (s) => ({ ...s, coreIsolated: true }),
+  hull: (s) => ({ ...s, hull: { kind: "cylinder", diameter: 4.3 } as HabitatScenario["hull"] }),
 };
 
 describe("stale keys cover every scenario field (D-11)", () => {

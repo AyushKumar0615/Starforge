@@ -6,6 +6,7 @@ import { prng } from "../optimize/prng";
 import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LifeLimits, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
 import { addFireProducts, ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
+import { FIRE } from "../domain/hazards";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { ACTIVITY_FACTOR, ACTIVITY_ROOM, activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, SCHEDULE_MEAN, type Activity, type CrewMember, type Shifts } from "./crew";
 export { SYSTEM_ROOM };
@@ -35,7 +36,8 @@ export const MISSION = {
   harm: { o2: [[16, 8]], co2: [[1.0, 6]], pressure: [[70, 20]], tempUnsafe: 5, tempCaution: 0, noWater: 2, smoke: 15 } as const,
   recoveryPerH: 1, impaired: 70, critical: 30, healthFloorObjective: 50,
   // Emergencies (illustrative): fire heat and combustion, repair times, reserves.
-  fire: { heatW: 20_000, o2KgPerH: 2, co2KgPerKgO2: 44 / 32, extinguishBelowKPa: 15, suppressS: 120 },
+  // One fire for every model (hazards.ts): the lumped model used 2 kg O₂/h before P0; now the same ≈ 5.5 kg/h as the zonal one.
+  fire: { heatW: FIRE.heatW, o2KgPerH: FIRE.o2KgPerH, co2KgPerKgO2: FIRE.co2KgPerKgO2, extinguishBelowKPa: 15, suppressS: 120 },
   repairH: { o2Generator: 4, scrubber: 4, fans: 2, thermal: 3, recycler: 3, breach: 2, power: 3, leak: 2 } as Record<RepairTarget, number>,
   reserveN2PerCrewKg: 15, repressKgPerMin: 1,
   o2ScenarioWaterLeft: 0.2,
@@ -44,7 +46,7 @@ export const MISSION = {
   ops: { foodPerCrewKgDay: 1.8, foodMarginDays: 10, mtbfDays: 120, improviseFactor: 3, fireDamageS: 1800, smokeElsewhere: 1 / 3, noFood: 0.5, resupplySpares: 2, resupplyN2PerCrewKg: 5, shelterH: 12, shelterHarm: 5 }, // shelter: suit supplies at the exit last ~12 h
   // M15 spatial model (prototype assumptions): a 20 kW fire uses O2 at 13.1 MJ per kg (Huggett's rule) and
   // emits 50 mg/s of soot into its room; a chemical leak emits 15 mg/s until repaired; rationing.
-  spatial: { fireO2KgPerH: (20_000 / 13.1e6) * 3600, sootMgS: 50, leakMgS: 15, rationFatiguePerH: 1, waterFloorDays: 3 },
+  spatial: { fireO2KgPerH: FIRE.o2KgPerH, sootMgS: FIRE.smokeMgS, leakMgS: 15, rationFatiguePerH: 1, waterFloorDays: 3 },
 };
 export type RepairTarget = SystemKey | "breach" | "power" | "leak";
 const M_N2 = 0.028, M_O2 = 0.032, M_CO2 = 0.044;
@@ -247,11 +249,11 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   s.t += dt;
   const phase = phaseAt(m, s.t);
   if (phase !== s.lastPhase) { if (phase !== "complete") log(s, "phase", "info", `${PHASE_LABEL[phase]}`); s.lastPhase = phase; }
-  if (phase === "complete") return finish(s, h);
+  if (phase === "complete") return finish(s, h, m.destination);
   if (phase !== "operations") return s;
 
   const net = h.zonal ? netOf(m) : null; // M15 spatial model
-  if (!s.ls) { s.ls = initialState(h, MISSION.opsStartHour); if (net) s.ls = { ...s.ls, air: initialAir(net, s.ls, h.volumeM3) }; log(s, "event", "info", "Habitat activated: life support running"); }
+  if (!s.ls) { s.ls = initialState(h, MISSION.opsStartHour, m.destination); if (net) s.ls = { ...s.ls, air: initialAir(net, s.ls, h.volumeM3) }; log(s, "event", "info", "Habitat activated: life support running"); }
   let ls: LsState = { ...s.ls, n: { ...s.ls.n }, events: { ...s.ls.events }, failed: [...(s.ls.failed ?? [])], ...(s.ls.air ? { air: copyAir(s.ls.air) } : {}) };
   const opsT = s.t - opsStart(m);
   // M14: crew activities set the metabolic load; planned random failures.
@@ -526,7 +528,7 @@ function updateCrew(m: Mission, s: MissionState, rs: Reading[], ls: LsState, act
   s.stats = { ...s.stats!, crewH, cautionS: s.stats!.cautionS + (st === "caution" ? dt : 0), peaks: { o2Min: Math.min(pk.o2Min, v("o2")), co2Max: Math.max(pk.co2Max, v("co2")), pressureMin: Math.min(pk.pressureMin, v("pressure")), tempMin: Math.min(pk.tempMin, v("temp")), tempMax: Math.max(pk.tempMax, v("temp")) } };
 }
 
-function finish(s: MissionState, h: Habitat): MissionState {
+function finish(s: MissionState, h: Habitat, env: Destination): MissionState {
   s.outcome = "complete";
   const ls = s.ls;
   setObjective(s, "survive", (s.crew ? Math.min(...s.crew.map((c) => c.health)) : s.health) > 0 ? "met" : "failed");
@@ -536,7 +538,7 @@ function finish(s: MissionState, h: Habitat): MissionState {
   if (ls) {
     const waterDays = ls.waterKg / (h.crew * LS.waterPerCrewKgDay * (1 - LS.recyclerRecovery));
     const foodDays = s.foodKg !== undefined ? s.foodKg / foodPerDay(h.crew) : Infinity;
-    setObjective(s, "reserves", waterDays >= 3 && foodDays >= 3 && ls.batteryKWh / batteryCapacity(h) >= 0.2 ? "met" : "failed", `water ${Math.round(waterDays * 10) / 10} days${s.foodKg !== undefined ? `, food ${Math.round(foodDays * 10) / 10} days` : ""}, battery ${Math.round((ls.batteryKWh / batteryCapacity(h)) * 100)} %`);
+    setObjective(s, "reserves", waterDays >= 3 && foodDays >= 3 && ls.batteryKWh / batteryCapacity(h, env) >= 0.2 ? "met" : "failed", `water ${Math.round(waterDays * 10) / 10} days${s.foodKg !== undefined ? `, food ${Math.round(foodDays * 10) / 10} days` : ""}, battery ${Math.round((ls.batteryKWh / batteryCapacity(h, env)) * 100)} %`);
   }
   if (s.objectives.find((o) => o.id === "recover")?.status === "pending") setObjective(s, "recover", "failed");
   log(s, "phase", "ok", `Mission complete: ${s.objectives.filter((o) => o.status === "met").length}/${s.objectives.length} objectives met`);

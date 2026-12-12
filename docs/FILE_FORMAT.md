@@ -1,14 +1,14 @@
 # Layout File Format and Import/Export
 
-ORBITAL can save layouts to `.json` files and read them back. Everything happens in the browser: export uses a normal file download, and import uses the browser's file picker. No server is involved.
+HABITERRA can save layouts to `.json` files and read them back. Everything happens in the browser: export uses a normal file download, and import uses the browser's file picker. No server is involved.
 
 ## Workflow
 
 Open **Layouts** in the top bar.
 
-- **Export one layout:** press **Export** on its row. The browser downloads `orbital-<layout-name>-<YYYY-MM-DD>.json`.
-- **Export all:** press **Export all (n)**. The browser downloads `orbital-layouts-<YYYY-MM-DD>.json`.
-- **Import:** press **Import JSON…** and choose a file exported by ORBITAL. A green message lists what was imported and any renames. A red message explains why the file was rejected.
+- **Export one layout:** press **Export** on its row. The browser downloads `habiterra-<layout-name>-<YYYY-MM-DD>.json`.
+- **Export all:** press **Export all (n)**. The browser downloads `habiterra-layouts-<YYYY-MM-DD>.json`.
+- **Import:** press **Import JSON…** and choose a file exported by HABITERRA (or by ORBITAL, its former name). A green message lists what was imported and any renames. A red message explains why the file was rejected.
 
 Only **saved** layouts can be exported. Press **Save** first to include unsaved changes.
 
@@ -16,10 +16,12 @@ Only **saved** layouts can be exported. Press **Save** first to include unsaved 
 
 Files are UTF-8, pretty-printed JSON (2-space indent), so they can be read and diffed by hand.
 
+The format id `orbital-layouts` dates from the project's former name, ORBITAL. It is kept unchanged so that every file exported before the rename still imports.
+
 ```json
 {
   "format": "orbital-layouts",
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "exportedAt": "2026-11-19T14:48:50.198Z",
   "scenarios": [
     {
@@ -48,7 +50,17 @@ A single-layout export is the same structure with one entry in `scenarios`. Each
 The whole file is rejected, and nothing is imported, if any of these apply:
 
 - It is not valid JSON, is larger than 5 MB, or lacks `"format": "orbital-layouts"`.
-- `schemaVersion` is not `1`. Other versions are refused rather than guessed at.
+- `schemaVersion` is not `1`, `2` or `3`. Older files are upgraded on import, one version at a time (see below). Files from a newer version are refused with a message saying so, rather than partly loaded.
+
+### Version 2 (M23, 12 Dec 2026)
+
+Version 2 files and storage are upgraded to version 3 on read. The layout shape is unchanged; the version marks files that may carry the multi-module fields (`modules`, `moduleConnections`, `coreIsolated`, `habitat.supports`, exit `hatches`/`state`/`kind`, door `state`, zone `equipmentKg`). Builds that only read version 1 refuse these files instead of loading the core module and writing it back without its modules. On the first read of version 1 browser storage, an untouched copy is kept under `orbital.layouts.v1-backup`. Storage written by a newer version is left untouched and saving is turned off in that tab. Upgrades are explicit steps in `upgradeScenarios` (`src/storage.ts`).
+
+### Version 3 (12 Dec 2026)
+
+Exports and browser storage are written as version 3. Zone ids and names must be non-blank, and `createdAt`/`updatedAt` must be strict ISO 8601 date-times such as `2026-01-31T12:00:00.000Z` (real calendar dates, explicit `Z` or `±hh:mm` zone). The 2 → 3 upgrade trims zone ids and names, gives a blank name its zone type's label and a blank or clashing id a fresh id, and rewrites any date that `Date.parse` understands in `toISOString` form. Before older browser storage is first rewritten, an untouched copy is kept under `orbital.layouts.v<N>-backup` (for example `orbital.layouts.v2-backup`). Every vertical connection's `floorIds` must name existing storeys (`ground` or a declared floor id), each once.
+
+Migrations live in `src/persist/migrations.ts` as an ordered list of steps (`from` n → `to` n + 1). A future format change adds one step there; `SCHEMA_VERSION` follows the last step.
 - `scenarios` is empty or has more than 500 entries.
 - Two layouts in the file share an `id`.
 - Any layout fails validation (`src/domain/validate.ts`):

@@ -1,11 +1,12 @@
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
+import { STANDING_HEADROOM } from "./hull";
 
-// RULE RATIONALE (ORBITAL prototype). One entry per rule id that an engine emits. Each entry says what the
+// RULE RATIONALE (HABITERRA prototype). One entry per rule id that an engine emits. Each entry says what the
 // code checks, the threshold it uses (read from ASSUMPTIONS, never restated by hand), why the condition
 // matters, and what could happen in this model if it is left. It is written from the rule implementations;
 // it is not a standard and cites none. A test fails if an engine emits a rule id that has no entry here.
 
-export const RATIONALE_LABEL = "Rule rationale (ORBITAL prototype)";
+export const RATIONALE_LABEL = "Rule rationale (HABITERRA prototype)";
 
 export type RuleRationale = {
   /** Short name of the rule. */
@@ -27,6 +28,16 @@ export const RULE_RATIONALE: Record<string, RuleRationale> = {
   "GEO-01": { name: "Room inside the habitat", checks: "Every room footprint lies fully inside the habitat floor boundary.",
     why: "A room outside the hull has no pressurised floor under it, so its area, volume and routes would be counted for space that does not exist.",
     impact: "Space, volume and evacuation results for that room are not meaningful until it is moved inside." },
+  "HULL-01": { name: "Room inside the curved shell", checks: "Every room footprint lies inside the outline of the optional curved pressure shell (tube, dome or inflatable).",
+    why: "Floor outside a curved shell is not pressurised, so the room cannot be built where it is drawn.",
+    impact: "Space and evacuation results for that room are not meaningful until it is moved inside the shell." },
+  "HULL-02": { name: "Standing headroom under the shell", checks: "The share of a room's floor with at least the standing headroom under the curved shell.",
+    threshold: () => `${STANDING_HEADROOM} m standing headroom (prototype assumption).`,
+    why: "Under a curved shell the ceiling drops towards the walls; crew need standing height where they work and move.",
+    impact: "Rooms that are mostly low are awkward to use; the layout loses space points." },
+  "HULL-03": { name: "Room within one module", checks: "No room spans an internal bulkhead of a segmented tube; only the hatch passes through a bulkhead.",
+    why: "A bulkhead is a solid pressure wall, so a room drawn across it cannot be built as one space.",
+    impact: "The room and the routes through it are not meaningful until it is moved within one module." },
   "GEO-02": { name: "No overlapping rooms", checks: "No two rooms on the same storey share floor area (touching edges are allowed).",
     why: "Overlapping rooms count the same floor twice and hide which room the crew actually occupy.",
     impact: "Areas and volumes are overstated, and routes through the overlap are ambiguous." },

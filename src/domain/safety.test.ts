@@ -29,11 +29,18 @@ describe("structural screening and legacy layout compatibility", () => {
     expect(scenarioProblems(JSON.parse(JSON.stringify(s)))).toEqual([]);
   });
 
-  it("finds excessive, concentrated and off-centre loading without deducting audit points", () => {
+  // P0-1 (audit SC-01): before P0 these findings deducted no points (this test asserted equal scores).
+  it("finds excessive, concentrated and off-centre loading, deducts Structure & pressure points and caps the unsafe score", () => {
     const s = baseline();
     const loaded = { ...s, zones: [{ ...room, rect: { ...room.rect, x: 0, y: 0 }, equipmentKg: 20_000 }] };
     expect(structuralSafety(loaded).findings.map((f) => f.ruleId)).toEqual(["STR-09", "STR-10", "STR-11"]);
-    expect(auditBuilding(loaded).score).toBe(auditBuilding({ ...loaded, zones: [{ ...loaded.zones[0], equipmentKg: undefined }] }).score);
+    const heavy = auditBuilding(loaded), light = auditBuilding({ ...loaded, zones: [{ ...loaded.zones[0], equipmentKg: undefined }] });
+    const structure = (r: typeof heavy) => r.scoreBreakdown.find((b) => b.category === "structure")!.score;
+    // STR-09 error (−15) + STR-10 and STR-11 warnings (−5 each), floored at 0 of 20.
+    expect(structure(heavy)).toBe(Math.max(0, structure(light) - 15 - 5 - 5));
+    expect(heavy.overallStatus).toBe("unsafe");
+    expect(heavy.score).toBeLessThan(light.score);
+    expect(heavy.score).toBeLessThanOrEqual(49);
   });
 
   it("samples a cylindrical upper storey and locates invalid supports and long spans", () => {

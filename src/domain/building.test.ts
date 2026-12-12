@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audit } from "./audit";
+import { ASSUMPTIONS } from "./assumptions";
 import { addFloor, allZones, connectionsOn, floorOfZone, floorScenario, floorsOf, GROUND_ID, isMultiFloor, removeConnection, removeFloor, updateFloor, upsertConnection, validateBuilding, withFloorScenario } from "./building";
 import { analyseBuildingEgress } from "./buildingEgress";
 import { auditBuilding } from "../safety/buildingAudit";
@@ -176,12 +177,17 @@ describe("building audit", () => {
     expect(new Set(r.findings.map((f) => f.id)).size).toBe(r.findings.length);
     expect(r.routes).toHaveLength(17);
   });
-  it("structural findings are listed but not scored", () => {
+  // P0-1 (audit SC-01): before P0 structural findings were listed but never scored (this test asserted that).
+  it("structural findings are scored in Structure & pressure, and an unsafe building's score is capped", () => {
     const bad = auditBuilding(updateFloor(s, "deck-1", { elevation: 2.5 }), undefined, now);
     expect(bad.findings.some((f) => f.category === "structure" && f.severity === "error")).toBe(true);
-    expect(bad.score).toBe(r.score);
     expect(bad.overallStatus).toBe("unsafe");
-    expect(bad.scoreBreakdown.some((b) => b.category === "structure")).toBe(false);
+    const row = bad.scoreBreakdown.find((b) => b.category === "structure")!;
+    expect(row.maxScore).toBe(ASSUMPTIONS.categoryMax.structure);
+    expect(row.score).toBeLessThan(row.maxScore);
+    // The demo is already unsafe (deliberate overlap), so both are capped; the category sums show the deduction.
+    expect(bad.scoreCappedFrom!).toBeLessThan(r.scoreCappedFrom!);
+    expect(bad.score).toBe(ASSUMPTIONS.unsafeScoreCap);
   });
 });
 
@@ -246,7 +252,7 @@ describe("persistence: old single-floor records and new buildings", async () => 
     const store = kv();
     const old = demoScenario(T);
     store.setItem("orbital.layouts", JSON.stringify({ schemaVersion: 1, savedAt: T, scenarios: [old] }));
-    expect(SCHEMA_VERSION).toBe(1);
+    expect(SCHEMA_VERSION).toBe(3); // version 1 records are upgraded on read (1 → 2 → 3)
     expect(loadLayouts(store)).toEqual({ scenarios: [old], kept: [] });
   });
   it("a building round-trips through browser storage and through export/import", () => {

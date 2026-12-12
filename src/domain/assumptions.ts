@@ -1,4 +1,5 @@
 import type { Category, DailyTrip, ZoneType } from "./types";
+import { CREW_RESPONSE_S, FIRE } from "./hazards";
 
 // PROTOTYPE ASSUMPTIONS — every number here is a hackathon design heuristic chosen by the team.
 // None of them come from NASA, ESA or any flight-safety standard. These are the defaults; most can be
@@ -11,7 +12,7 @@ export const ASSUMPTIONS = {
   accessibleDoorWidth: 0.9, // m, doors narrower than this get an accessibility warning (ACC-01, M11)
   selfClosingDelay: 3, // s added to a route that starts through a self-closing door (M11)
   walkingSpeed: 1.0, // m/s, unhurried walking pace used for travel-time estimates
-  responseTime: 30, // s, time from alarm until crew start moving (group estimate only)
+  responseTime: CREW_RESPONSE_S, // s, time from alarm until crew start moving (group estimate and drill; hazards.ts)
   exitHeadway: 1.0, // s per person, queueing time through the exit opening (group estimate only)
   evacuationTarget: 120, // s, group evacuation estimate above this is a warning (EGR-06)
   adjacencyDistance: 1.0, // m, zones closer than this (edge to edge) count as neighbours
@@ -42,9 +43,12 @@ export const ASSUMPTIONS = {
     { a: "work", b: "medical", perCrewPerDay: 0.2 },
   ] as DailyTrip[],
   marginFactor: 1.25, // optimizer prefers noise/adjacency gaps of 1.25 × their threshold (soft margin)
-  // "structure" (M9 multi-storey consistency checks) is listed but not scored: max 0, so a single-floor
-  // score is unchanged and structural findings show as findings, not points.
-  categoryMax: { geometry: 25, space: 20, adjacency: 15, noise: 15, egress: 25, structure: 0 } as Record<Category, number>,
+  // SCORE POLICY (P0-1). Every category is scored, including "structure" (storey consistency STR-*, structural
+  // screening, pressure boundaries PRE-*, module geometry MOD-03), so a structural or pressure finding costs points.
+  // Before P0 structure had max 0 and was never scored. The maxima still add up to 100.
+  categoryMax: { geometry: 20, space: 15, adjacency: 10, noise: 10, egress: 25, structure: 20 } as Record<Category, number>,
+  // While the status is UNSAFE (any error finding) the score is capped here, so score and status never disagree.
+  unsafeScoreCap: 49,
   // MULTI-STOREY (M9) — prototype assumptions, not structural or evacuation standards.
   minSlabThickness: 0.2, // m, minimum gap between one floor's clear height and the next floor surface
   // Vertical travel as an equivalent walking distance per metre of height climbed or descended.
@@ -67,9 +71,11 @@ export const ASSUMPTIONS = {
     eventMinutes: 15,
   },
   drill: {
-    stepS: 10, maxMinutes: 120, startHour: 12, fireGrowthS: 90, fireHeatW: 20000, smokeMgS: 50,
-    fireO2KgH: 5.4961832061, extinguishO2KPa: 15, failedDoorExchangeM3s: 0.08,
-    walkingMps: 1, responseS: 10, passagePeoplePerS: 0.65, exitPeoplePerS: 1,
+    // Fire size, smoke and O₂ use come from hazards.ts (FIRE); O₂ use follows the heat by Huggett's rule.
+    // Crew response time is ASSUMPTIONS.responseTime (one value for the audit estimate and the drill).
+    stepS: 10, maxMinutes: 120, startHour: 12, fireGrowthS: 90, fireHeatW: FIRE.heatW, smokeMgS: FIRE.smokeMgS,
+    extinguishO2KPa: 15, failedDoorExchangeM3s: 0.08,
+    walkingMps: 1, passagePeoplePerS: 0.65, exitPeoplePerS: 1,
     temperatureRiseC: 5,
   },
   control: {

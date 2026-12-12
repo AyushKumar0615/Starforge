@@ -74,7 +74,6 @@ function CoverageMap({ project, coverage, onSelect }: { project: HabitatScenario
       })}
     </svg>
     <div className="mc-coverage-key"><span>Observed</span><span>Partial</span><span>Unobserved</span></div>
-    <p className="hint">Modelled room readings only. Coverage indicates data availability.</p>
     <div className="mc-inline">{modules.map((m, i) => <button className="btn small" key={m.id} onClick={() => onSelect(m.id)}>{i + 1}. {m.name || m.kind} · {coverage[m.id].observed}/{coverage[m.id].rooms}</button>)}</div>
   </ConsolePanel>;
 }
@@ -96,6 +95,8 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
   const ls = mission ? mission.state.ls : sandbox.state, h = mission ? habitatFor(mission) : sandbox.habitat;
   const [margin, setMargin] = useState(control.reserveMarginDays);
   const [anomaly, setAnomaly] = useState<string>();
+  // Secondary panels (coverage, telemetry, trends, log, environment, forecast, scenarios) stay one click away.
+  const [more, setMore] = useState(false);
   const [receipt, setReceipt] = useState<{ at: number; key: string }>();
   const [wall, setWall] = useState(0);
   const history = mission ? mission.state.history : sandbox.history;
@@ -175,12 +176,11 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
           <div><dt>Mission elapsed</dt><dd>{mission ? missionClock(seconds) : "No active mission"}</dd></div>
           <div><dt>Duration / crew</dt><dd>{mission?.durationDays ?? project.missionDurationDays} d / {mission?.crew ?? project.crewSize}</dd></div>
           <div><dt>Simulation</dt><dd>{running ? "In progress" : "Paused"}</dd></div>
-          <div><dt>Communications</dt><dd>Unmodelled</dd></div>
-          <div><dt>Data link</dt><dd>Local model</dd></div>
           <div><dt>Latest update</dt><dd>{receipt ? missionClock(drill?.frame.seconds ?? seconds) : "Initial state"}</dd></div>
         </dl>
         <div className="mc-inline"><button className="btn small" disabled={auditing} onClick={onRun}>{auditing ? "Auditing…" : "Run readiness audit"}</button>
-          <button className="btn small" onClick={onPlay}>{running ? "Pause simulation" : "Run simulation"}</button></div>
+          <button className="btn small" onClick={onPlay}>{running ? "Pause simulation" : "Run simulation"}</button>
+          <button className="btn small" aria-expanded={more} onClick={() => setMore((m) => !m)}>{more ? "Fewer panels" : "More panels"}</button></div>
       </ConsolePanel>
       <ConsolePanel title="System health overview" className="mc-system-panel">
         <ul className="mc-systems">{assessed.subsystems.map((system) => <li key={system.id}>
@@ -211,10 +211,10 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
           <button className="btn small" onClick={() => onNavigate("safety")}>Open diagnostic drills</button>
         </div><details><summary>More findings · {assessed.blockers.length} critical / {assessed.warnings.length} warnings</summary>
           <ul className="mc-action-list">{assessed.findings.filter((f) => f.severity !== "info").map((f) => <li key={f.id}><button className="btn small" onClick={() => { setAnomaly(f.id); }}>{f.title}</button></li>)}</ul></details></>
-          : <p className="hint">The panel prioritizes measured issues and audit findings by severity.</p>}
+          : null}
       </ConsolePanel>
     </div>
-    <div className="mc-bottom">
+    {more && <><div className="mc-bottom">
       <CoverageMap project={project} coverage={coverage} onSelect={onSelectModule} />
       <ConsolePanel title="Telemetry & sensing" className="mc-telemetry">
         <div className="mc-meters"><div><strong>{feed.available}/{feed.streams.length}</strong><span>Available channels</span></div><div><strong>{modelledRooms}</strong><span>Rooms observed</span></div></div>
@@ -222,7 +222,6 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
           <div><dt>High priority</dt><dd>{feed.streams.filter((s) => s.priority === "High").length}</dd></div>
           <div><dt>Elevated</dt><dd>{feed.streams.filter((s) => s.priority === "Elevated").length}</dd></div></dl>
         <details><summary>Channel priorities</summary><ul>{feed.streams.map((s) => <li key={s.key}>{s.reading?.label ?? s.key} · {s.priority}</li>)}</ul></details>
-        <p className="hint">Simulated values. Severity changes priority labels. Network bandwidth and physical sensors are unmodelled.</p>
       </ConsolePanel>
       <Trends samples={samples} reference={reference} source={drill ? `Drill · ${draftRoom?.name ?? "Habitat"}` : mission ? "Mission history" : "Sandbox history"} />
       <OperatorLog key={mission?.id ?? project.id} scope={mission?.id ?? project.id} mission={mission} auditAt={audit?.auditedAt} sampleAt={samples.at(-1)?.t} />
@@ -254,7 +253,7 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
         {mission ? <MissionReserves mission={mission} margin={margin} /> : <p className="hint">Open a mission for food, resupply and logistics projections.</p>}
       </ConsolePanel>
       <Scenarios project={project} env={env} target={selectedId ?? undefined} />
-    </div>
+    </div></>}
   </>;
 }
 

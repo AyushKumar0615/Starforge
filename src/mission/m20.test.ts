@@ -50,7 +50,10 @@ describe("M20 fix 1: crew loss no longer freezes the simulation", () => {
 });
 
 describe("M20 fix 2: power and O₂ failures have meaningful impact", () => {
-  const p = singleRun.scenarios.find((s) => s.kind === "power")!, o = singleRun.scenarios.find((s) => s.kind === "o2")!;
+  // Power failure on Mars (24 h store): on the Moon the store is sized for the 14.8-day night (450 h, approved
+  // P0 change), so a 2-day failure is ridden through without shedding (checked below).
+  const marsRun = ok(runStressTest(single, { destination: "mars" }));
+  const p = marsRun.scenarios.find((s) => s.kind === "power")!, o = singleRun.scenarios.find((s) => s.kind === "o2")!;
   it("they run for the longer window", () => {
     expect(windowFor("power")).toBe(STRESS.slowWindowH);
     expect(windowFor("o2")).toBe(STRESS.slowWindowH);
@@ -62,6 +65,11 @@ describe("M20 fix 2: power and O₂ failures have meaningful impact", () => {
     expect(p.impact.end.temp).toBeGreaterThan(30);
     expect(p.response!.score).toBeGreaterThan(p.score);
     expect(p.recommendations.some((t) => /Load shedding switched off/.test(t))).toBe(true);
+  });
+  it("on the Moon the night-sized store rides through the power failure window", () => {
+    const lp = singleRun.scenarios.find((s) => s.kind === "power")!;
+    expect(lp.impact.shed.length).toBe(0);
+    expect(lp.impact.batteryPct).toBeLessThan(0);
   });
   it("unmitigated O₂ generator failure lowers O₂, uses water and projects when O₂ becomes unsafe", () => {
     expect(o.impact.end.o2).toBeLessThan(19.5);

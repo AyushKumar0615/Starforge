@@ -1,4 +1,4 @@
-# ORBITAL — UI architecture and feature-preservation inventory
+# HABITERRA — UI architecture and feature-preservation inventory
 
 This document records the UI audit done before the simplification pass, the workspace structure it
 introduced, where every existing feature now lives, and the design tokens the stylesheet is built on.

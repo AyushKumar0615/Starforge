@@ -4,12 +4,12 @@
 // so switching never cancels a search, a generation or a running simulation.
 import { useRef, useState } from "react";
 
-export type Tab = "inspect" | "audit" | "optimize" | "safety" | "emergency" | "life" | "mission" | "design" | "reports";
+export type Tab = "inspect" | "audit" | "optimize" | "safety" | "emergency" | "life" | "mission" | "design" | "reports" | "site";
 export type Workspace = "overview" | "designer" | "intelligence" | "reports" | "twin" | "safety" | "emergency" | "life" | "missionsim";
 export type WorkspaceGroup = "Mission" | "Engineering";
 
-export const DESIGNER_TABS = ["inspect", "audit", "optimize"] as const satisfies readonly Tab[];
-export const TAB_LABEL: Record<Tab, string> = { inspect: "Properties", audit: "Validation", optimize: "Optimize", safety: "Safety", emergency: "Emergency", life: "Life support", mission: "Mission ops", design: "Design", reports: "Reports" };
+export const DESIGNER_TABS = ["inspect", "audit", "optimize", "site"] as const satisfies readonly Tab[];
+export const TAB_LABEL: Record<Tab, string> = { inspect: "Properties", audit: "Validation", optimize: "Optimize", safety: "Safety", emergency: "Emergency", life: "Life support", mission: "Mission ops", design: "Design", reports: "Reports", site: "Site" };
 
 export type WorkspaceInfo = { id: Workspace; group: WorkspaceGroup; label: string; short: string; hint: string; icon: string };
 export const WORKSPACES: WorkspaceInfo[] = [

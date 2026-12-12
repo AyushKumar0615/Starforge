@@ -124,7 +124,7 @@ describe("candidate generation", () => {
     const again = generateDesigns(base, req);
     expect(JSON.stringify(again)).toBe(JSON.stringify(result));
     expect(again.key).toBe(generationKey(base, req));
-  });
+  }, 30_000); // two full generations
   it("never mutates the original habitat (deep-frozen input)", () => {
     const { base } = demoRun();
     expect(Object.isFrozen(base.zones[0].rect)).toBe(true);

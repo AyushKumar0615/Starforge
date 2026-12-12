@@ -12,13 +12,13 @@ const entry = (import.meta.glob("../styles.css", { query: "?raw", import: "defau
 
 describe("design system: stylesheets use tokens", () => {
   it("the stylesheet text is really loaded (guards against Vitest's empty CSS stubs)", () => {
-    expect(sheets.length).toBe(7);
+    expect(sheets.length).toBe(8);
     for (const { f, css } of sheets) expect(css.length, f).toBeGreaterThan(200);
   });
 
   it("the entry imports every layer in cascade order", () => {
     const order = [...entry.matchAll(/@import "\.\/styles\/([a-z]+)\.css"/g)].map((m) => m[1]);
-    expect(order).toEqual(["tokens", "base", "controls", "components", "shell", "workspaces", "responsive"]);
+    expect(order).toEqual(["tokens", "base", "controls", "components", "shell", "workspaces", "habiterra", "responsive"]);
     expect(sheets.map((s) => s.f).sort()).toEqual(order.map((o) => `${o}.css`).sort());
   });
 

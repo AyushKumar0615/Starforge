@@ -1,3 +1,4 @@
+import { downloadText } from "../report/output";
 import { useEffect, useState } from "react";
 import { floorsOf } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
@@ -17,11 +18,7 @@ import { SYSTEM_LABEL, SYSTEMS } from "../sim/lifeSupport";
 // M21: `snapshot` = the active thresholds a new mission keeps (limits, evacuation timing); absent = defaults.
 type Props = { snapshot?: { limits?: LifeLimits; evacuation?: Evacuation }; hidden?: boolean; mission: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void; onLocate?: (zoneId: string) => void };
 // Saves a text file locally (no upload anywhere).
-function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = (name: string, text: string, type: string) => downloadText(name, text, type);
 const fileName = (n: string, ext: string) => `${n.replace(/[^\w-]+/g, "_").slice(0, 60) || "mission"}-report.${ext}`;
 const BADGE = { nominal: "safe", caution: "caution", unsafe: "unsafe" } as const;
 const SPEED_LABEL: Record<number, string> = { 60: "1 min/s", 600: "10 min/s", 3600: "1 h/s", 21600: "6 h/s", 86400: "1 day/s" };
@@ -72,7 +69,7 @@ export function MissionPanel({ snapshot, hidden, mission: M, layout, onOpenLayou
               <label className="field"><span className="field-label">… after (hours of operations)</span><input type="number" min={0} max={form.durationDays * 24} value={form.atHour} disabled={form.kind === "none"} onChange={(e) => setForm({ ...form, atHour: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>
             </div>
             <fieldset className="m-ops">
-              <legend><label className="toggle"><input type="checkbox" checked={form.ops} onChange={(e) => setForm({ ...form, ops: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Crew operations model (M14)</label></legend>
+              <legend><label className="toggle"><input type="checkbox" checked={form.ops} onChange={(e) => setForm({ ...form, ops: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Crew operations model</label></legend>
               {form.ops ? <>
                 <div className="row2">
                   <label className="field"><span className="field-label">Crew schedule</span><select value={form.shifts} onChange={(e) => setForm({ ...form, shifts: e.target.value as "single" | "staggered" })}><option value="staggered">Two groups, 2 h apart</option><option value="single">One shift</option></select></label>
@@ -80,13 +77,13 @@ export function MissionPanel({ snapshot, hidden, mission: M, layout, onOpenLayou
                 </div>
                 <div className="row2">
                   <label className="field"><span className="field-label">Spare repair kits</span><input type="number" min={0} max={50} value={form.spares} onChange={(e) => setForm({ ...form, spares: Math.max(0, Math.min(50, Math.round(Number(e.target.value) || 0))) })} /></label>
-                  <label className="toggle"><input type="checkbox" checked={form.failures} onChange={(e) => setForm({ ...form, failures: e.target.checked })} /> Random equipment failures (seeded, MTBF {MISSION.ops.mtbfDays} d per system)</label>
+                  <label className="toggle" title={`Random equipment failures (seeded, MTBF ${MISSION.ops.mtbfDays} d per system)`}><input type="checkbox" checked={form.failures} onChange={(e) => setForm({ ...form, failures: e.target.checked })} /> Random failures</label>
                 </div>
-                <label className="toggle"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)</label>
-                <label className="toggle"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere (M15): air, pressure, temperature and contaminants per room, ventilation between rooms, isolation</label>
-                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics (M18): breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments; evacuation takes each person's route time (M20)</label>}
-                <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the M13 model (one aggregate crew).</p>
-              </> : <p className="hint">M13 model: one aggregate crew, fixed repair times.</p>}
+                <label className="toggle" title="Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Crew self-repair</label>
+                <label className="toggle" title="Room-level atmosphere: air, pressure, temperature and contaminants per room, ventilation between rooms, isolation"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere</label>
+                {form.spatial && <label className="toggle" title="Room physics: breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics</label>}
+                <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the simple model (one aggregate crew).</p>
+              </> : <p className="hint">Simple model: one aggregate crew, fixed repair times.</p>}
             </fieldset>
             <p className="hint">Uses a snapshot of the current layout “{layout.name}” ({floorsOf(layout).length} storey(s)). The mission keeps its own copy; later layout edits do not change it.</p>
             <button className="btn primary small" type="submit">Create mission</button>
@@ -335,7 +332,7 @@ function Experiments({ M, rooms }: { M: MissionRunner; rooms: RoomState[] }) {
   const airlocks = rooms.filter((r) => r.kind === "airlock");
   return (
     <>
-      <h3>Experiments <span className="hint">(same simulation as the dashboard and 3D view{physics ? "" : "; M15 model: create a mission with Room physics for breach sizes and airlocks"})</span></h3>
+      <h3>Experiments <span className="hint">(same simulation as the dashboard and 3D view{physics ? "" : "; basic room model: create a mission with Room physics for breach sizes and airlocks"})</span></h3>
       <div className="m-actions" role="group" aria-label="Life-support experiments">
         <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("fans")} aria-pressed={!on("fans")} onClick={() => run(on("fans") ? "Ventilation off" : "Ventilation on", { type: "toggle", system: "fans" })}>{on("fans") ? "Disable ventilation" : "Restore ventilation"}</button>
         <button className="btn small" disabled={!running || !!(ls.failed ?? []).includes("scrubber")} aria-pressed={!on("scrubber")} onClick={() => run(on("scrubber") ? "CO₂ scrubber off" : "CO₂ scrubber on", { type: "toggle", system: "scrubber" })}>{on("scrubber") ? "Disable CO₂ scrubber" : "Restore CO₂ scrubber"}</button>
@@ -390,7 +387,7 @@ function Logistics({ M }: { M: MissionRunner }) {
         <label className="field"><span className="field-label">Water priority</span><select value={al.water} disabled={s.outcome !== "running"} onChange={(e) => set({ water: e.target.value as Alloc["water"] })}><option value="oxygen">O₂ generation first</option><option value="crew">Keep 3 days for the crew</option></select></label>
         <label className="field"><span className="field-label">Power priority (load shedding)</span><select value={al.power} disabled={s.outcome !== "running"} onChange={(e) => set({ power: e.target.value as Alloc["power"] })}><option value="air">Protect air (shed thermal early)</option><option value="thermal">Protect temperature</option></select></label>
       </div>
-      <label className="toggle"><input type="checkbox" checked={al.ration < 1} disabled={s.outcome !== "running"} onChange={(e) => set({ ration: e.target.checked ? 0.75 : 1 })} /> Ration food to 75 % (stretches food; awake crew tire faster, simulated)</label>
+      <label className="toggle" title="Ration food to 75 % (stretches food; awake crew tire faster, simulated)"><input type="checkbox" checked={al.ration < 1} disabled={s.outcome !== "running"} onChange={(e) => set({ ration: e.target.checked ? 0.75 : 1 })} /> Ration food (75 %)</label>
       {s.stats?.perCrew && Object.keys(s.stats.perCrew).length > 0 && (
         <details className="m-percrew"><summary>Consumption per crew member (so far)</summary>
           <table className="lib-table"><thead><tr><th>Crew member</th><th>Food kg</th><th>Water kg</th><th>O₂ kg</th></tr></thead>

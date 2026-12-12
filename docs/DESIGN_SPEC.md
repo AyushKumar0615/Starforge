@@ -6,7 +6,7 @@ Mission-control engineering workstation: precise, calm, modern, credible, and ea
 
 ## Main screen layout
 
-1. **Top bar:** ORBITAL identity, current scenario, save status, audit action.
+1. **Top bar:** HABITERRA identity (◎ mark, name, tagline "Designing Humanity Beyond Earth"), current scenario, save status, audit action.
 2. **Left panel:** scenario inputs and zone palette.
 3. **Center:** large 2D habitat canvas with grid, scale, zones, exit, and route overlay.
 4. **Right panel:** audit status, score, findings, recommendations.

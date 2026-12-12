@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { allZones } from "../domain/building";
 import { modulesOf } from "../domain/modules";
 import { categoryOf, compareEmergency } from "../safety/resilience";
@@ -6,6 +6,7 @@ import type { structuralSafety } from "../domain/structuralSafety";
 import type { AuditResult, Finding, HabitatScenario, Point, SafetyCategory, Severity } from "../domain/types";
 import { FindingItem, formatNumber as format, severityLabel } from "./safety/FindingItem";
 import type { pressureSafety } from "../sim/pressureSafety";
+import { ASSUMPTIONS } from "../domain/assumptions";
 import { NumberField } from "./NumberField";
 
 export type SafetyComparison = ReturnType<typeof compareEmergency>;
@@ -25,9 +26,10 @@ type Props = {
   /** Structural and pressure results, computed once by the application for the safety panel and the inspector. */
   engineering: { structure: ReturnType<typeof structuralSafety>; pressure: ReturnType<typeof pressureSafety> };
   onSupports: (supports: Point[] | undefined) => void;
+  extra?: ReactNode; // M19–M21: thresholds and stress tests, rendered at the end
 };
 
-export function SafetyPanel({ project, view, moduleId, floorId, result, stale, running, onRun, onFinding, onEmergency, onSupports, engineering }: Props) {
+export function SafetyPanel({ project, view, moduleId, floorId, result, stale, running, onRun, onFinding, onEmergency, onSupports, engineering, extra }: Props) {
   const [severity, setSeverity] = useState<Severity | "all">("all");
   const [category, setCategory] = useState<SafetyCategory | "all">("all");
   const modules = modulesOf(project);
@@ -58,7 +60,7 @@ export function SafetyPanel({ project, view, moduleId, floorId, result, stale, r
         {categories.map((c) => <button className="btn small" key={c} onClick={() => setCategory(category === c ? "all" : c)} aria-pressed={category === c}>{c}{result ? ` · ${findings.filter((f) => categoryOf(f) === c).length}` : ""}</button>)}
       </div>
       <p className="hint">Summary totals include all layout-audit findings. The filters below show safety-related findings.</p>
-      <p className="hint">Layout score {result ? `${result.score}/100` : "pending"}. Existing rule weights determine the score. New structural, pressure and scenario findings can change safety status and contribute zero points.</p>
+      <p className="hint">Layout score {result ? `${result.score}/100` : "pending"}. Structural, pressure and module findings cost points in the Structure & pressure category, and the score is capped at {ASSUMPTIONS.unsafeScoreCap} while the status is unsafe. Emergency simulation results change the scenario status, not the layout score.</p>
     </section>
 
     <details className="disclosure" open={!!result && findings.length > 0}>
@@ -109,5 +111,6 @@ export function SafetyPanel({ project, view, moduleId, floorId, result, stale, r
       <p className="hint">Emergency comparisons and timed drills (fire, pressure loss, blocked exits, failed passages and doors, power loss) are in <b>Emergency Simulation</b>.</p>
       {onEmergency && <button className="btn small" onClick={onEmergency}>Open Emergency Simulation</button>}
     </section>
+    {extra}
   </aside>;
 }

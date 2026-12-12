@@ -7,6 +7,7 @@ import { round } from "../domain/geometry";
 import type { HabitatScenario, HabitatZone, Point, Rect, Route, VerticalConnection } from "../domain/types";
 import { sameRect } from "../undo";
 import { ZONE_META } from "../zoneMeta";
+import { HullOverlay } from "./HullOverlay";
 
 type Props = {
   assumptions?: Assumptions; // M21: active thresholds (exit keep-clear depth)
@@ -128,6 +129,7 @@ export function HabitatCanvas({ assumptions, passages = [], onSelectPassage, sce
       {ticks}
       <text x={W + 0.15} y={-0.35} className="tick">m</text>
       {boundary("boundary")}
+      <HullOverlay scenario={scenario} />
 
       {scenario.exits.map((e) => {
         const c = exitClearance(e, W, L, assumptions, shape); // M24 merge: active thresholds (M21) and the hull shape

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { unscoredFindings } from "../domain/audit";
+import { cachedAudit } from "../audit/auditCache";
 import { useModalDialog } from "../ui/useModalDialog";
 import { DialogHeader, TableWrap } from "../ui/primitives";
 import { download } from "../ui/download";
-import { auditBuilding } from "../safety/buildingAudit";
+import { unscoredFindings } from "../domain/audit";
 import { LIMITS } from "../domain/validate";
 import { newId } from "../scenarioOps";
 import { exportFileName, exportJson, MAX_IMPORT_BYTES, parseImport } from "../transfer";
@@ -51,7 +51,8 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
   };
   useEffect(() => setCompare((c) => c.filter((id) => layouts.some((l) => l.id === id))), [layouts]);
 
-  const results = useMemo(() => new Map(layouts.map((l) => [l.id, auditBuilding(l)])), [layouts]);
+  // Reused for unchanged layouts instead of re-auditing every saved layout on each change (audit/auditCache.ts).
+  const results = useMemo(() => new Map(layouts.map((l) => [l.id, cachedAudit(l)])), [layouts]);
   const toggle = (id: string) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id].slice(-2)));
   const pair = compare.map((id) => layouts.find((l) => l.id === id)!).filter(Boolean);
 
@@ -61,7 +62,7 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
       <div className="lib-tools">
         <button className="btn small" onClick={() => fileRef.current?.click()}>Import JSON…</button>
         <button className="btn small" onClick={() => doExport(layouts)} disabled={!layouts.length}>Export all ({layouts.length})</button>
-        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => doImport(e.target.files?.[0])} aria-label="Choose an ORBITAL JSON file to import" />
+        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => doImport(e.target.files?.[0])} aria-label="Choose a HABITERRA layout JSON file to import" />
       </div>
       <div role="status" aria-live="polite">
         {msg && (

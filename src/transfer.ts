@@ -1,7 +1,8 @@
 import type { HabitatScenario } from "./domain/types";
 import { scenarioProblems, withSuffix } from "./domain/validate";
-import { SCHEMA_VERSION } from "./storage";
+import { isNewerSchema, OLDEST_SCHEMA, SCHEMA_VERSION, upgradeScenarios } from "./storage";
 
+// File format id, kept from the ORBITAL era so existing exported files still import. Do not rename.
 export const FILE_FORMAT = "orbital-layouts";
 export const MAX_IMPORT_BYTES = 5_000_000;
 const MAX_LAYOUTS = 500;
@@ -15,9 +16,9 @@ export function exportJson(scenarios: HabitatScenario[], now = new Date()): stri
 
 export function exportFileName(scenarios: HabitatScenario[], now = new Date()): string {
   const day = now.toISOString().slice(0, 10);
-  if (scenarios.length !== 1) return `orbital-layouts-${day}.json`;
+  if (scenarios.length !== 1) return `habiterra-layouts-${day}.json`;
   const slug = scenarios[0].name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "layout";
-  return `orbital-${slug}-${day}.json`;
+  return `habiterra-${slug}-${day}.json`;
 }
 
 export type ImportResult =
@@ -39,10 +40,18 @@ export function parseImport(text: string, existing: HabitatScenario[], newId: ()
   let data: any;
   try { data = JSON.parse(text); } catch { return { ok: false, error: "The file is not valid JSON." }; }
   if (typeof data !== "object" || data === null || Array.isArray(data) || data.format !== FILE_FORMAT)
-    return { ok: false, error: "This is not an ORBITAL layout file (missing \"format\": \"orbital-layouts\")." };
-  if (data.schemaVersion !== SCHEMA_VERSION)
-    return { ok: false, error: `Unsupported schema version ${JSON.stringify(data.schemaVersion)}. This version of ORBITAL reads version ${SCHEMA_VERSION}.` };
-  if (!Array.isArray(data.scenarios) || data.scenarios.length === 0) return { ok: false, error: "The file contains no layouts." };
+    return { ok: false, error: "This is not a HABITERRA layout file (missing \"format\": \"orbital-layouts\")." };
+  if (isNewerSchema(data.schemaVersion))
+    return { ok: false, error: `This file was made by a newer version of HABITERRA (format version ${data.schemaVersion}). This version reads versions ${OLDEST_SCHEMA}–${SCHEMA_VERSION}; nothing was imported.` };
+  if (!Array.isArray(data.scenarios) || data.scenarios.length === 0) {
+    if (upgradeScenarios(data.schemaVersion, []) === null)
+      return { ok: false, error: `Unsupported schema version ${JSON.stringify(data.schemaVersion)}. This version of HABITERRA reads versions ${OLDEST_SCHEMA}–${SCHEMA_VERSION}.` };
+    return { ok: false, error: "The file contains no layouts." };
+  }
+  // M23: older files are upgraded step by step (storage.upgradeScenarios) before validation.
+  const upgraded = upgradeScenarios(data.schemaVersion, data.scenarios);
+  if (!upgraded) return { ok: false, error: `Unsupported schema version ${JSON.stringify(data.schemaVersion)}. This version of HABITERRA reads versions ${OLDEST_SCHEMA}–${SCHEMA_VERSION}.` };
+  data = { ...data, scenarios: upgraded };
   if (data.scenarios.length > MAX_LAYOUTS) return { ok: false, error: `The file has ${data.scenarios.length} layouts; the limit is ${MAX_LAYOUTS}.` };
 
   const fileIds = new Set<string>();

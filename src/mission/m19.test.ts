@@ -68,7 +68,9 @@ describe("M19 scenarios and scores", () => {
     expect(f.affected.length).toBeGreaterThan(0);
   });
   it("power and O₂ failures report resource impact (battery drawn down, water used by the O₂ scenario)", () => {
-    const p = deckRun.scenarios.find((s) => s.kind === "power")!, o = deckRun.scenarios.find((s) => s.kind === "o2")!;
+    // On Mars (24 h store); the lunar store is sized for the 14.8-day night and rides through the window.
+    const mars = ok(runStressTest(deck, { destination: "mars" }));
+    const p = mars.scenarios.find((s) => s.kind === "power")!, o = mars.scenarios.find((s) => s.kind === "o2")!;
     expect(p.impact.batteryPct).toBeLessThan(0);
     expect(o.impact.waterKg).toBeLessThan(p.impact.waterKg); // the O₂ scenario dumps contaminated water
     expect(p.impact.recoveredH).toBeNull(); // M20: the baseline is unmitigated (nobody repairs)

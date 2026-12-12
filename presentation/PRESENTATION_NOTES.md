@@ -1,5 +1,7 @@
 # ORBITAL — StarForge 2026 Round 1 presentation notes
 
+> The project is now named **HABITERRA** (Designing Humanity Beyond Earth). This deck was submitted for Round 1 under the former name, ORBITAL, and is kept unchanged as a historical record. Later decks should use the HABITERRA name, the ◎ mark in `public/favicon.svg` and the tagline.
+
 Team Vincitore · Team leader Ayush · Software track · Problem statement SW-4 (Habitat Layout Creator)
 
 Files in this folder:

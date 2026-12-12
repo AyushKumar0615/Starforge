@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ASSUMPTIONS } from "./domain/assumptions";
 import { auditInputKey } from "./domain/audit";
-import { allZones, floorsOf } from "./domain/building";
 import { auditBuilding } from "./safety/buildingAudit";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import { advanceMission, applyAction, createMission, missionStatus, opsStart, roomStates, type MissionAction, type ScenarioKind } from "./mission/mission";
 import { missionProblems } from "./mission/missionStore";
-import { buildAuditReport, roomRisks } from "./report/auditReport";
-import { reportMarkdown } from "./report/markdown";
-import { reportPdf } from "./report/pdf";
+import { auditReportMarkdown, buildAuditReport, thresholdsForReport } from "./report/habitatReport";
 import { DEFAULT_THRESHOLDS, FIELDS, setPath, store, toAssumptions, validateThresholds } from "./thresholds";
 
 // M23 INTEGRATION AND REGRESSION (docs/M23_INTEGRATION.md).
@@ -46,7 +42,8 @@ describe("regressions found in the M23 sweep", () => {
       if (validateThresholds(t).errors.length) continue; // an invalid set cannot be saved
       const a = toAssumptions(t), audit = auditBuilding(single, a, NOW);
       expect(hasNaN(audit), f.path).toBe(false);
-      expect(reportMarkdown(buildAuditReport({ layout: single, audit, assumptions: a, thresholds: t, auditStale: false, generatedAt: T })), f.path).not.toMatch(/NaN|undefined/);
+      const json = JSON.stringify(single);
+      expect(auditReportMarkdown(buildAuditReport({ audit, auditedJson: json, currentJson: json, appVersion: "t", thresholds: thresholdsForReport(t) }), { embedPlans: false }), f.path).not.toMatch(/NaN|undefined/);
       n++;
     }
     expect(n).toBeGreaterThan(40);
@@ -72,21 +69,3 @@ describe("emergency scenarios × sites × actions (M18 model) stay finite and st
   }, 120000);
 });
 
-describe("report plan drawing (addresses an M22 limitation)", () => {
-  const audit = auditBuilding(deck, ASSUMPTIONS, NOW), r = buildAuditReport({ layout: deck, audit, assumptions: ASSUMPTIONS, thresholds: DEFAULT_THRESHOLDS, auditStale: false, generatedAt: T });
-  const plans = r.sections.flatMap((s) => s.blocks).filter((b) => b.kind === "plan");
-  it("one plan per storey, every room drawn with its report risk, exits on the ground deck only", () => {
-    expect(plans).toHaveLength(floorsOf(deck).length);
-    const risk = new Map(roomRisks(deck, audit, ASSUMPTIONS).map((k) => [k.zoneId, k.risk]));
-    const drawn = plans.flatMap((p) => (p.kind === "plan" ? p.rooms : []));
-    expect(drawn).toHaveLength(allZones(deck).length);
-    expect(drawn.filter((d) => d.risk === "unsafe").length).toBe([...risk.values()].filter((v) => v === "unsafe").length);
-    expect(plans.map((p) => (p.kind === "plan" ? p.exits.length : 0))).toEqual([deck.exits.length, 0, 0]);
-  });
-  it("the PDF draws it and the Markdown points to it", () => {
-    let s = ""; for (const b of reportPdf(r)) s += String.fromCharCode(b);
-    expect(s).toMatch(/0\.96 0\.7 0\.7 rg .* re B/); // an Unsafe room filled and outlined
-    expect(s).toMatch(/0\.2 0\.65 0\.35 rg .* re f/); // the exit
-    expect(reportMarkdown(r)).toMatch(/_Plan of Ground deck: .*\(drawing in the PDF version\)_/);
-  });
-});

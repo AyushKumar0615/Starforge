@@ -1,5 +1,6 @@
 import { blocksDoor, radialAngle } from "../domain/envelope";
 import { doorSegment, exitWall, roomDoors } from "../domain/egress";
+import { bulkheads, ceilingAt, isRound, type Hull } from "../domain/hull";
 import type { HabitatScenario, Rect, Side } from "../domain/types";
 import { ZONE_META } from "../zoneMeta";
 import { rectToBox, toScene, type Box } from "./coords";
@@ -77,7 +78,9 @@ export function subtract(r: Rect, holes: Rect[]): Rect[] {
 // storey above (no roof drawn there); hullHeight: hull walls up to the next storey's slab; spawnNear: start
 // point for the walkthrough on a storey without an exterior exit (a stair landing).
 type Habitat = HabitatScenario["habitat"];
-export type StoreyOptions = { frame?: Habitat; slabHoles?: Rect[]; roofHoles?: Rect[]; roofCover?: Rect[]; hullHeight?: number; spawnNear?: Rect };
+// hull / elevation: a curved pressure shell (drawn by hullScene.ts) replaces the box hull, roof and columns;
+// room walls are lowered where the shell comes down. elevation = this storey's floor above the ground floor.
+export type StoreyOptions = { frame?: Habitat; slabHoles?: Rect[]; roofHoles?: Rect[]; roofCover?: Rect[]; hullHeight?: number; spawnNear?: Rect; hull?: Hull; elevation?: number };
 
 export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWallSettings(s), opt: StoreyOptions = {}): Structure {
   const h = s.habitat, { width: W, length: L, clearHeight: H } = h;
@@ -91,12 +94,23 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
   const wallH = Math.min(Math.max(ws.wallHeight, 1), H);
   const doorH = Math.min(ws.doorHeight, wallH);
   const t = Math.min(Math.max(ws.wallThickness, 0.04), 0.3);
+  const hull = opt.hull ?? s.hull, elev = opt.elevation ?? 0;
+  // Headroom under a curved shell along a line on this storey (min of samples); Infinity without a hull.
+  const headAlong = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    if (!hull) return Infinity;
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.25));
+    let m = Infinity;
+    for (let i = 0; i <= n; i++) m = Math.min(m, ceilingAt(hull, frame.width, frame.length, { x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }) - elev);
+    return m;
+  };
 
   if (h.shape === "cylinder") {
     const radius = W / 2;
     const outer = { x: -T, y: -T, width: W + 2 * T, length: L + 2 * T };
-    add({ layer: "floor", mat: "slab", box: box(outer, -HULL.slab, HULL.slab), color: "#3b4558", disk: true, holes: opt.slabHoles });
-    if (!opt.roofCover?.length) add({ layer: "roof", mat: "hull", box: box(outer, hullH, HULL.roof), color: "#aeb9cc", disk: true, holes: opt.roofHoles });
+    // A dome or inflatable shell over the circular footprint (hullScene.ts) draws its own deck, wall and roof.
+    const shell = !!hull;
+    if (!shell) add({ layer: "floor", mat: "slab", box: box(outer, -HULL.slab, HULL.slab), color: "#3b4558", disk: true, holes: opt.slabHoles });
+    if (!shell && !opt.roofCover?.length) add({ layer: "roof", mat: "hull", box: box(outer, hullH, HULL.roof), color: "#aeb9cc", disk: true, holes: opt.roofHoles });
     const openings = s.exits.map((e) => {
       const angle = (radialAngle(h, e.position) + Math.PI * 2) % (Math.PI * 2);
       const half = Math.asin(Math.min(1, e.width / W));
@@ -114,7 +128,7 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       const from = edges[i - 1], to = edges[i], mid = (from + to) / 2;
       const opening = openings.find((o) => Math.abs(delta(mid, o.angle)) < o.half);
       const sill = opening ? Math.min(H, opening.e.height ?? doorH) : 0;
-      segment("shell", "hull", mid, (radius + T) * (to - from) + 0.002, sill, hullH - sill, "#c4cede");
+      if (!shell) segment("shell", "hull", mid, (radius + T) * (to - from) + 0.002, sill, hullH - sill, "#c4cede");
     }
     for (const { angle, e } of openings) {
       const height = Math.min(H, e.height ?? doorH);
@@ -124,7 +138,10 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
     }
   } else {
   // Floor slab (with thickness) under the habitat and its hull, top at y = 0.
-  for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, opt.slabHoles ?? [])) add({ layer: "floor", mat: "slab", box: box(r, -HULL.slab, HULL.slab), color: "#3b4558" });
+  // A round hull's deck is a disc drawn by hullScene.ts.
+  if (hull && isRound(hull)) {
+    /* no box slab */
+  } else for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, opt.slabHoles ?? [])) add({ layer: "floor", mat: "slab", box: box(r, -HULL.slab, HULL.slab), color: "#3b4558" });
 
   // Hull walls (outside the floor), with the exit opening (and a lintel above it) and window openings.
   const whole: Rect = { x: 0, y: 0, width: W, length: L };
@@ -134,6 +151,16 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       const offset = horiz(side) ? e.position.x : e.position.y;
       return { e, gap: [offset - e.width / 2, offset + e.width / 2] as [number, number] };
     });
+    if (hull) {
+      // Curved hull: only the exit thresholds and their signs here; the shell itself is drawn by hullScene.ts.
+      for (const { e, gap: exitGap } of exits) {
+        const color = blocksDoor(e.state) ? "#fb7185" : e.kind === "airlock" ? "#c084fc" : "#34d399";
+        add({ layer: "doors", mat: "exit", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), 0, 0.04), color, side });
+        const sign = sideStrip(whole, side, (exitGap[0] + exitGap[1]) / 2 - 0.3, (exitGap[0] + exitGap[1]) / 2 + 0.3, 0.04);
+        add({ layer: "lighting", mat: "exit", box: box(sign, Math.min(Math.min(H, e.height ?? doorH) + 0.08, H - 0.2), 0.16), color, side, label: e.emergency === false ? "Entrance" : "Emergency exit" });
+      }
+      continue;
+    }
     const windows: [number, number][] = [];
     const head = Math.min(HULL.windowHead, H - 0.3);
     if (ws.windows && head - HULL.sill >= 0.7)
@@ -169,12 +196,12 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       add({ layer: "lighting", mat: "exit", box: box(sign, Math.min(doorH + 0.08, H - 0.2), 0.16), color, side, label: e.emergency === false ? "Entrance" : "Emergency exit", exitId: e.id });
     }
   }
-  // Roof and corner columns.
-  for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, [...(opt.roofHoles ?? []), ...(opt.roofCover ?? [])])) add({ layer: "roof", mat: "hull", box: box(r, hullH, HULL.roof), color: "#aeb9cc" });
+  // Roof and corner columns (box hull only).
+  if (!hull) for (const r of subtract({ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, [...(opt.roofHoles ?? []), ...(opt.roofCover ?? [])])) add({ layer: "roof", mat: "hull", box: box(r, hullH, HULL.roof), color: "#aeb9cc" });
   const c = HULL.column;
-  for (const [x, y] of [[-T, -T], [W + T - c, -T], [-T, L + T - c], [W + T - c, L + T - c]]) add({ layer: "structure", mat: "metal", box: box({ x: x - 0.05, y: y - 0.05, width: c, length: c }, -HULL.slab, hullH + HULL.slab + HULL.roof), color: "#8c9ab0", collide: true, label: "Corner column" });
+  if (!hull) for (const [x, y] of [[-T, -T], [W + T - c, -T], [-T, L + T - c], [W + T - c, L + T - c]]) add({ layer: "structure", mat: "metal", box: box({ x: x - 0.05, y: y - 0.05, width: c, length: c }, -HULL.slab, hullH + HULL.slab + HULL.roof), color: "#8c9ab0", collide: true, label: "Corner column" });
   // Floor beams under the slab every 3 m (not under openings).
-  for (let x = HULL.beamSpacing; x < W; x += HULL.beamSpacing)
+  if (!hull) for (let x = HULL.beamSpacing; x < W; x += HULL.beamSpacing)
     for (const r of subtract({ x: x - HULL.beam / 2, y: -T, width: HULL.beam, length: L + 2 * T }, opt.slabHoles ?? []))
       add({ layer: "structure", mat: "metal", box: box(r, -HULL.slab - HULL.beamDepth, HULL.beamDepth), color: "#6b7a90", label: "Floor beam" });
 
@@ -184,14 +211,23 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
   for (const z of s.zones) {
     const r = z.rect, tint = ZONE_META[z.type].color;
     add({ layer: "floor", mat: "floor", box: box(r, 0, 0.012), color: tint, zoneId: z.id });
-
+    // Under a curved hull each wall is only as tall as the headroom along it (never below 0.6 m).
+    const sideH = (side: Side) => {
+      const a = side === "east" ? { x: r.x + r.width, y: r.y } : { x: r.x, y: side === "south" ? r.y + r.length : r.y };
+      const b = side === "west" ? { x: r.x, y: r.y + r.length } : side === "north" ? { x: r.x + r.width, y: r.y } : { x: r.x + r.width, y: r.y + r.length };
+      return Math.min(wallH, Math.max(0.6, headAlong(a, b) - 0.05));
+    };
+    const roomH = Math.min(...SIDES.map(sideH));
     for (const side of SIDES) {
+      const wallH = sideH(side);
       const start = horiz(side) ? r.x : r.y, end = horiz(side) ? r.x + r.width : r.y + r.length;
       const openings = roomDoors(z).filter((door) => door.side === side).map((door) => {
         const seg = doorSegment(r, door);
         return { door, gap: (horiz(side) ? [seg[0].x, seg[1].x] : [seg[0].y, seg[1].y]) as [number, number] };
       });
       for (const [a, b] of cut(start, end, openings.map(({ gap }) => gap))) add({ layer: "walls", mat: "wall", box: box(sideStrip(r, side, a, b, t), 0, wallH), color: "#dfe5ee", zoneId: z.id, side, collide: true });
+      // Colour band along the top of each room wall in the room type's colour (matches the 2D plan at a glance).
+      add({ layer: "structure", mat: "trim", box: box(sideStrip(r, side, start, end, t + 0.01), wallH - 0.08, 0.06), color: tint, zoneId: z.id, side, label: "Room colour band" });
       for (const { door, gap } of openings) {
         const doorH = Math.min(wallH, door.height ?? ws.doorHeight);
         if (wallH - doorH > 0.01) add({ layer: "walls", mat: "wall", box: box(sideStrip(r, side, gap[0], gap[1], t), doorH, wallH - doorH), color: "#dfe5ee", zoneId: z.id, side });
@@ -210,14 +246,15 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
         }
       }
     }
-    add({ layer: "ceilings", mat: "wall", box: box({ x: r.x + t, y: r.y + t, width: r.width - 2 * t, length: r.length - 2 * t }, wallH - 0.04, 0.04), color: "#eef2f7", zoneId: z.id });
+    add({ layer: "ceilings", mat: "wall", box: box({ x: r.x + t, y: r.y + t, width: r.width - 2 * t, length: r.length - 2 * t }, roomH - 0.04, 0.04), color: "#eef2f7", zoneId: z.id });
     const lw = Math.min(1.2, r.width * 0.4), ll = Math.min(1.2, r.length * 0.4);
-    add({ layer: "ceilings", mat: "light", box: box({ x: r.x + r.width / 2 - lw / 2, y: r.y + r.length / 2 - ll / 2, width: lw, length: ll }, wallH - 0.07, 0.03), color: "#fff6e6", zoneId: z.id });
-    parts.push(...placeFurniture(z, { wallThickness: t, wallHeight: wallH, doorHeight: doorH }).map((p) => ({ ...p, box: box(p.rect, p.y0, p.height) })) as Part[]);
+    add({ layer: "ceilings", mat: "light", box: box({ x: r.x + r.width / 2 - lw / 2, y: r.y + r.length / 2 - ll / 2, width: lw, length: ll }, roomH - 0.07, 0.03), color: "#fff6e6", zoneId: z.id });
+    parts.push(...placeFurniture(z, { wallThickness: t, wallHeight: roomH, doorHeight: Math.min(doorH, roomH) }).map((p) => ({ ...p, box: box(p.rect, p.y0, p.height) })) as Part[]);
   }
 
   // Colliders: footprints of everything solid at walking height (walls, hull below windows, glass, frames, furniture).
   const colliders: Collider[] = parts.filter((p) => p.collide).map((p) => ({ minX: p.box.centre.x - p.box.size.x / 2, maxX: p.box.centre.x + p.box.size.x / 2, minZ: p.box.centre.z - p.box.size.z / 2, maxZ: p.box.centre.z + p.box.size.z / 2 }));
+  if (hull) colliders.push(...hullColliders(s, hull, frame, opt.elevation === undefined || opt.elevation === 0));
 
   // Walkthrough start: just inside the exit, facing into the habitat, at the first spot clear of every
   // collider (the exit area may be obstructed); the habitat centre if there is no exit.
@@ -267,4 +304,37 @@ export function partBounds(st: Structure, match: (p: Part) => boolean): Box | nu
     lo[k] = Math.min(lo[k], b.centre[k] - b.size[k] / 2); hi[k] = Math.max(hi[k], b.centre[k] + b.size[k] / 2);
   }
   return { centre: { x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2, z: (lo.z + hi.z) / 2 }, size: { x: hi.x - lo.x, y: hi.y - lo.y, z: hi.z - lo.z } };
+}
+
+// Walkthrough colliders for a curved hull: the deck edge (with the exit opening), the floor outside a round
+// shell (strips), and module bulkheads (with their hatch). Scene coordinates of the ground frame.
+function hullColliders(s: HabitatScenario, hull: Hull, frame: Habitat, ground: boolean): Collider[] {
+  const { width: W, length: L } = s.habitat, T = HULL.thickness;
+  const out: Collider[] = [];
+  const rc = (r: Rect) => { const b = rectToBox(frame, r, 0, 1); out.push({ minX: b.centre.x - b.size.x / 2, maxX: b.centre.x + b.size.x / 2, minZ: b.centre.z - b.size.z / 2, maxZ: b.centre.z + b.size.z / 2 }); };
+  const whole: Rect = { x: 0, y: 0, width: W, length: L };
+  for (const side of SIDES) {
+    const len = horiz(side) ? W : L;
+    const e = s.exits.find((x) => exitWall(x, W, L) === side);
+    const gap: [number, number][] = e ? [[(horiz(side) ? e.position.x : e.position.y) - e.width / 2, (horiz(side) ? e.position.x : e.position.y) + e.width / 2]] : [];
+    for (const [a, b] of cut(-T, len + T, gap)) rc(sideStrip(whole, side, a, b, T, true));
+  }
+  if (isRound(hull)) {
+    const n = Math.max(8, Math.ceil(L / 0.25));
+    for (let i = 0; i < n; i++) {
+      const y0 = (L * i) / n, y1 = (L * (i + 1)) / n;
+      // Keep the strip open where it is inside the deck ellipse at both of its edges.
+      // The strip is open only where it is inside the deck ellipse at both of its edges.
+      const half = Math.min(...[y0, y1].map((y) => (W / 2) * Math.sqrt(Math.max(0, 1 - ((y - L / 2) / (L / 2)) ** 2))));
+      const inner = W / 2 - half;
+      const keepE = s.exits.some((e) => e.position.y > y0 - 0.5 && e.position.y < y1 + 0.5 && e.position.x <= 0.01);
+      if (inner > 0.02 && !keepE) rc({ x: 0, y: y0, width: inner, length: y1 - y0 });
+      if (inner > 0.02) rc({ x: W - inner, y: y0, width: inner, length: y1 - y0 });
+    }
+  }
+  if (ground) {
+    const b = bulkheads(hull, W, L);
+    for (const x of b.xs) for (const [a, c] of cut(0, L, [b.hatch])) rc({ x: x - 0.05, y: a, width: 0.1, length: c - a });
+  }
+  return out;
 }

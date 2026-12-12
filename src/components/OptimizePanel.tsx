@@ -13,13 +13,11 @@ import { efficiencyCost, PRESETS, type PresetId } from "../optimize/metrics";
 import type { MoveOptions } from "../optimize/moves";
 import type { Phase, Progress, SearchResult, SearchStatus } from "../optimize/search";
 import { NumberField } from "./NumberField";
-import type { OptimizerSummary } from "../report/auditReport";
 import { PlanThumb } from "./PlanThumb";
 
 export type PreviewData = { recId: string; from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean };
 
 type Props = {
-  onSummary?: (s: OptimizerSummary | null) => void; // M22: last run, for the audit report
   assumptions?: Assumptions; // M21: the active thresholds (default: the shipped assumptions)
   visible: boolean; // hidden panels keep their state (run, worker, suggestions) but skip current-layout metrics
   scenario: HabitatScenario; // frozen during a drag, so nothing here recomputes on pointer moves
@@ -29,6 +27,8 @@ type Props = {
   onApply: (rec: Recommendation, next: HabitatScenario) => void;
   onTripsChange: (trips: DailyTrip[] | undefined) => void;
   onOpenAlternative: (alt: Alternative) => boolean;
+  // M22: the current suggestions for the audit report (null until a search has run).
+  onSuggestions?: (s: { recs: Recommendation[]; status: SearchStatus; preset: PresetId; stale: boolean; applied: string[]; rejected: string[] } | null) => void;
 };
 
 const STATUS: Record<SearchStatus, string> = {
@@ -48,7 +48,7 @@ const MoveSwitches: { key: keyof MoveOptions; label: string }[] = [
   { key: "allowMove", label: "Move zones" }, { key: "allowDoor", label: "Change doors" }, { key: "allowRotate", label: "Rotate 90°" }, { key: "allowSwap", label: "Swap zones" },
 ];
 
-export function OptimizePanel({ onSummary, assumptions = ASSUMPTIONS, visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative }: Props) {
+export function OptimizePanel({ assumptions = ASSUMPTIONS, visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative, onSuggestions }: Props) {
   const client = useRef<OptimizerClient | null>(null);
   const [preset, setPreset] = useState<PresetId>("balanced");
   const [moves, setMoves] = useState<MoveOptions>({ allowMove: true, allowDoor: true, allowRotate: true, allowSwap: true });
@@ -67,14 +67,9 @@ export function OptimizePanel({ onSummary, assumptions = ASSUMPTIONS, visible, s
   const key = layoutKey(scenario, assumptions);
   useEffect(() => setChecks(new Map()), [key]); // fresh checks belong to one layout only
   const view = run ? historyView(history, key) : { stale: false, applied: new Set<string>() };
-  // M22: report the last run (suggestions, which are applied to the layout as it is now, which were rejected).
-  useEffect(() => {
-    if (!onSummary) return;
-    if (!run) { onSummary(null); return; }
-    const d = (x: Delta) => `${x.label} ${x.before === null ? "-" : round(x.before)} -> ${x.after === null ? "-" : round(x.after)}${x.unit ? " " + x.unit : ""}`;
-    onSummary({ preset: PRESETS[run.preset].label, status: STATUS[run.status], stale: view.stale,
-      suggestions: run.recs.map((r) => ({ what: r.what, why: r.why, phase: r.phase, applied: view.applied.has(r.id), rejected: rejected.has(r.id), improves: r.improves.map(d), worsens: r.worsens.map(d) })) });
-  }, [run, history, rejected, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const report = useRef(onSuggestions);
+  report.current = onSuggestions;
+  useEffect(() => { report.current?.(run ? { recs: run.recs, status: run.status, preset: run.preset, stale: view.stale, applied: [...view.applied], rejected: [...rejected] } : null); }, [run, history, rejected, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const getClient = () => (client.current ??= new OptimizerClient());
   const start = async () => {

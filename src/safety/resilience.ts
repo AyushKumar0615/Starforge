@@ -1,6 +1,6 @@
 import { advanceMission, applyAction, createMission, netOf, opsStart } from "../mission/mission";
 import { nodeValues } from "../sim/atmosphere";
-import { SYSTEMS, SYSTEM_LABEL, advance, isRunning } from "../sim/lifeSupport";
+import { LS, SYSTEMS, SYSTEM_LABEL, advance, batteryCapacity, isRunning, type Environment } from "../sim/lifeSupport";
 import { pressureLoss, pressureSafety } from "../sim/pressureSafety";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { overallStatus } from "../domain/audit";
@@ -97,7 +97,8 @@ export function emergencyLayout(s: HabitatScenario, event: Emergency, a: Assumpt
   return { layout, targetedZones, affected, module };
 }
 
-export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assumptions = ASSUMPTIONS, baseline?: AuditResult) {
+// `env` (P0-3): the habitat's surroundings; outside pressure, hull heat sink and daylight follow it (was always "orbit").
+export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assumptions = ASSUMPTIONS, baseline?: AuditResult, env: Environment = "orbit") {
   const original = baseline ?? auditBuilding(s, a, new Date(0));
   const { layout, targetedZones, affected, module } = emergencyLayout(s, event, a);
   const modules = modulesOf(s);
@@ -105,7 +106,7 @@ export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assump
     const floor = floorOfZone(s, zone);
     return modules.find((m) => m.id !== CORE && floor?.startsWith(moduleFloorId(m.id, "")))?.id ?? CORE;
   };
-  const pressure = event.kind === "pressure" ? pressureLoss(layout, module.id, a) : null;
+  const pressure = event.kind === "pressure" ? pressureLoss(layout, module.id, a, env) : null;
   const network = pressureSafety(layout);
   const affectedPressureZones = new Set<number>();
   const unavailableSystems = new Set<string>();
@@ -124,7 +125,7 @@ export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assump
   }
   if (event.kind === "fire" && targetedZones.size) {
     const m = createMission({ id: "safety", name: "Safety drill", layout, crew: s.crewSize, durationDays: 2, now: new Date(0).toISOString(),
-      destination: "orbit", seed: 0, emergency: { kind: "fire", atHour: 0, zoneId: [...targetedZones][0] },
+      destination: env, seed: 0, emergency: { kind: "fire", atHour: 0, zoneId: [...targetedZones][0] },
       ops: { spatial: true, physics: true, shifts: "single", resupplyDays: 0, failures: false, spares: 0 } });
     const fire = advanceMission(m, { ...m.state, t: opsStart(m) }, a.safety.eventMinutes * 60);
     const net = netOf(m);
@@ -143,8 +144,8 @@ export function compareEmergency(s: HabitatScenario, event: Emergency, a: Assump
       { minutes: a.safety.eventMinutes, smokeThresholdMgM3: a.safety.smokeExposureMgM3, ...evacuated });
   }
   if (event.kind === "power") {
-    const initial = { ...network.ls, air: network.air, events: { ...network.ls.events, powerFailure: true } };
-    const end = advance(initial, network.habitat, "orbit", a.safety.powerHours * 3600);
+    const initial = { ...network.ls, batteryKWh: batteryCapacity(network.habitat, env) * LS.initialBattery, air: network.air, events: { ...network.ls.events, powerFailure: true } };
+    const end = advance(initial, network.habitat, env, a.safety.powerHours * 3600);
     unavailableSystems.add("Primary power generation");
     SYSTEMS.filter((key) => !isRunning(end, key)).forEach((key) => unavailableSystems.add(SYSTEM_LABEL[key]));
     modules.forEach((m) => affected.add(m.id));

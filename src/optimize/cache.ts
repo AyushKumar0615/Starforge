@@ -17,7 +17,7 @@ const fingerprint = (a: Assumptions) => {
 };
 
 export function evaluationKey(s: HabitatScenario, a: Assumptions = ASSUMPTIONS): string {
-  return fingerprint(a) + "\u0000" + JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.dailyTrips ?? null, ...(optimizationContext(s) ? [optimizationContext(s)] : [])]);
+  return fingerprint(a) + "\u0000" + JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.dailyTrips ?? null, s.hull ?? null, ...(optimizationContext(s) ? [optimizationContext(s)] : [])]);
 }
 
 // Policy (measured ≈ 80 bytes per grid cell per evaluation, ≈ 1.2 MB at 60 m with 200 zones):

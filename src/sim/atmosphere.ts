@@ -4,7 +4,7 @@ import { storeyVolumes } from "../domain/volume";
 import { allZones, GROUND_ID, servedFloors } from "../domain/building";
 import { doorSegment, exitWall, roomDoors } from "../domain/egress";
 import type { HabitatScenario, ZoneType } from "../domain/types";
-import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LifeLimits, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
+import { solarHourOf, isRunning, LIMITS_LS, LS, pressureStatus, type Limits, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
 
 // SPATIAL LIFE SUPPORT (M15, pure, deterministic). A ZONAL model: every room is a well-mixed node, plus one
 // circulation node ("hall") per storey for the floor space outside rooms. Nodes are linked through each room's
@@ -155,18 +155,17 @@ export const isIsolated = (air: Air, net: Network, i: number) => net.nodes[i].ki
 // Where people live: rooms and circulation (not airlocks).
 export const habitable = (net: Network, i: number) => net.nodes[i].kind !== "airlock";
 
-// M21: limits are a parameter (default: LIMITS_LS), so missions can use their own snapshot.
-export function nodeStatus(v: NodeValues, L: LifeLimits = LIMITS_LS): { status: Status; o2: Status; co2: Status; pressure: Status; temp: Status; tox: Status } {
+export function nodeStatus(v: NodeValues, L: Limits = LIMITS_LS): { status: Status; o2: Status; co2: Status; pressure: Status; temp: Status; tox: Status } {
   const lo = (x: number, l: { caution: number; unsafe: number }): Status => (x < l.unsafe ? "unsafe" : x < l.caution ? "caution" : "nominal");
   const hi = (x: number, l: { caution: number; unsafe: number }): Status => (x > l.unsafe ? "unsafe" : x > l.caution ? "caution" : "nominal");
   const temp: Status = v.temp < L.temp.unsafe[0] || v.temp > L.temp.unsafe[1] ? "unsafe" : v.temp < L.temp.caution[0] || v.temp > L.temp.caution[1] ? "caution" : "nominal";
-  const r = { o2: lo(v.o2, L.o2), co2: hi(v.co2, L.co2), pressure: lo(v.total, L.pressure), temp, tox: hi(v.tox, L.tox) };
+  const r = { o2: lo(v.o2, L.o2), co2: hi(v.co2, L.co2), pressure: pressureStatus(v.total, L), temp, tox: hi(v.tox, L.tox) };
   const all = Object.values(r);
   return { ...r, status: all.includes("unsafe") ? "unsafe" : all.includes("caution") ? "caution" : "nominal" };
 }
 // Readings for one node in the shape crew-health rules use (keys o2, co2, pressure, temp, tox).
-export function nodeReadings(air: Air, net: Network, i: number, L: LifeLimits = LIMITS_LS) {
-  const v = nodeValues(air, net, i), st = nodeStatus(v, L);
+export function nodeReadings(air: Air, net: Network, i: number, limits: Limits = LIMITS_LS) {
+  const v = nodeValues(air, net, i), st = nodeStatus(v, limits);
   return [
     { key: "o2", label: "O₂", value: v.o2, unit: "kPa", status: st.o2, note: "" }, { key: "co2", label: "CO₂", value: v.co2, unit: "kPa", status: st.co2, note: "" },
     { key: "pressure", label: "Pressure", value: v.total, unit: "kPa", status: st.pressure, note: "" }, { key: "temp", label: "Temperature", value: v.temp, unit: "°C", status: st.temp, note: "" },
@@ -253,7 +252,7 @@ export function zonalFor(net: Network): Zonal {
       }
       if (m18) for (const i of net.airlocks!) if (hatchOpen(air, net.nodes[i].exitId!, "outer")) vent(i, PHYS.hatchM2);
       // Heat per node: crew, equipment and hull shares by volume, ducted thermal control towards the set point.
-      const out = outsideTempC(env, hourOf(s)), tcap = thermalCapacityW(h), therm = isRunning(s, "thermal");
+      const out = outsideTempC(env, solarHourOf(s, env)), tcap = thermalCapacityW(h, env), therm = isRunning(s, "thermal");
       // M18: running equipment heats its own room (cold plates take most of it while thermal control runs);
       // the rest of the load (base, lighting) is spread by volume. Air-side control needs the ducts (fans).
       const local = m18 ? net.nodes.map(() => 0) : null;

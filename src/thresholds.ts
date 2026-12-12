@@ -115,6 +115,8 @@ export function validateThresholds(t: Thresholds): { errors: Issue[]; warnings: 
   order(Math.abs(Y.minPassageWidth / ASSUMPTIONS.gridStep - Math.round(Y.minPassageWidth / ASSUMPTIONS.gridStep)) < 1e-9, "layout.minPassageWidth", `Minimum passage width must be a multiple of the ${ASSUMPTIONS.gridStep} m route grid`);
   order(S.degraded < S.resilient, "stress.degraded", "Degraded must be below resilient");
   order(Math.abs(S.responseDelayS / 600 - Math.round(S.responseDelayS / 600)) < 1e-9, "stress.responseDelayS", "Response delay must be a multiple of 10 min");
+  const hi = L.pressureHigh;
+  if (hi) order(Number.isFinite(hi.caution) && Number.isFinite(hi.unsafe) && hi.caution <= hi.unsafe && hi.caution > L.pressure.caution && hi.unsafe <= 200, "life.pressureHigh", "Upper pressure bound: caution ≤ unsafe, above the low caution level and at most 200 kPa");
   // Consequences worth knowing (allowed).
   const warn = (bad: boolean, path: string, message: string) => { if (bad) warnings.push({ path, message }); };
   warn(L.o2.caution > 21.3, "life.o2.caution", "The habitat's normal O₂ (21.3 kPa target) would read as caution.");
@@ -126,6 +128,36 @@ export function validateThresholds(t: Thresholds): { errors: Issue[]; warnings: 
 }
 export const sameAsDefaults = (t: Thresholds) => JSON.stringify(t) === JSON.stringify(DEFAULT_THRESHOLDS);
 export const changedPaths = (t: Thresholds) => FIELDS.filter((f) => getPath(t, f.path) !== getPath(DEFAULT_THRESHOLDS, f.path)).map((f) => f.path);
+
+// NASA-STD-3001 PRESET (from the suman branch's threshold profiles). Only values the standard states as numbers
+// are applied; every other value stays on the team default. Tables and figures this project has not transcribed
+// (inspired O₂ Table 6.2-1, temperature/humidity Figures 6.2-2 and 6.2-3) are deliberately NOT filled in.
+// - CO₂ caution 0.40 kPa (3 mmHg): [V2 6004] states it as a one-hour average. The live classification compares the
+//   instantaneous value (stricter); the Evidence tab checks the 1-hour average of a nominal run.
+// - Upper total pressure 103 kPa (15.0 psia) for indefinite exposure: [V2 6006].
+// - The low pressure alarms (90/70 kPa) stay: they are stricter than [V2 6006] (34.5 kPa < p).
+export const NASA_STD = "NASA-STD-3001 Volume 2, Revision D";
+export const NASA_REFS: Record<string, string> = {
+  "life.co2.caution": `${NASA_STD} [V2 6004]: one-hour average ppCO₂ ≤ 3 mmHg (0.40 kPa).`,
+  "life.pressureHigh": `${NASA_STD} [V2 6006]: total pressure ≤ 103 kPa (15.0 psia) for indefinite exposure.`,
+};
+export function nasaPreset(base: Thresholds = DEFAULT_THRESHOLDS): Thresholds {
+  const t = cloneThresholds(base);
+  t.life.co2.caution = 0.4;
+  if (t.life.co2.unsafe <= 0.4) t.life.co2.unsafe = 1.0;
+  t.life.pressureHigh = { caution: 103, unsafe: 103 };
+  return t;
+}
+export const usesNasaPreset = (t: Thresholds) => !!t.life.pressureHigh && t.life.pressureHigh.unsafe === 103 && t.life.co2.caution === 0.4;
+// Short name of the thresholds in force, for the Evidence tab and the report.
+export const thresholdsLabel = (t: Thresholds) => sameAsDefaults(t) ? "App defaults" : JSON.stringify(t) === JSON.stringify(nasaPreset()) ? "NASA-STD-3001 preset" : usesNasaPreset(t) ? "NASA-STD-3001 preset, edited" : "Edited";
+// Short, stable fingerprint for reports (FNV-1a over the canonical JSON).
+export function thresholdsFingerprint(t: Thresholds): string {
+  const json = JSON.stringify(t);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < json.length; i++) { h ^= json.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
 
 // CONVERTERS into the shapes the engines already take. At defaults they return the original objects.
 const memo = new Map<string, unknown>();
@@ -167,6 +199,8 @@ function fromData(d: unknown): Thresholds | null {
   try {
     let t = cloneThresholds(DEFAULT_THRESHOLDS);
     for (const f of FIELDS) { const v = getPath(d as Thresholds, f.path); if (typeof v !== "number" || !Number.isFinite(v)) return null; t = setPath(t, f.path, v); }
+    const hi = (d as Thresholds).life?.pressureHigh; // optional (NASA-STD-3001 preset)
+    if (hi !== undefined) { if (typeof hi?.caution !== "number" || typeof hi?.unsafe !== "number") return null; t.life.pressureHigh = { caution: hi.caution, unsafe: hi.unsafe }; }
     return t;
   } catch { return null; }
 }

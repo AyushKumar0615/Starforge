@@ -30,14 +30,14 @@ describe("App shell (server-rendered)", () => {
     expect(html).toMatch(/<div role="tabpanel" aria-labelledby="opt-tab-alternatives" hidden="">/);
   });
 
-  it("2D is the default view; the 3D view is offered but not loaded until opened", async () => {
+  it("3D is the default view; the 2D editor stays one toggle away", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">2D plan<\/button>/);
-    expect(html).toMatch(/aria-pressed="false">3D view<\/button>/);
-    expect(html).not.toMatch(/class="view3d"/); // Three.js chunk is not even requested before the user opens 3D
-    expect(html).toMatch(/<div class="canvas-2d">/);
+    expect(html).toMatch(/<button class="btn small active" aria-pressed="true">3D<\/button>/);
+    expect(html).toMatch(/aria-pressed="false">2D plan<\/button>/);
+    expect(html).toMatch(/<div class="canvas-2d" hidden="">/); // 2D editor stays mounted (same layout data), just hidden
+    expect(html).toMatch(/Loading 3D view/); // the Three.js chunk loads lazily on first render
   });
 
   it("the route table is memoized (no re-render per drag move)", async () => {
@@ -190,6 +190,18 @@ describe("Mission tab (M13, server-rendered)", () => {
   });
 });
 
+describe("Simpler navigation (2026-12-12)", () => {
+  it("opens in the editor, not Mission Control, with tooltips on tabs and no intro paragraph", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).not.toMatch(/class="app mission-console"/);
+    expect(html).not.toMatch(/class="tab-intro"/);
+    expect(html).toMatch(/class="btn ghost guide-btn"[^>]*>\? Help</);
+    expect(html).toMatch(/role="tab"[^>]*title="Score the layout and see exit routes">Validation</);
+  });
+});
+
 describe("Design Intelligence (server-rendered)", () => {
   it("offers a Design Intelligence workspace whose panel is mounted but hidden", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
@@ -244,7 +256,7 @@ describe("UI simplification: workspaces and progressive disclosure (server-rende
   it("the designer shows only its own sub-tabs; safety and simulation tabs are not mixed in", async () => {
     const html = await render();
     const bar = html.match(/<div class="tabs" role="tablist" aria-label="Designer panels">([\s\S]*?)<\/div>/)?.[1] ?? "";
-    expect([...bar.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Properties", "Validation", "Optimize"]);
+    expect([...bar.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Properties", "Validation", "Optimize", "Site"]);
     expect(bar).not.toMatch(/Life support|Mission ops|>Safety</);
     expect(html.match(/role="tablist"/g)?.length).toBeGreaterThanOrEqual(1);
   });
@@ -273,7 +285,7 @@ describe("UI simplification: workspaces and progressive disclosure (server-rende
     expect(menu).toMatch(/Load demo/);
     expect(menu).toMatch(/Layouts…/);
     expect(html).toMatch(/<button class="btn" disabled="">Save<\/button>|<button class="btn">Save<\/button>/);
-    expect(html).toMatch(/Run habitat audit/);
+    expect(html).toMatch(/>Run audit<\/button>/);
   });
 
   it("the plan legend and reachability moved to a status bar under the canvas", async () => {
@@ -317,7 +329,8 @@ describe("UI simplification: workspaces and progressive disclosure (server-rende
     expect(html).toMatch(/>Digital Twin<\/button>/);
     expect(html).toMatch(/>Saved base<\/button>/);
     expect(html).toMatch(/All layouts…/);
-    // The existing console panels are all still there.
-    for (const t of ["Mission status", "System health overview", "Anomaly insight", "Recommended actions", "Telemetry &amp; sensing", "Resource forecast"]) expect(html).toContain(t);
+    // The main console panels are shown; telemetry and the forecast sit behind "More panels" (simpler navigation).
+    for (const t of ["Mission status", "System health overview", "Anomaly insight", "Recommended actions"]) expect(html).toContain(t);
+    expect(html).toMatch(/aria-expanded="false">More panels</);
   });
 });

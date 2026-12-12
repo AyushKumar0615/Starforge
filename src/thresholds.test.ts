@@ -108,7 +108,9 @@ describe("layout thresholds change the audit, routes and optimizer", () => {
     const noisy = auditBuilding(single, toAssumptions(setPath(D(), "layout.noiseSeparation", 6)));
     expect(noisy.findings.filter((f) => f.ruleId === "NOISE-01").length).toBeGreaterThan(base.findings.filter((f) => f.ruleId === "NOISE-01").length);
     expect(auditBuilding(single, toAssumptions(setPath(D(), "layout.sleepAreaPerCrew", 10))).findings.some((f) => f.ruleId === "CREW-01")).toBe(true);
-    expect(auditBuilding(single, toAssumptions(setPath(D(), "layout.deductionError", 5))).score).toBeGreaterThan(base.score);
+    // Points before the unsafe-layout cap (the demo has errors, so both displayed scores are capped at 49).
+    const raw = (r: ReturnType<typeof auditBuilding>) => r.scoreCappedFrom ?? r.score;
+    expect(raw(auditBuilding(single, toAssumptions(setPath(D(), "layout.deductionError", 5))))).toBeGreaterThan(raw(base));
   });
   it("walking speed changes route times; the audit worker uses the assumptions it is sent", () => {
     const a = toAssumptions(setPath(D(), "layout.walkingSpeed", 0.5));
@@ -186,8 +188,9 @@ describe("panel", () => {
   it("renders every field with its unit, default, range and the assumption disclaimer", () => {
     const html = renderToString(createElement(ThresholdsDialog, { open: false, thresholds: D(), onClose: () => {}, onSave: () => undefined })).replace(/<!-- -->/g, "");
     expect(html).toMatch(/Safety thresholds/);
-    expect(html).toMatch(/team-chosen prototype assumption/);
-    expect(html).toMatch(/None has been verified against NASA, ESA or any other standard/);
+    expect(html).toMatch(/team-chosen prototype values/);
+    expect(html).toMatch(/Values marked Assumption are team-chosen prototype values/);
+    expect(html).toMatch(/Use NASA-STD-3001 values/);
     expect(html).toMatch(/Volume per crew member, missions ≤ 30 days/); // the first group is shown
     expect(html).toMatch(/Default 10 · allowed 1–500/);
     expect(html).toMatch(/Assumption/);

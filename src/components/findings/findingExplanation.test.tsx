@@ -16,7 +16,7 @@ describe("explainable finding", () => {
   it("shows where, rule, threshold, evidence with units, why, impact and the engine's action", () => {
     const f = audit.findings.find((x) => x.ruleId === "EGR-02")!;
     const t = text(renderToString(createElement(FindingExplanation, { f, project: s })));
-    for (const part of ["Medical bay", "EGR-02 · Exit keep-clear area", `${ASSUMPTIONS.exitClearanceDepth} m deep in front of each exit`, "Clearance depth", "Why it matters", "Possible impact", f.recommendation, "Rule rationale (ORBITAL prototype)"]) expect(t).toContain(part);
+    for (const part of ["Medical bay", "EGR-02 · Exit keep-clear area", `${ASSUMPTIONS.exitClearanceDepth} m deep in front of each exit`, "Clearance depth", "Why it matters", "Possible impact", f.recommendation, "Rule rationale (HABITERRA prototype)"]) expect(t).toContain(part);
   });
 
   it("a rule without a catalogue entry shows no rationale, only what the finding itself says", () => {

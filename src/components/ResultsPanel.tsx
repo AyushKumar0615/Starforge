@@ -3,9 +3,24 @@ import { CATEGORY_LABEL, unscoredCategories, unscoredFindings } from "../domain/
 import type { AuditResult, Finding, HabitatScenario } from "../domain/types";
 import { FindingExplanation } from "./findings/FindingExplanation";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; stress?: ReactNode; assumptions?: Assumptions; onEditThresholds?: () => void; onExport?: (kind: "pdf" | "md") => void; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; project?: HabitatScenario };
+type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; stress?: ReactNode; assumptions?: Assumptions; onEditThresholds?: () => void; onReport?: () => void; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; project?: HabitatScenario; layoutId?: string };
+
+type Snapshot = { at: string; result: AuditResult };
+
+// P2: compare the current audit with a pinned baseline (by finding id, which is rule + affected rooms).
+export function compareAudits(before: AuditResult, after: AuditResult) {
+  const ids = new Set(after.findings.map((f) => f.id)), was = new Set(before.findings.map((f) => f.id));
+  return {
+    score: [before.score, after.score] as const,
+    status: [before.overallStatus, after.overallStatus] as const,
+    categories: after.scoreBreakdown.map((b) => ({ label: b.label, before: before.scoreBreakdown.find((x) => x.category === b.category)?.score ?? 0, after: b.score, max: b.maxScore })).filter((c) => c.max > 0),
+    resolved: before.findings.filter((f) => !ids.has(f.id)),
+    added: after.findings.filter((f) => !was.has(f.id)),
+    reach: [before.metrics.reachableZoneCount, after.metrics.reachableZoneCount, after.metrics.totalZoneCount] as const,
+  };
+}
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
@@ -36,7 +51,15 @@ const EmptyState = ({ onRun }: { onRun: () => void }) => (
   </div>
 );
 
-function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onRun, onFinding, activeFindingId, project }: Props & { result: AuditResult }) {
+function AuditBody({ assumptions, onEditThresholds, onReport, result, stale, onRun, onFinding, activeFindingId, project, layoutId }: Props & { result: AuditResult }) {
+  // P2 (suman): the first audit of a layout becomes the baseline automatically; "Set as baseline" moves it.
+  const [base, setBase] = useState<Snapshot | null>(null);
+  useEffect(() => setBase(null), [layoutId]);
+  useEffect(() => { if (result && !base) setBase({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), result }); }, [result, base]);
+  const compare = result && base ? (base.result !== result
+    ? <Compare base={base} result={result} onPin={() => setBase({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), result })} />
+    : <p className="hint compare-hint">This audit is the comparison baseline. Edit the layout (or apply an optimizer suggestion) and re-run the audit to see a before/after comparison.</p>) : null;
+
   const ASSUMPTIONS = assumptions ?? DEFAULT_ASSUMPTIONS; // M21: show the thresholds the audit used
   const errors = result.findings.filter((f) => f.severity === "error");
   const warnings = result.findings.filter((f) => f.severity !== "error");
@@ -60,16 +83,17 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
         </div>
         <div className="score"><span className="score-num">{result.score}</span><span className="score-max">/100</span></div>
       </div>
+      {result.scoreCappedFrom !== undefined && <p className="hint">Score capped at {result.score} because the layout is unsafe (categories add up to {result.scoreCappedFrom}). Fix every error to lift the cap.</p>}
+      {compare}
       {unscored.length > 0 && (
         <p className="unscored" role="note">
           <strong>{unscored.length} finding{unscored.length === 1 ? "" : "s"} carry no points</strong>{unscoredErrors > 0 ? `, ${unscoredErrors} of them error${unscoredErrors === 1 ? "" : "s"}` : ""} — {unscoredWhere} {unscored.length === 1 ? "is" : "are"} reported but not scored, so the score above does not reflect {unscored.length === 1 ? "it" : "them"}. The status does: <strong>{STATUS_TEXT[result.overallStatus]}</strong> is the verdict, not the number.
         </p>
       )}
-      {onExport && (
-        <div className="report-export" role="group" aria-label="Export audit report">
-          <span className="hint">Audit report{stale ? " (for the audited layout; re-run for the current one)" : ""}:</span>
-          <button className="btn small" onClick={() => onExport("pdf")}>Export PDF</button>
-          <button className="btn small" onClick={() => onExport("md")}>Export Markdown</button>
+      {onReport && (
+        <div className="report-export" role="group" aria-label="Audit report">
+          <span className="hint">Audit report (Markdown or printable PDF){stale ? ", for the audited layout; re-run for the current one" : ""}:</span>
+          <button className="btn small" onClick={onReport}>Open report</button>
         </div>
       )}
 
@@ -151,4 +175,28 @@ const Details = ({ routes, volume }: { routes: ReactNode; volume?: ReactNode }) 
   </details>}
 </>;
 
-const Disclaimer = () => <p className="disclaimer">ORBITAL is a hackathon prototype. Thresholds are team-chosen assumptions, not NASA/ESA or flight-safety standards. A score is not proof of real-world safety.</p>;
+const Disclaimer = () => <p className="disclaimer">HABITERRA is a hackathon prototype. Thresholds are team-chosen assumptions, not NASA/ESA or flight-safety standards. A score is not proof of real-world safety.</p>;
+
+function Compare({ base, result, onPin }: { base: Snapshot; result: AuditResult; onPin: () => void }) {
+  const c = compareAudits(base.result, result);
+  const d = c.score[1] - c.score[0];
+  return (
+    <section className="compare" aria-label="Before and after audit comparison">
+      <h3>Before → after <small className="hint">(baseline from {base.at})</small></h3>
+      <div className="compare-head">
+        <span className={`status-badge small ${c.status[0]}`}>{STATUS_TEXT[c.status[0]]} {c.score[0]}</span>
+        <span aria-hidden>→</span>
+        <span className={`status-badge small ${c.status[1]}`}>{STATUS_TEXT[c.status[1]]} {c.score[1]}</span>
+        <b className={d > 0 ? "delta-good" : d < 0 ? "delta-bad" : ""}>{d > 0 ? "+" : ""}{d}</b>
+      </div>
+      <table className="compare-table"><tbody>
+        {c.categories.filter((x) => x.before !== x.after).map((x) => <tr key={x.label}><th scope="row">{x.label}</th><td className="mono">{x.before}</td><td aria-hidden>→</td><td className={`mono ${x.after > x.before ? "delta-good" : "delta-bad"}`}>{x.after}/{x.max}</td></tr>)}
+        {c.reach[0] !== c.reach[1] && <tr><th scope="row">Rooms with an exit route</th><td className="mono">{c.reach[0]}</td><td aria-hidden>→</td><td className={`mono ${c.reach[1] > c.reach[0] ? "delta-good" : "delta-bad"}`}>{c.reach[1]}/{c.reach[2]}</td></tr>}
+      </tbody></table>
+      {c.resolved.length > 0 && <><h4>Resolved ({c.resolved.length})</h4><ul className="compare-list good">{c.resolved.map((f) => <li key={f.id}>✓ {f.ruleId} {f.title}</li>)}</ul></>}
+      {c.added.length > 0 && <><h4>New ({c.added.length})</h4><ul className="compare-list bad">{c.added.map((f) => <li key={f.id}>✕ {f.ruleId} {f.title}</li>)}</ul></>}
+      {!c.resolved.length && !c.added.length && d === 0 && <p className="hint">Same findings as the baseline.</p>}
+      <button className="btn small" onClick={onPin}>Set this audit as the new baseline</button>
+    </section>
+  );
+}

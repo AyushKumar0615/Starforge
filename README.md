@@ -1,18 +1,22 @@
-# ORBITAL — Intelligent Space Habitat Designer
+<p align="center"><img src="public/favicon.svg" width="72" alt="HABITERRA logo"></p>
+
+# HABITERRA
+
+**Designing Humanity Beyond Earth.** Intelligent Space Habitat Design & Engineering Platform.
 
 **StarForge 2026 · Software Track · SW-4: Habitat Layout Creator · Team Vincitore**
 
-> 📄 **StarForge Round 1 presentation:** [ORBITAL_StarForge_2026_Round1.pdf](presentation/ORBITAL_StarForge_2026_Round1.pdf) · editable source: [PPTX](presentation/ORBITAL_StarForge_2026_Round1.pptx) · [presentation notes](presentation/PRESENTATION_NOTES.md)
+> 📄 **StarForge Round 1 presentation** (submitted under the project's former name, ORBITAL): [ORBITAL_StarForge_2026_Round1.pdf](presentation/ORBITAL_StarForge_2026_Round1.pdf) · editable source: [PPTX](presentation/ORBITAL_StarForge_2026_Round1.pptx) · [presentation notes](presentation/PRESENTATION_NOTES.md)
 
-ORBITAL is an interactive space-habitat planning tool. Users define a mission, choose a habitat footprint, arrange functional zones, and receive deterministic checks for space allocation, adjacency conflicts, noise separation, and emergency egress.
+HABITERRA is an interactive space-habitat planning tool. Users define a mission, choose a habitat footprint, arrange functional zones, and receive deterministic checks for space allocation, adjacency conflicts, noise separation, and emergency egress.
 
 The goal for the 24-hour StarForge hackathon is a polished, reliable prototype with a clear end-to-end demonstration.
 
-**Contents:** [Overview](#orbital-overview) · [Screenshots](#screenshots) · [Key features](#key-features) · [Technology stack](#technology-stack) · [Architecture](#system-architecture) · [Run locally](#run-locally) · [Limitations and future scope](#known-limitations-and-future-scope) · [Detailed reference](#detailed-reference)
+**Contents:** [Overview](#habiterra-overview) · [Screenshots](#screenshots) · [Key features](#key-features) · [Technology stack](#technology-stack) · [Architecture](#system-architecture) · [Run locally](#run-locally) · [Limitations and future scope](#known-limitations-and-future-scope) · [Detailed reference](#detailed-reference) · [Naming history](#naming-history)
 
-## ORBITAL overview
+## HABITERRA overview
 
-ORBITAL is a browser-based design and simulation tool for space-habitat layouts. One layout model feeds three views: a 2D plan editor, an evacuation route model and an interactive 3D habitat with a life-support and mission simulation. Everything runs in the browser, with no server, accounts or paid services.
+HABITERRA is a browser-based design and simulation tool for space-habitat layouts. One layout model feeds three views: a 2D plan editor, an evacuation route model and an interactive 3D habitat with a life-support and mission simulation. Everything runs in the browser, with no server, accounts or paid services.
 
 **Objectives**
 - Let a designer set up a mission (crew size, mission length, habitat size and exit) and place the seven required zone types.
@@ -35,7 +39,7 @@ Real screenshots of the running application (local development build).
 
 ## Key features
 
-| Area | What ORBITAL does | Where |
+| Area | What HABITERRA does | Where |
 |---|---|---|
 | **2D habitat editor** | SVG plan in metres with a 0.5 m grid: add, move, resize and delete the 7 zone types (sleep, exercise, hygiene, food, work, medical, storage); doors; keyboard control; undo/redo; multi-storey buildings with stairs, ladders, lifts and shafts. | `src/components/HabitatCanvas.tsx`, `src/domain/building.ts` |
 | **Layout audit and score** | 23 rule checks (bounds, overlap, volume per crew, required zones, sleep and storage scaled by crew size and mission length, neighbour conflicts, noise, egress, accessibility, multi-storey consistency); 0–100 score over 5 weighted categories; safe / caution / unsafe status. | `src/domain/audit.ts`, `src/domain/assumptions.ts` |
@@ -55,7 +59,7 @@ The full, feature-by-feature status is in [Project status](#project-status-imple
 
 Verified against `package.json` and the source.
 
-| Layer | Technology | Use in ORBITAL |
+| Layer | Technology | Use in HABITERRA |
 |---|---|---|
 | UI | React 19 (`react`, `react-dom`) | Components and application state (no state library) |
 | Language | TypeScript ~5.7 | Typed domain model; pure functions for rules and engines |
@@ -64,7 +68,7 @@ Verified against `package.json` and the source.
 | 3D | Three.js 0.187 | 3D habitat, loaded only when the 3D view is first opened (`React.lazy`) |
 | Styling | Plain CSS | `src/styles.css` |
 | Concurrency | Web Workers | Large audits (`src/audit/auditWorker.ts`), optimizer (`src/optimize/worker.ts`), Design Intelligence generation (`src/design/worker.ts`), live mission forecast (`src/mission/forecastWorker.ts`) |
-| Persistence | Browser localStorage | Layouts (`orbital.layouts`), missions (`orbital.missions`), thresholds (`orbital.thresholds`) and saved stress-test results (`orbital.results`), each versioned and validated on load |
+| Persistence | Browser localStorage | Layouts (`orbital.layouts`), missions (`orbital.missions`), thresholds (`orbital.thresholds`) and saved stress-test results (`orbital.results`), (key names kept from the ORBITAL era for compatibility), each versioned and validated on load |
 | Tests | Vitest 3 | 801 tests in 63 files, two passes: 774 functional (`npm run test:unit`) and 27 timing benchmarks (`npm run test:perf`) over domain logic, simulation, optimizer, Design Intelligence, 3D logic and server-rendered UI |
 
 Runtime dependencies: `react`, `react-dom` and `three`. No backend, no external APIs, no paid services.
@@ -199,17 +203,17 @@ is still available; [docs/EXPERIENCE_2_FEATURE_INVENTORY.md](docs/EXPERIENCE_2_F
 
 ## Mission Control Centre
 
-ORBITAL opens in **Mission Control**. The other workspaces are one click away in the top navigation (see [Workspaces](#workspaces)). All workspaces share one Three.js stage and the same editable habitat. The digital twin shows the local lunar environment by default, with mode tabs for overview, air systems, power, thermal, structure, environment, and emergencies. Use the module selector, camera controls and overlay switches to inspect the layout.
+HABITERRA opens in the **Habitat Designer** (3D view). The other workspaces are one click away in the top navigation (see [Workspaces](#workspaces)). All workspaces share one Three.js stage and the same editable habitat. The digital twin shows the local lunar environment by default, with mode tabs for overview, air systems, power, thermal, structure, environment, and emergencies. Use the module selector, camera controls and overlay switches to inspect the layout.
 
 The **readiness** model in [readiness.ts](src/mission/readiness.ts) combines the latest valid layout audit, existing life-support statuses, equipment state, the active matching mission's roster and logistics, and any current timed drill. Critical evidence yields **NOT READY**. Warnings yield **READY WITH WARNINGS**. **READY** requires a completed audit with no active blockers or warnings. Missing information appears as unobserved, unmodelled or awaiting audit. A mission snapshot that differs from the editor layout is available in Mission operations, while the console uses the sandbox for the edited habitat.
 
 System health and anomaly details link to the originating audit rule or simulation measurement. Diagnostics state a cause when the existing evidence directly supports it. The ranking uses severity and evidence identifiers, with no probability estimates. Recommended actions navigate to existing screens or diagnostics. Equipment commands from the twin require confirmation.
 
-The monitoring map measures the share of rooms with a spatial mission or drill reading. It does not infer sensor accuracy. Telemetry priority labels reflect existing critical and warning states, and active streams older than two wall-clock seconds are marked stale. Rates, historical samples and playback come from ORBITAL's local models. Missing historical values are left blank. The trend selector includes pressure, airlock pressure when available, oxygen, CO₂, temperature, battery energy in kWh, water, system availability and drill evacuation counts. Operator notes are stored separately in this browser, scoped to the current layout or mission.
+The monitoring map measures the share of rooms with a spatial mission or drill reading. It does not infer sensor accuracy. Telemetry priority labels reflect existing critical and warning states, and active streams older than two wall-clock seconds are marked stale. Rates, historical samples and playback come from HABITERRA's local models. Missing historical values are left blank. The trend selector includes pressure, airlock pressure when available, oxygen, CO₂, temperature, battery energy in kWh, water, system availability and drill evacuation counts. Operator notes are stored separately in this browser, scoped to the current layout or mission.
 
 **Run mission scenarios** evaluates eight cases in a worker using the mission engine, with identical initial reserves, a common six-hour operations horizon and explicit equipment failures. The fire case issues an evacuation order after 60 simulated seconds. The resource panel uses existing life-support rates, mission logistics and the current mission outlook when available. Battery endurance assumes no generation and current power demand. The default reserve margin is three days and can be adjusted in the console.
 
-Readiness and monitoring defaults live in [assumptions.ts](src/domain/assumptions.ts). Crew health and fatigue are simulated percentages, the scenario horizon is in simulation hours, the reserve margin is in days and telemetry age uses wall-clock seconds. Network bandwidth, real sensors, radio delay, environmental dose and statistical uncertainty are unmodelled. Playback scrubs recorded chart samples. It does not rewind the editable habitat. ORBITAL is a prototype and is not certified for aerospace, structural, medical or life-support operations.
+Readiness and monitoring defaults live in [assumptions.ts](src/domain/assumptions.ts). Crew health and fatigue are simulated percentages, the scenario horizon is in simulation hours, the reserve margin is in days and telemetry age uses wall-clock seconds. Network bandwidth, real sensors, radio delay, environmental dose and statistical uncertainty are unmodelled. Playback scrubs recorded chart samples. It does not rewind the editable habitat. HABITERRA is a prototype and is not certified for aerospace, structural, medical or life-support operations.
 
 ## Design Intelligence
 
@@ -339,7 +343,7 @@ Then add the dependencies actually needed. Keep the dependency list small.
 
 ### Important engineering disclaimer
 
-ORBITAL is a hackathon prototype, not a certified spacecraft design, human-factors, fire-safety, or life-support engineering system. All thresholds and scoring weights must be explicitly labelled as prototype assumptions and configurable. Never present a generated score as proof of real-world safety or mission certification.
+HABITERRA is a hackathon prototype, not a certified spacecraft design, human-factors, fire-safety, or life-support engineering system. All thresholds and scoring weights must be explicitly labelled as prototype assumptions and configurable. Never present a generated score as proof of real-world safety or mission certification.
 
 ### Implemented editor and simulation
 
@@ -451,7 +455,7 @@ src/view3d/crewNav.ts     crew routing (adaptive grid, A* with reused buffers an
   sample.ts        demo scenario (3 intentional issues)
 src/storage.ts   versioned localStorage repository
 src/scenarioOps.ts  new scenario, exit placement, zone auto-placement
-src/optimize/     ORBITAL 2.1 optimizer (UI: `src/components/OptimizePanel.tsx`): metrics (evaluate, cost), moves (move/door/rotate/swap),
+src/optimize/     optimizer (built as ORBITAL 2.1) (UI: `src/components/OptimizePanel.tsx`): metrics (evaluate, cost), moves (move/door/rotate/swap),
                  constraints (hard safety gate), search (deterministic, budgeted), explain (recommendations),
                  cache (evaluation cache), protocol/worker/client (Web Worker with cancel + fallback),
                  apply (fresh re-validation before preview/apply, stale detection)
@@ -470,3 +474,11 @@ npm run test:unit # 774 functional tests: geometry, rules, evacuation engine, pl
 npm run test:perf # 27 timing benchmarks, one file at a time (timing checks are unreliable under parallel load)
 npm run build     # typecheck + production build
 ```
+
+## Naming history
+
+HABITERRA was called **ORBITAL** until December 2026. Some names from that time are kept on purpose:
+
+- **Saved data:** the browser storage keys `orbital.layouts`, `orbital.layouts.unreadable-backup` and `orbital.missions`, and the export file format id `"format": "orbital-layouts"`. Renaming them would hide layouts and missions that people already saved, and stop older exported files from importing. New exports are named `habiterra-….json` but keep the same format id.
+- **Historical records:** milestone documents M1–M18 (`docs/M*.md`, `docs/3D_DESIGN.md`, `docs/MULTI_STOREY.md`, `docs/OPTIMIZATION_DESIGN.md`, `docs/QA_REPORT_PHASE1.md`), dated test-plan entries, the decision log, and source comments that name a release ("ORBITAL 2.0", "ORBITAL 2.1", "ORBITAL M8") describe work done under the old name and are left as written.
+- **Round 1 presentation:** the deck in `presentation/` was submitted as ORBITAL and is kept unchanged.

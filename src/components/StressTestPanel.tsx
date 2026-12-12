@@ -3,9 +3,8 @@ import { allZones } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { DESTINATION_LABEL, type Destination } from "../mission/mission";
 import type { Assumptions } from "../domain/assumptions";
-import { RATING_LABEL, representativeRooms, STRESS, STRESS_LABEL, stressKey, stressProblems, stressTestSteps, windowFor, type StressConfig, type StressOptions, type StressResult } from "../safety/stressTest";
+import { RATING_LABEL, representativeRooms, STRESS, STRESS_LABEL, stressKey, stressProblems, stressTestSteps, windowFor, type StressConfig, type StressOptions, type StressResult, type StressSummary } from "../safety/stressTest";
 import type { LifeLimits, Status } from "../sim/lifeSupport";
-import type { StressSummary } from "../report/auditReport";
 import type { SavedStress } from "../results";
 
 // HABITAT STRESS TEST (M19, hardened in M20): one click runs every emergency on the current layout with the

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import type { HabitatScenario } from "../domain/types";
 import { newId } from "../scenarioOps";
-import { hoursToUnsafe, overall, ratesPerHour, readings, type LifeLimits } from "../sim/lifeSupport";
+import { hoursToUnsafe, overall, ratesPerHour, readings, type Limits, type LifeLimits } from "../sim/lifeSupport";
 import { adviseSteps, forecast, type Advice } from "./advisor";
 import { advanceMission, airFlows, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type Evacuation, type MissionAction, type Ops, type ScenarioKind } from "./mission";
-import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
+import { commitMissions, duplicateMission, loadMissions, MISSION_KEY } from "./missionStore";
 import { ForecastClient, type ForecastResult } from "./forecastClient";
 import { logistics } from "./logistics";
 
@@ -18,7 +18,7 @@ export const MISSION_TICK_MS = 250;
 export const LIVE_FORECAST_MS = 2000;
 const initial = (() => { try { return loadMissions(); } catch { return { missions: [] as Mission[], kept: [] as unknown[], warning: "Missions could not be loaded." }; } })();
 
-export function useMission() {
+export function useMission(limits?: Limits) { // limits: M21 threshold profile for the displayed readings (the engine keeps its own)
   const [missions, setMissions] = useState<Mission[]>(initial.missions);
   const [notice, setNotice] = useState<string | undefined>(initial.warning);
   const [active, setActiveRaw] = useState<Mission | null>(null);
@@ -28,15 +28,29 @@ export function useMission() {
   const [speed, setSpeed] = useState<(typeof MISSION_SPEEDS)[number]>(3600);
   const [dirty, setDirty] = useState(false);
 
+  // M23: saves merge with what other tabs saved since (missionStore.commitMissions) instead of overwriting it.
   const persist = (list: Mission[]) => {
-    const err = saveMissions(list, localStorage, initial.kept);
-    if (err) { setNotice(err); return false; }
-    setMissions(list); return true;
+    const r = commitMissions(missions, list, localStorage, newId);
+    if (!r.ok) { setNotice(r.error); return false; }
+    setMissions(r.missions);
+    if (r.message) setNotice(r.message);
+    return r.notes;
   };
+  // Another tab saved missions: refresh the library (the open mission keeps running unchanged).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === MISSION_KEY || e.key === null) { try { setMissions(loadMissions().missions); } catch { /* keep the current list */ } } };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const saveActive = (m = ref.current) => {
     if (!m) return;
     const stamped = { ...m, updatedAt: new Date().toISOString() };
-    if (persist(missions.some((x) => x.id === m.id) ? missions.map((x) => (x.id === m.id ? stamped : x)) : [...missions, stamped])) { setActive(stamped); setDirty(false); }
+    const notes = persist(missions.some((x) => x.id === m.id) ? missions.map((x) => (x.id === m.id ? stamped : x)) : [...missions, stamped]);
+    if (!notes) return;
+    // Changed in another tab too: this tab's version was saved as a copy, which the open mission becomes.
+    const conflict = notes.find((n) => n.kind === "conflict" && n.id === m.id);
+    setActive(conflict && conflict.kind === "conflict" ? { ...stamped, id: conflict.copyId, name: conflict.name } : stamped);
+    setDirty(false);
   };
 
   useEffect(() => {
@@ -100,9 +114,9 @@ export function useMission() {
   const view = useMemo(() => {
     if (!active) return null;
     const h = habitatFor(active), ls = active.state.ls;
-    const rs = ls ? readings(ls, h, active.destination) : null;
-    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), flows: airFlows(active), logistics: logistics(active, active.state) };
-  }, [active]);
+    const rs = ls ? readings(ls, h, active.destination, limits) : null;
+    return { phase: phaseAt(active, active.state.t), readings: rs, status: rs ? overall(rs) : ("nominal" as const), rates: ls ? ratesPerHour(ls, h, active.destination) : null, forecasts: ls ? hoursToUnsafe(ls, h, active.destination, limits) : {}, markers: missionMarkers(active), rooms: roomStates(active), links: airLinks(active), flows: airFlows(active), logistics: logistics(active, active.state) };
+  }, [active, limits]);
 
   return {
     missions, notice, setNotice, active, view, running, setRunning, speed, setSpeed, dirty, evacuationS, outlook,

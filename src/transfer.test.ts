@@ -15,11 +15,11 @@ describe("export", () => {
   it("is pretty-printed JSON with format and schema version", () => {
     const text = exportJson([a()], new Date(T));
     expect(text).toContain('\n  "format": "orbital-layouts"');
-    expect(JSON.parse(text)).toMatchObject({ format: "orbital-layouts", schemaVersion: 1, exportedAt: T });
+    expect(JSON.parse(text)).toMatchObject({ format: "orbital-layouts", schemaVersion: 3, exportedAt: T });
   });
   it("names files", () => {
-    expect(exportFileName([{ ...a(), name: "Lunar / Outpost #2!" }], new Date(T))).toBe("orbital-lunar-outpost-2-2026-01-01.json");
-    expect(exportFileName([a(), b()], new Date(T))).toBe("orbital-layouts-2026-01-01.json");
+    expect(exportFileName([{ ...a(), name: "Lunar / Outpost #2!" }], new Date(T))).toBe("habiterra-lunar-outpost-2-2026-01-01.json");
+    expect(exportFileName([a(), b()], new Date(T))).toBe("habiterra-layouts-2026-01-01.json");
   });
 });
 
@@ -68,13 +68,14 @@ describe("import", () => {
 
   it("rejects malformed and foreign files", () => {
     expect(err("{not json")).toMatch(/not valid JSON/);
-    expect(err("[]")).toMatch(/not an ORBITAL layout file/);
-    expect(err(JSON.stringify({ schemaVersion: 1, scenarios: [a()] }))).toMatch(/not an ORBITAL/);
+    expect(err("[]")).toMatch(/not a HABITERRA layout file/);
+    expect(err(JSON.stringify({ schemaVersion: 1, scenarios: [a()] }))).toMatch(/not a HABITERRA/);
     expect(err(file([]))).toMatch(/no layouts/);
   });
 
   it("rejects unsupported schema versions", () => {
-    expect(err(file([a()], { schemaVersion: 2 }))).toMatch(/Unsupported schema version 2/);
+    expect(err(file([a()], { schemaVersion: 4 }))).toMatch(/newer version of HABITERRA \(format version 4\)/);
+    expect(err(file([a()], { schemaVersion: 0 }))).toMatch(/Unsupported schema version 0/);
     expect(err(file([a()], { schemaVersion: "1" }))).toMatch(/Unsupported schema version "1"/);
   });
 

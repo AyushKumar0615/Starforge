@@ -15,7 +15,7 @@ export function missionImmersive(m: Mission): ImmersiveInput | null {
   const breachRoom = spatial && ls.air?.breachAt != null ? rooms[ls.air.breachAt] : null;
   return {
     spatial, inMission: true,
-    generationKW: generationKW(ls, h, m.destination), batteryFrac: ls.batteryKWh / batteryCapacity(h),
+    generationKW: generationKW(ls, h, m.destination), batteryFrac: ls.batteryKWh / batteryCapacity(h, m.destination),
     // Progress of each repair: crew-hours done (M14+) or elapsed of the fixed time (M13).
     repairs: s.repairs.map((r) => ({ target: r.target, progress: r.workH ? Math.min(1, (r.doneH ?? 0) / r.workH) : Math.max(0, Math.min(1, 1 - (r.doneAt - s.t) / (MISSION.repairH[r.target] * 3600))) })),
     rooms: rooms.length ? rooms.map((r) => ({ zoneId: r.zoneId, floorId: r.floorId, values: r.values, isolated: r.isolated, status: r.status })) : null,
@@ -26,5 +26,5 @@ export function missionImmersive(m: Mission): ImmersiveInput | null {
   };
 }
 export function sandboxImmersive(ls: LsState, h: Habitat, env: Environment): ImmersiveInput {
-  return { spatial: false, inMission: false, generationKW: generationKW(ls, h, env), batteryFrac: ls.batteryKWh / batteryCapacity(h), repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null };
+  return { spatial: false, inMission: false, generationKW: generationKW(ls, h, env), batteryFrac: ls.batteryKWh / batteryCapacity(h, env), repairs: [], rooms: null, flows: [], crew: [], fire: null, breach: null, smokeFallback: null };
 }

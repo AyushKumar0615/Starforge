@@ -1,5 +1,5 @@
 import { ASSUMPTIONS } from "../domain/assumptions";
-import { LS } from "../sim/lifeSupport";
+import { ENVIRONMENTS, LS } from "../sim/lifeSupport";
 import type { DesignEvaluation, ConstraintResult } from "./evaluate";
 import { ARRANGEMENT_LABEL, STRATEGIES, type Candidate, type GenerationResult } from "./generate";
 import { better, formatValue, normalize, OBJECTIVE, OBJECTIVES, PRIORITY_WEIGHTS, weightedScore, type ObjectiveId } from "./objectives";
@@ -135,7 +135,7 @@ export const ASSUMPTION_NOTES: { label: string; value: string; affects: string; 
   { label: "Occupied floor load / floor screening limit", value: `${A.safety.occupiedLoadKgM2} kg/m² · ${A.safety.floorLoadLimitKgM2} kg/m²`, affects: "Floor-load utilisation", objectives: ["structuralLoad"] },
   { label: "Lighting load / base load", value: `${LS.lightingKWPerM2} kW/m² · ${LS.basePowerKW} kW`, affects: "Nominal power, daily energy", objectives: ["nominalPower", "dailyEnergy"] },
   { label: "Hull heat transfer / thermal capacity", value: `${LS.hullUA_WPerM2K} W/m²K · ≥ ${LS.thermalMaxW} W`, affects: "Daily energy, battery outlook", objectives: ["dailyEnergy", "batteryMin"] },
-  { label: "Battery sizing / solar array sizing", value: `${LS.batteryHours} h of nominal load · ×${LS.solarPeakFactor} peak`, affects: "Battery outlook", objectives: ["batteryMin"] },
+  { label: "Battery sizing / solar array sizing", value: `${Object.entries(ENVIRONMENTS).map(([k, e]) => `${k} ${e.storageHours} h`).join(", ")} of nominal load · ×${LS.solarPeakFactor} peak`, affects: "Battery outlook", objectives: ["batteryMin"] },
   { label: "Water use / recycler recovery", value: `${LS.waterPerCrewKgDay} kg per crew-day · ${LS.recyclerRecovery * 100} %`, affects: "Net water use", objectives: ["waterUse"] },
   { label: "Volume target by mission length", value: A.volumeTargets.map((t) => `${t.target} m³ up to ${t.maxDays === Infinity ? "∞" : t.maxDays} d`).join(", "), affects: "Default minimum volume per crew", objectives: ["volumePerCrew"] },
 ];

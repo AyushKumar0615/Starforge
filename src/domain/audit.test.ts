@@ -135,19 +135,20 @@ describe("unscored findings (D-044)", () => {
   const f = (ruleId: string, severity: Severity, category: Finding["category"]): Finding =>
     ({ id: ruleId, ruleId, severity, category, title: ruleId, message: "", recommendation: "", affectedZoneIds: [] });
 
-  it("REGRESSION: a layout can score 100 and still be UNSAFE, and says so", () => {
+  // M24 merge: suman's P0-1 (approved by the owner) gives "structure" 20 points and caps the score of an unsafe
+  // layout, so the D-044 case — a full score on an UNSAFE layout — can no longer happen with the defaults.
+  // unscoredFindings stays: it still names findings in any category configured to be worth 0 points.
+  it("REGRESSION: an UNSAFE layout cannot show a full score (structure is scored and unsafe is capped)", () => {
     const clean = auditBuilding(fixed(), ASSUMPTIONS, T2);
     expect(clean.score).toBe(100);
     expect(clean.overallStatus).toBe("safe");
     expect(unscoredFindings(clean.findings)).toEqual([]);
 
     const r = auditBuilding(withBadStorey(), ASSUMPTIONS, T2);
-    const unscored = unscoredFindings(r.findings);
-    expect(r.overallStatus).toBe("unsafe"); // the status reflects the errors
-    expect(r.score).toBe(100); // the score cannot: structure is worth 0 points
-    expect(unscored.map((x) => x.ruleId).sort()).toEqual(["STR-01", "STR-08"]);
-    expect(unscored.every((x) => x.severity === "error")).toBe(true);
-    expect(unscoredCategories(r.findings)).toEqual(["structure"]);
+    expect(r.overallStatus).toBe("unsafe");
+    expect(r.score).toBeLessThanOrEqual(ASSUMPTIONS.unsafeScoreCap);
+    expect(r.findings.filter((x) => x.category === "structure").map((x) => x.ruleId).sort()).toEqual(["STR-01", "STR-08"]);
+    expect(unscoredFindings(r.findings)).toEqual([]); // structure is worth points now
   });
 
   it("does not hide, remove or downgrade anything: the unscored findings are still in the result", () => {
@@ -161,22 +162,19 @@ describe("unscored findings (D-044)", () => {
     expect(r.findings.filter((x) => x.severity === "error").length).toBe(2);
   });
 
-  it("leaves the existing scoring calculation untouched", () => {
+  it("structural errors cost points in the structure category", () => {
     const clean = auditBuilding(fixed(), ASSUMPTIONS, T2);
-    const withUnscored = auditBuilding(withBadStorey(), ASSUMPTIONS, T2);
-    // Adding two structural errors changes no scored category and no total.
-    expect(withUnscored.scoreBreakdown).toEqual(clean.scoreBreakdown);
-    expect(withUnscored.score).toBe(clean.score);
-    // And "structure" is still absent from the breakdown, so the bars still sum to the score.
-    expect(withUnscored.scoreBreakdown.map((b) => b.category)).not.toContain("structure");
-    expect(withUnscored.scoreBreakdown.reduce((t, b) => t + b.score, 0)).toBe(withUnscored.score);
+    const bad = auditBuilding(withBadStorey(), ASSUMPTIONS, T2);
+    const str = (r: typeof clean) => r.scoreBreakdown.find((b) => b.category === "structure")!.score;
+    expect(str(bad)).toBeLessThan(str(clean));
+    expect(bad.scoreCappedFrom ?? bad.score).toBe(bad.scoreBreakdown.reduce((t, b) => t + b.score, 0));
   });
 
-  it("an unscored warning alone leaves CAUTION at a full score", () => {
+  it("a structural warning alone gives CAUTION below a full score", () => {
     const findings = [f("STR-02", "warning", "structure")];
     expect(overallStatus(findings)).toBe("caution");
-    expect(scoreFindings(findings).reduce((t, b) => t + b.score, 0)).toBe(100);
-    expect(unscoredFindings(findings)).toHaveLength(1);
+    expect(scoreFindings(findings).reduce((t, b) => t + b.score, 0)).toBeLessThan(100);
+    expect(unscoredFindings(findings)).toHaveLength(0);
   });
 
   it("the status never reads safe while an error exists, whatever the category", () => {
@@ -189,7 +187,8 @@ describe("unscored findings (D-044)", () => {
 
   it("is driven by categoryMax, not by the category name", () => {
     const findings = [f("STR-01", "error", "structure"), f("GEO-01", "error", "geometry")];
-    expect(unscoredFindings(findings).map((x) => x.ruleId)).toEqual(["STR-01"]);
+    const unscoredStructure = { ...ASSUMPTIONS, categoryMax: { ...ASSUMPTIONS.categoryMax, structure: 0 } };
+    expect(unscoredFindings(findings, unscoredStructure).map((x) => x.ruleId)).toEqual(["STR-01"]);
     // Give structure points and it stops being unscored; take geometry's away and it starts.
     const scored = { ...ASSUMPTIONS, categoryMax: { ...ASSUMPTIONS.categoryMax, structure: 10 } };
     expect(unscoredFindings(findings, scored)).toEqual([]);

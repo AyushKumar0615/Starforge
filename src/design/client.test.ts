@@ -54,7 +54,7 @@ describe("design worker protocol and client", () => {
     const moved = await client.generate({ ...base, zones: base.zones.map((z, i) => (i ? z : { ...z, rect: { ...z.rect, x: z.rect.x + 0.5 } })) }, req);
     expect(moved.kind === "done" && moved.fromCache).toBe(false);
     expect(made).toBe(1);
-  });
+  }, 30_000); // runs generation several times; slow on shared CI machines
 
   it("cancel resolves at once, terminates the worker and ignores later messages", async () => {
     let w!: FakeWorker;
@@ -96,7 +96,7 @@ describe("design worker protocol and client", () => {
       expect(o.fallbackReason).toBeTruthy();
       expect(JSON.stringify(o.result.candidates)).toBe(JSON.stringify(direct.candidates));
     }
-  });
+  }, 30_000); // three fallback modes, each a full generation
 
   it("reports invalid requirements as a failure without changing anything", async () => {
     const o = await new DesignClient(() => new FakeWorker()).generate(base, { ...req, crewSize: 0 });

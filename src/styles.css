@@ -1,4 +1,4 @@
-/* ORBITAL stylesheet entry. Order matters: tokens → base → controls → components → shell → workspaces → responsive.
+/* HABITERRA stylesheet entry. Order matters: tokens → base → controls → components → shell → workspaces → responsive.
    See docs/DESIGN_SYSTEM.md. */
 @import "./styles/tokens.css";
 @import "./styles/base.css";
@@ -6,4 +6,5 @@
 @import "./styles/components.css";
 @import "./styles/shell.css";
 @import "./styles/workspaces.css";
+@import "./styles/habiterra.css";
 @import "./styles/responsive.css";

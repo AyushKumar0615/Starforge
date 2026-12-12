@@ -33,14 +33,13 @@ import { LibraryDialog } from "./components/LibraryDialog";
 import { OptimizePanel, type PreviewData } from "./components/OptimizePanel";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { StressTestPanel } from "./components/StressTestPanel";
+import type { StressSummary } from "./safety/stressTest";
+import "./components/panels.css"; // shared panel styles (M19–M30)
 import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel, ZoneInspector } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
+import { GuideDialog, guideSeen, markGuideSeen, type GuideAction } from "./components/GuideDialog";
 import { ThresholdsDialog } from "./components/ThresholdsDialog";
-import { buildAuditReport, type OptimizerSummary, type StressSummary } from "./report/auditReport";
-import { reportMarkdown } from "./report/markdown";
-import { reportPdf } from "./report/pdf";
-import { downloadFile, reportFileName } from "./report/download";
 import { DEFAULT_THRESHOLDS, evacuationOf, loadThresholds, sameAsDefaults, saveThresholds, toAssumptions, toLifeLimits, toStressConfig, type Thresholds } from "./thresholds";
 import { ASSUMPTIONS } from "./domain/assumptions";
 import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
@@ -50,7 +49,7 @@ import { useLifeSupport } from "./sim/useLifeSupport";
 import { MissionPanel } from "./components/MissionPanel";
 import { DESTINATION_LABEL, habitatFor, missionClock, PHASE_LABEL } from "./mission/mission";
 import { useMission } from "./mission/useMission";
-import { hourOf, LIMITS_LS, SYSTEM_LABEL } from "./sim/lifeSupport";
+import { LIMITS_LS, solarHourOf, SYSTEM_LABEL } from "./sim/lifeSupport";
 import type { Surroundings } from "./view3d/environment";
 import { missionImmersive, sandboxImmersive } from "./view3d/immersiveInput";
 import type { MissionAction } from "./mission/mission";
@@ -60,14 +59,33 @@ import { demoBuilding, demoScenario } from "./domain/sample";
 import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
 import { addZone, blankScenario, newId } from "./scenarioOps";
 import { LIMITS, withSuffix } from "./domain/validate";
-import { loadLayouts, saveLayouts } from "./storage";
+import { commitLayouts, loadLayouts, STORAGE_KEY } from "./storage";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ReportPanel } from "./components/ReportPanel";
+import { pruneAudits, rememberAudit } from "./audit/auditCache";
+import { stressSectionsForReport, suggestionsFromRecommendations, thresholdsForReport, type ReportSuggestions } from "./report/habitatReport";
 import { loadResults, saveResults, type SavedResults, type SavedStress } from "./results";
 import { applyUndo, redoFor, snapshot, undoLabel, UNDO_LIMIT, type UndoEntry } from "./undo";
 import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
+import { EvidencePanel } from "./components/EvidencePanel";
+import { SitePanel } from "./components/SitePanel";
+import { IsruPanel } from "./components/IsruPanel";
+import { DustPanel } from "./components/DustPanel";
+import { DiagnosisPanel } from "./components/DiagnosisPanel";
+import { ShieldingPanel } from "./components/ShieldingPanel";
+import { WorkloadPanel } from "./components/WorkloadPanel";
+import { MaintenancePanel } from "./components/MaintenancePanel";
+import { CommsPanel } from "./components/CommsPanel";
+import { ReliabilityPanel } from "./components/ReliabilityPanel";
+import { projectFootprint, sceneHeightFn, useSite } from "./planet/useSite";
+import { useEvidence } from "./science/useEvidence";
+import { evidenceSectionsForReport } from "./science/report";
+import { assumptionRegistry } from "./science/assumptionRegistry";
 import { DesignPanel, type DesignPreview } from "./components/DesignPanel";
 import type { Candidate } from "./design/generate";
 import { scenarioProblems } from "./domain/validate";
+import { ErrorOverlay3D, useLiveErrors } from "./components/ErrorOverlay3D";
 
 const initialLibrary = loadLayouts();
 const initialResults = loadResults();
@@ -125,8 +143,7 @@ export function App() {
   const [inspected, setInspected] = useState<Exclude<Selection, { kind: "room" } | null> | null>(null);
   const [highlight, setHighlight] = useState<{ ids: string[]; findingId: string | null }>({ ids: [], findingId: null });
   const [result, setResult] = useState<{ audit: AuditResult; json: string; key: string; assumptions?: unknown; thresholds?: Thresholds } | null>(null);
-  // M22: the last optimizer run and stress test, as their panels report them (for the audit report).
-  const [optSummary, setOptSummary] = useState<OptimizerSummary | null>(null);
+  // M22: the last stress test, as its panel reports it (for the audit report).
   const [stressSummary, setStressSummary] = useState<StressSummary | null>(null);
   // M23: stress-test results saved with layouts (src/results.ts). `restored` is the entry for the open layout
   // (changed only when another layout is opened, so a run in progress is never interrupted); `latestStress`
@@ -143,17 +160,6 @@ export function App() {
   const lifeLimits = useMemo(() => toLifeLimits(thresholds), [thresholds]);
   const stressConfig = useMemo(() => toStressConfig(thresholds), [thresholds]);
   const missionSnapshot = useMemo(() => ({ ...(lifeLimits !== LIMITS_LS ? { limits: lifeLimits } : {}), ...(assumptions !== ASSUMPTIONS ? { evacuation: evacuationOf(thresholds) } : {}) }), [lifeLimits, assumptions, thresholds]);
-  // M22: the audit report is built from the audit result, the exact layout it ran on (its JSON snapshot) and the
-  // thresholds it used, plus the optimizer and stress-test results the panels report (each marked if stale).
-  const exportReport = (kind: "pdf" | "md") => {
-    if (!result) return;
-    const audited = JSON.parse(result.json) as HabitatScenario;
-    const layout = audited.id === scenario.id ? { ...audited, name: scenario.name } : audited; // a rename alone does not change the audit
-    const report = buildAuditReport({ layout, audit: result.audit, assumptions: (result.assumptions as typeof assumptions | undefined) ?? ASSUMPTIONS, thresholds: result.thresholds ?? thresholds,
-      auditStale: stale, optimizer: optSummary, stress: stressSummary, site: DESTINATION_LABEL[env.surroundings], generatedAt: new Date().toISOString() });
-    if (kind === "md") downloadFile(reportFileName(layout.name, "md"), reportMarkdown(report), "text/markdown");
-    else downloadFile(reportFileName(layout.name, "pdf"), reportPdf(report), "application/pdf");
-  };
   // M23: both warnings are kept when the layouts and the thresholds were unreadable at start-up.
   useEffect(() => {
     for (const w of [thr.warning, initialResults.warning]) if (w) setNotice((n) => (!n ? w : n.includes(w) ? n : `${n} ${w}`));
@@ -165,23 +171,29 @@ export function App() {
   const [undoStack, setUndoStack] = useState<FloorUndo[]>([]);
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
   // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
-  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "orbit", hour: 12 });
+  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "lunar", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
-  // 2D is the editor and the default; the 3D view is read-only and mounted the first time it is opened.
-  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
-  const [opened3d, setOpened3d] = useState(false);
+  // The interactive 3D habitat is the default view; the 2D plan is the editor, one click away.
+  // Both views render the same layout data, so edits in 2D and room selection in 3D stay in sync.
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
+  const [opened3d, setOpened3d] = useState(true);
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(project));
+  // First-run "Start here" guide: opened after mount (never in server rendering), once per browser.
+  const [guideOpen, setGuideOpen] = useState(false);
+  useEffect(() => { if (!guideSeen()) setGuideOpen(true); }, []);
+  const closeGuide = useCallback(() => { markGuideSeen(); setGuideOpen(false); }, []);
 
   const [engineeringRequest, requestEngineering] = useState(0);
   const [drillOverlay, setDrillOverlay] = useState<DrillOverlay | null>(null);
   const [emergencyResult, setEmergencyResult] = useState<{ json: string; event: Emergency; comparison: SafetyComparison } | null>(null);
   const [findingLocation, setFindingLocation] = useState<Finding["location"]>();
+  const [optSuggestions, setOptSuggestions] = useState<ReportSuggestions | null>(null);
   // M23: serialised once per change (large buildings: about 1 ms per 2,000 rooms), not on every render.
   const json = useMemo(() => JSON.stringify(project), [project]);
   // The emergency comparison is drawn on the plan and 3D view only in the Emergency Simulation workspace.
   const comparison = tab === "emergency" && emergencyResult?.json === json ? emergencyResult.comparison : null;
-  const runEmergency = (event: Emergency) => setEmergencyResult({ json, event, comparison: compareEmergency(project, event, undefined, result && !stale ? result.audit : undefined) });
+  const runEmergency = (event: Emergency) => setEmergencyResult({ json, event, comparison: compareEmergency(project, event, undefined, result && !stale ? result.audit : undefined, env.surroundings) });
   const saved = library.find((l) => l.id === project.id);
   const savedJson = useMemo(() => (saved ? JSON.stringify(saved) : null), [saved]);
   const dirty = savedJson !== json;
@@ -222,15 +234,37 @@ export function App() {
     setSelectedId(null);
     setPreview(null);
   };
+  const liveErrors = useLiveErrors(project, assumptions !== ASSUMPTIONS ? assumptions : undefined, dragging, designPreview?.findings);
   const flagged = useMemo(() => new Set(designPreview ? designPreview.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : result && !stale ? result.audit.findings.filter((f) => f.severity === "error").flatMap((f) => f.affectedZoneIds) : []), [result, stale, designPreview]);
 
+  // M23: saving merges with what other tabs saved since this tab last read storage (storage.commitLayouts),
+  // so two tabs no longer erase each other's layouts. Returns null if nothing could be saved.
   const persist = (next: HabitatScenario[]) => {
-    const err = saveLayouts(next, localStorage, initialLibrary.kept);
-    if (err) { setNotice(err); return false; }
-    setLibrary(next);
-    setNotice(undefined);
-    return true;
+    const r = commitLayouts(library, next, localStorage, newId);
+    if (!r.ok) { setNotice(r.error); return null; }
+    setLibrary(r.scenarios);
+    setNotice(r.message);
+    return r;
   };
+  // Another tab saved layouts: refresh the library, and say so if the open layout was changed or deleted there.
+  const live = useRef({ project, library });
+  live.current = { project, library };
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY && e.key !== null) return;
+      const next = loadLayouts();
+      const { project: open, library: old } = live.current;
+      const before = old.find((l) => l.id === open.id), after = next.scenarios.find((l) => l.id === open.id);
+      setLibrary(next.scenarios);
+      if (next.warning) setNotice(next.warning);
+      else if (before && !after) setNotice(`“${before.name}” was deleted in another tab. It is still open here; Save stores it again.`);
+      else if (before && after && JSON.stringify(before) !== JSON.stringify(after)) setNotice(`“${after.name}” was changed in another tab. The version open here is unchanged; saving it keeps both versions.`);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  // M23: audit results of layouts that no longer exist (deleted here or in another tab) are dropped.
+  useEffect(() => { pruneAudits([...library.map((l) => l.id), project.id]); }, [library, project.id]);
   const replaceScenario = (s: HabitatScenario) => {
     if (designPreview) setDesignPreview(null);
     if (json !== baseline && !confirm(`Discard unsaved changes to “${project.name}”?`)) return false;
@@ -252,15 +286,25 @@ export function App() {
     return true;
   };
   const save = () => {
-    const s = { ...project, updatedAt: new Date().toISOString() };
-    const next = library.map((l) => (l.id === s.id ? s : l));
-    if (!persist(saved ? next : [...library, s])) return;
-    setProject(s); setBaseline(JSON.stringify(s));
-    // M23: the current stress-test result is saved with the layout (its own key; layouts are untouched).
+    const now = new Date().toISOString();
+    // Saved in another tab since this layout was opened here: keep both (this version as a copy).
+    const elsewhere = !!saved && JSON.stringify(saved) !== baseline;
+    const s = elsewhere ? { ...project, id: newId(), name: withSuffix(project.name, " (conflict copy)"), updatedAt: now } : { ...project, updatedAt: now };
+    const r = persist(saved && !elsewhere ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s]);
+    if (!r) return;
+    const c = r.notes.find((n) => n.kind === "conflict" && n.id === s.id);
+    const mine = c && c.kind === "conflict" ? r.scenarios.find((x) => x.id === c.copyId) ?? s : s;
+    const mineJson = JSON.stringify(mine);
+    // Saving only stamps updatedAt: an audit of the content just saved stays current (not marked stale).
+    if (!elsewhere && !c && result && result.json === json) setResult({ ...result, json: mineJson });
+    if (elsewhere) setNotice(`“${project.name}” was changed in another tab after you opened it. Both versions are kept: yours is saved as “${mine.name}”.`);
+    setProject(mine);
+    setBaseline(mineJson);
+    // M23 (main): the current stress-test result is saved with the layout (its own key; layouts are untouched).
     const stress: SavedResults = { ...results };
-    if (latestStress.current) stress[s.id] = latestStress.current; else delete stress[s.id];
+    if (latestStress.current) stress[mine.id] = latestStress.current; else delete stress[mine.id];
     setResults(stress);
-    const err = saveResults(stress, [...library.map((l) => l.id), s.id]);
+    const err = saveResults(stress, [...r.scenarios.map((l) => l.id), mine.id]);
     if (err) setNotice(err);
   };
   // ---- Design Intelligence: apply / save as new / restore (each only on an explicit, confirmed action) ----
@@ -306,11 +350,15 @@ export function App() {
     const at = json, k = auditKey, s = project;
     auditClient.current ??= new AuditClient();
     setAuditing(true);
+    setTab("audit");
     const a = assumptions;
     auditClient.current.run(s, new Date(), a !== ASSUMPTIONS ? a : undefined).then((o) => {
       if (o.kind === "superseded") return;
       setAuditing(false);
       setResult({ audit: o.result, json: at, key: k, assumptions: a, thresholds });
+      // The score sits below the route table; bring it into view so the result of the click is visible.
+      setTimeout(() => document.querySelector('[aria-labelledby="tab-audit"] .status-card')?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      rememberAudit(s.id, at, o.result);
       if (o.fallbackReason) setNotice(`Audit ran on the main thread (${o.fallbackReason}).`);
     });
   };
@@ -415,12 +463,23 @@ export function App() {
     setFindingLocation(f.location);
   };
   const floors = floorsOf(scenario);
+  // M24: standards traceability + assumption registry for the layout on screen (Audit tab only, frozen while dragging).
+  // M26: lunar build site on real terrain (own storage key; the 3D view uses it on the lunar surface).
+  const site = useSite();
+  const siteFp = projectFootprint(projectSource.current);
+  const sitePadR = Math.hypot(siteFp.w, siteFp.l) / 2 + 7;
+  const siteTerrain = useMemo(() => site.placed ? { key: `${site.placed.placement.siteId}:${site.placed.placement.cx}:${site.placed.placement.cy}:${sitePadR.toFixed(1)}`, name: site.placed.terrain.meta.name, height: sceneHeightFn(site.placed.terrain, site.placed.placement, sitePadR) } : null, [site.placed, sitePadR]);
+  const evidenceJson = useRef(json);
+  if (!dragging) evidenceJson.current = json;
+  const evidence = useEvidence(tab === "audit", evidenceJson.current, projectSource.current, !stale ? result?.audit ?? null : null, thresholds, env.surroundings);
+  const evidenceSections = useMemo(() => evidence ? evidenceSectionsForReport(evidence.rows, assumptionRegistry(), evidence.runNote) : undefined, [evidence]);
+  // M21: life-support limits from the Safety thresholds dialog (defaults or the NASA-STD-3001 preset).
   const ls = useLifeSupport(project, env.surroundings, env.hour, lifeLimits !== LIMITS_LS ? lifeLimits : undefined);
   // M13: an open mission drives the 3D view (its destination, clock, life support, events); otherwise the
   // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
-  const mission = useMission();
+  const mission = useMission(lifeLimits !== LIMITS_LS ? lifeLimits : undefined);
   const mLs = mission.active?.state.ls ?? null;
-  const envNow = mission.active ? { surroundings: mission.active.destination, hour: mLs ? hourOf(mLs) : env.hour } : { surroundings: env.surroundings, hour: ls.running ? ls.hour : env.hour };
+  const envNow = mission.active ? { surroundings: mission.active.destination, hour: mLs ? solarHourOf(mLs, mission.active.destination) : env.hour } : { surroundings: env.surroundings, hour: ls.running ? ls.solarHour : env.hour };
   const changeEnv = (p: Partial<typeof env>) => { setEnv((e) => ({ ...e, ...p })); if (p.hour !== undefined) ls.setHour(p.hour); };
   const life = mission.active && mLs && mission.view?.readings ? { status: mission.view.status, readings: mission.view.readings, state: mLs } : { status: ls.status, readings: ls.readings, state: ls.state };
   const onEquipment = (a: "life-support" | "fans" | "release-o2", zoneId?: string) => {
@@ -457,7 +516,6 @@ export function App() {
   };
 
   useEffect(() => {
-    setConsoleView(true);
     setViewMode("3d");
     setOpened3d(true);
     setEnv({ surroundings: "lunar", hour: 12 });
@@ -496,6 +554,33 @@ export function App() {
     { title: "Pressure envelope", text: `${fmt(read("pressure")?.value)} kPa · cabin`, status: read("pressure")?.status },
   ];
 
+  const onGuideAction = (a: GuideAction) => {
+    closeGuide();
+    setConsoleView(false);
+    if (a === "explore") { setViewMode("3d"); setOpened3d(true); return; }
+    if (a === "edit2d") { setViewMode("2d"); return; }
+    setViewMode("3d"); setOpened3d(true);
+    if (a === "audit") runAudit();
+    else if (a === "optimize") { setTab("optimize"); setPreview(null); }
+    else if (a === "drill") goWorkspace("emergency"); // the emergency drill lives in Emergency Simulation
+  };
+  // The 3D evacuation walk-through (crew agents, blocked exits/stairs, what-if exit) sits in the 3D toolbar;
+  // the Safety drill opens it with this, pressing the toolbar button once the (lazy) 3D view is ready.
+  const openWalkthrough = () => {
+    setConsoleView(false); setViewMode("3d"); setOpened3d(true);
+    let tries = 0;
+    const press = () => {
+      const b = [...document.querySelectorAll<HTMLButtonElement>(".evac-btn")].find((x) => x.offsetParent !== null);
+      if (b) { if (b.getAttribute("aria-pressed") !== "true") b.click(); } else if (++tries < 40) setTimeout(press, 150);
+    };
+    setTimeout(press, 50);
+  };
+  const TAB_HELP: Partial<Record<Tab, string>> = {
+    inspect: "Edit the selected room",
+    audit: "Score the layout and see exit routes",
+    optimize: "Suggested fixes (nothing changes until Apply)",
+    site: "Choose a build site on real lunar terrain",
+  };
   // ---- Workflow indicator and navigation markers, read from the state above (src/shell/useShellStatus.ts) ----
   const { stages, alerts: navAlerts, rooms, criticalErrors: freshErrors } = useShellStatus({
     project, audit: result?.audit ?? null, auditStale: stale, design: designStatus, compared,
@@ -513,7 +598,7 @@ export function App() {
       {tabs.map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1}>{TAB_LABEL[t]}{tabAlert(t) && <span className="tab-alert" role="img" aria-label="needs attention" />}</button>
+          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{TAB_LABEL[t]}{tabAlert(t) && <span className="tab-alert" role="img" aria-label="needs attention" />}</button>
       ))}
     </div>
   );
@@ -571,7 +656,7 @@ export function App() {
     <div className={`app${consoleView ? " mission-console" : ""}${workspace === "twin" ? " twin-focus" : ""}`} data-workspace={workspace}>
       <header className="topbar">
         <button className="btn ghost icon nav-toggle" aria-label={navOpen ? "Close navigation" : "Open navigation"} aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen((o) => !o)}><Icon name="menu" /></button>
-        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">ORBITAL</div><div className="brand-sub">Habitat Layout Creator</div></div></div>
+        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div></div></div>
         <div className="current">
           <span className="current-name" title={project.name || "Untitled"}>{project.name || "Untitled"}</span>
           <StatusPill tone={!saved || dirty ? "warn" : "ok"}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</StatusPill>
@@ -580,6 +665,7 @@ export function App() {
           <Icon name="search" size={15} /><span className="palette-btn-text">Search or run a command…</span><kbd className="kbd">⌘K</kbd>
         </button>
         <div className="actions">
+          <button className="btn ghost guide-btn" onClick={() => setGuideOpen(true)} title="Quick tour and plain-language glossary">? Help</button>
           <details className="menu">
             <summary className="btn ghost" aria-label="File menu">File</summary>
             <div className="menu-list">
@@ -592,7 +678,7 @@ export function App() {
           <button className="btn ghost lib-btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
           <button className={`btn${sameAsDefaults(thresholds) ? "" : " active"}`} onClick={() => setThrOpen(true)} title="View and edit the safety thresholds (prototype assumptions)">Thresholds{sameAsDefaults(thresholds) ? "" : " · custom"}</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
-          <button className="btn primary" onClick={runAudit} aria-busy={auditing}>{auditing ? "Auditing…" : <><span className="audit-long">Run habitat audit</span><span className="audit-short" hidden>Run audit</span></>}</button>
+          <button className="btn primary" onClick={runAudit} aria-busy={auditing} title="Check the layout and score it out of 100">{auditing ? "Auditing…" : "Run audit"}</button>
         </div>
       </header>
       <div className="shell-body">
@@ -604,7 +690,7 @@ export function App() {
 
       <main className={`workspace${consoleView ? " mc-workspace" : workspace === "intelligence" ? " di-workspace" : workspace === "safety" || workspace === "emergency" || workspace === "life" || workspace === "missionsim" || workspace === "reports" ? " safety-workspace" : ""}${workspace === "twin" ? " twin-focus" : ""}`}>
         <div className="mc-editor-slot" hidden={consoleView}>
-        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
+        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} onLoadExample={(x) => { replaceScenario(x); }} />
         </div>
         <section className="stage" aria-label={consoleView ? "Digital twin" : "Habitat editor"}>
           {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={(on) => { setCoverageOverlay(on); if (on) requestEngineering((n) => n + 1); }}
@@ -616,12 +702,12 @@ export function App() {
             <button className="btn small" onClick={() => setDesignPreview(null)}>Exit preview (Esc)</button>
           </div>}
           <div className="stage-bar">
-            <div className="view-toggle" role="group" aria-label="View">
+            {!consoleView && <div className="view-toggle" role="group" aria-label="View">
               {(["2d", "3d"] as const).map((v) => (
-                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D view"}</button>
+                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D"}</button>
               ))}
-            </div>
-            <span className="sep" aria-hidden />
+            </div>}
+            {!consoleView && <span className="sep" aria-hidden />}
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
               title={undoStack.length ? `${undoLabel(undoStack.at(-1)!.e)} (⌘Z / Ctrl+Z)` : "Nothing to undo"}>↶ Undo</button>
             <button className="btn small" onClick={redo} disabled={!redoStack.length} aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
@@ -635,11 +721,11 @@ export function App() {
                   </select>
                 </label>
               )}
-              <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})…` : "+ Floors…"}</button>
+              <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})` : "+ Floor"}</button>
             </div>
             <span className="sep" aria-hidden />
-            <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>
-            <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show egress routes</label>
+            {viewMode === "2d" && <label className="toggle" title="Snap to a 0.5 m grid"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap</label>}
+            <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Exit routes</label>
           </div>
           <div className="canvas-wrap">
             {viewMode === "2d" && view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
@@ -650,8 +736,9 @@ export function App() {
                 lostRouteIds={comparison?.lostRoutes} pressureZoneIds={comparison?.pressure?.current.flatMap((room) => room.roomId && room.lossKPa >= comparison.pressure!.exposureKPa ? [room.roomId] : [])} connections={connectionsOn(scenario, activeFloor)} selectedId={selectedId} selectedExitId={inspected ? inspected.id : null} onSelectExit={designPreview ? undefined : inspectExit} passages={activeFloor === GROUND_ID ? modulePassages : []} onSelectPassage={designPreview ? undefined : (id) => stablePick({ kind: "passage", id })} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={selectOnCanvas} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
             </div>
             {opened3d && (
+              <ErrorBoundary label="The 3D view" hidden={viewMode !== "3d"} className="view3d-error">
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
-                <Habitat3DView twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom} engineeringRequest={engineeringRequest}
+                <Habitat3DView siteTerrain={siteTerrain} twinMode={consoleView ? twinMode : undefined} coverage={consoleView && coverageOverlay ? coverage : undefined} cameraReset={cameraReset} cameraZoom={cameraZoom} engineeringRequest={engineeringRequest}
                   drillOverlay={consoleView && !twinSafety ? null : currentDrill} showRoutes={showRoutes && (!consoleView || twinSafety)} project={projectSource.current} moduleId={moduleId} visible={viewMode === "3d"} scenario={routeSource.current} building={building} floorId={activeFloor} onFloor={setFloorId} findings={designPreview ? designPreview.findings : result && !stale && (!consoleView || twinSafety) ? result.audit.findings : undefined}
                   selectedId={selectedId} selectedExitId={inspected ? inspected.id : null} onPick={designPreview ? undefined : stablePick} preview={preview} onSelect={stableSelect} env={consoleView && !consoleMission ? env : envNow} onEnv={changeEnv} life={consoleView && !consoleMission ? { status: ls.status, readings: ls.readings, state: ls.state } : life}
                   onEquipment={(action, zone) => {
@@ -671,7 +758,9 @@ export function App() {
                     }
                   }} />
               </Suspense>
+              </ErrorBoundary>
             )}
+            {viewMode === "3d" && !consoleView && <ErrorOverlay3D errors={liveErrors} onFinding={(f) => { goWorkspace("designer", "audit"); showFinding(f); }} />}
             {consoleView && viewMode === "3d" && <div className="mc-callouts" aria-label={sourceName}>
               {twinLabels.map((label) => <div key={label.title} className={`mc-callout ${label.status ?? ""}`}><strong>{label.title}</strong><small>{label.text}</small></div>)}
             </div>}
@@ -681,7 +770,7 @@ export function App() {
             <span className="legend right" role="status">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} zones reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
           </div>}
         </section>
-        <div className="right-col" hidden={consoleView}>
+        <div className={`right-col tab-${tab}`} hidden={consoleView}>
         {tabBar}
         <aside className="panel right" role="tabpanel" aria-labelledby="tab-inspect" hidden={tab !== "inspect"}>
           {inspected?.kind === "exit" && inspectCommon ? <ExitFacts {...inspectCommon} id={inspected.id} onBack={() => setInspected(null)} />
@@ -703,40 +792,57 @@ export function App() {
             <p className="hint">The audit, evacuation routes and 3D view cover every storey. To optimize one storey's room arrangement, duplicate the layout and remove the other storeys and connections in Floors….</p>
           </section>
         ) : (
-          <OptimizePanel onSummary={setOptSummary} assumptions={assumptions} visible={tab === "optimize"} scenario={project.modules?.length ? optimizationFloor(projectSource.current, moduleId, activeFloor) : routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
+          <ErrorBoundary label="The optimizer" hidden={tab !== "optimize"}>
+          <OptimizePanel assumptions={assumptions} onSuggestions={(x) => setOptSuggestions(x && suggestionsFromRecommendations(x.recs, x))} visible={tab === "optimize"} scenario={project.modules?.length ? optimizationFloor(projectSource.current, moduleId, activeFloor) : routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
+          </ErrorBoundary>
         )}
-        {tab === "safety" && engineering && <SafetyPanel engineering={engineering} project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor}
+        {tab === "safety" && engineering && <ErrorBoundary label="Safety analysis" resetKey={json}><SafetyPanel engineering={engineering} project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor}
           result={result?.audit ?? null} stale={stale} running={auditing} onRun={runAudit} onFinding={showFinding} onEmergency={() => goWorkspace("emergency")}
-          onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))} />}
+          onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))}
+          extra={<><ShieldingPanel project={projectSource.current} environment={env.surroundings} onLocate={stableSelect} /></>} /></ErrorBoundary>}
         {/* Mounted on the first visit, then kept (hidden), so a running drill survives switching workspaces. */}
         {(emergencySeen.current ||= tab === "emergency") && <EmergencyPanel hidden={tab !== "emergency"} project={projectSource.current} moduleId={moduleId} selectedId={selectedId} comparison={comparison}
           onCompare={runEmergency} onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
-          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }} />}
+          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }} onWalkthrough={openWalkthrough} environment={env.surroundings} />}
+        <ErrorBoundary label="Design Intelligence" hidden={tab !== "design"}>
         <DesignPanel hidden={tab !== "design"} project={project} destination={env.surroundings} onStatus={setDesignStatus}
           previewId={designPreview?.id ?? null} onPreview={(p) => { if (p) setCompared(true); setDesignPreview(p); setPreview(null); setSelectedId(null); setHighlight({ ids: [], findingId: null }); }}
           onApply={applyDesign} onSaveAsNew={saveDesignAsNew} canRestore={!!designOriginal} onRestore={restoreDesign} />
-        <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
+        </ErrorBoundary>
+        <ErrorBoundary label="Life support simulation" hidden={tab !== "life"}><LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} /></ErrorBoundary>
+        {tab === "life" && <ErrorBoundary label="Fault diagnosis" resetKey={json}><DiagnosisPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "life" && <ErrorBoundary label="Lunar dust" resetKey={json}><DustPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "life" && <ErrorBoundary label="Local resources" resetKey={json}><IsruPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
         <ReportsPanel hidden={tab !== "reports"} missions={mission.missions} onGo={(w) => goWorkspace(w)} input={{
           project, environment: DESTINATION_LABEL[env.surroundings], audit: result ? { result: result.audit, stale } : null,
           emergency: emergencyResult?.json === json ? { label: EVENTS[emergencyResult.event.kind], comparison: emergencyResult.comparison } : null,
           drill: currentDrill ? { seconds: currentDrill.frame.seconds, evacuation: currentDrill.frame.evacuation } : null,
           lifeSupport: { source: `life-support sandbox, ${ls.running ? "running" : "paused"} at export`, status: ls.status, readings: ls.readings },
         }} />
-        <MissionPanel snapshot={missionSnapshot} hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
-        <ResultsPanel project={project} hidden={tab !== "audit"} volume={tab === "audit" && <VolumeBreakdown scenario={project} moduleId={moduleId} />} routes={<RouteAnalysis assumptions={assumptions} scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} stress={<StressTestPanel saved={restored} onResult={(s, k) => { setStressSummary(s); latestStress.current = s && k ? { key: k, result: s.result } : null; }} config={stressConfig} limits={lifeLimits !== LIMITS_LS ? lifeLimits : undefined} assumptions={assumptions !== ASSUMPTIONS ? assumptions : undefined} layout={routeSource.current} destination={env.surroundings} onHighlight={(ids) => setHighlight({ ids, findingId: null })} onSelect={stableSelect} />} assumptions={(result?.assumptions as typeof assumptions | undefined) ?? assumptions} onEditThresholds={() => setThrOpen(true)} onExport={exportReport} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
+        <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel snapshot={missionSnapshot} hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
+        {tab === "mission" && <ErrorBoundary label="Mission reliability" resetKey={json}><ReliabilityPanel project={projectSource.current} destination={env.surroundings} /></ErrorBoundary>}
+        {tab === "mission" && <ErrorBoundary label="Communication delay" resetKey={json}><CommsPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "mission" && <ErrorBoundary label="Maintenance strategy" resetKey={json}><MaintenancePanel project={projectSource.current} /></ErrorBoundary>}
+        {tab === "mission" && <ErrorBoundary label="Crew workload" resetKey={json}><WorkloadPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel project={project} layoutId={project.id} hidden={tab !== "audit"} volume={tab === "audit" && <VolumeBreakdown scenario={project} moduleId={moduleId} />} routes={<RouteAnalysis assumptions={assumptions} scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} stress={<StressTestPanel saved={restored} onResult={(s, k) => { setStressSummary(s); latestStress.current = s && k ? { key: k, result: s.result } : null; }} config={stressConfig} limits={lifeLimits !== LIMITS_LS ? lifeLimits : undefined} assumptions={assumptions !== ASSUMPTIONS ? assumptions : undefined} layout={routeSource.current} destination={env.surroundings} onHighlight={(ids) => setHighlight({ ids, findingId: null })} onSelect={stableSelect} />} assumptions={(result?.assumptions as typeof assumptions | undefined) ?? assumptions} onEditThresholds={() => setThrOpen(true)} onReport={() => goWorkspace("reports")} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} /></ErrorBoundary>
+        {tab === "site" && <ErrorBoundary label="Lunar site" resetKey={json}><SitePanel site={site} project={projectSource.current} onPlace={(p) => { site.setPlacement(p); changeEnv({ surroundings: "lunar" }); setViewMode("3d"); setOpened3d(true); }} /></ErrorBoundary>}
+        {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}
+        {tab === "reports" && <ReportPanel extraSections={evidenceSections} result={result} currentJson={json} layoutName={project.name} saved={library} auditing={auditing} onRun={runAudit} suggestions={optSuggestions}
+          thresholds={thresholdsForReport((result?.thresholds as Thresholds | undefined) ?? thresholds)} stressTests={stressSummary ? stressSectionsForReport(stressSummary) : null} />}
         </div>
-        {consoleView && <MissionControl project={projectSource.current} audit={!stale ? result?.audit : null} auditing={auditing} readings={consoleReadings}
+        {consoleView && <ErrorBoundary label="Mission Control" className="mc-error"><MissionControl project={projectSource.current} audit={!stale ? result?.audit : null} auditing={auditing} readings={consoleReadings}
           mission={consoleMission} rooms={missionRooms} sandbox={ls} outlook={consoleMission ? mission.outlook : null} outlookAt={mission.outlookInfo?.at} env={controlEnv} running={consoleMission ? mission.running : ls.running}
           drill={currentDrill} coverage={coverage} selectedId={selectedId} onRun={runAudit}
           onPlay={() => consoleMission ? mission.setRunning(!mission.running) : ls.setRunning(!ls.running)}
           onNavigate={navigate} onSelectModule={chooseModule} onFinding={(finding) => { navigate("safety"); showFinding(finding); }}
           workflows={WORKSPACES.filter((w) => w.id !== "overview")} onWorkspace={(id) => goWorkspace(id as Workspace)} onReadiness={(status) => setReadinessSeen({ status, json })}
-          recent={[...library].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4)} currentId={project.id} onOpenLayout={(l) => replaceScenario(l)} onLibrary={() => setLibOpen(true)} />}
+          recent={[...library].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4)} currentId={project.id} onOpenLayout={(l) => replaceScenario(l)} onLibrary={() => setLibOpen(true)} /></ErrorBoundary>}
       </main>
       </div>
       </div>
 
+      <GuideDialog open={guideOpen} onClose={closeGuide} onAction={onGuideAction} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       <FloorsDialog open={floorsOpen} onClose={() => setFloorsOpen(false)} scenario={scenario} egress={building} floorId={activeFloor}
         onChange={(s) => { setScenario(s); setPreview(null); }} onGoTo={(id) => { setFloorId(id); setSelectedId(null); }}
@@ -747,7 +853,7 @@ export function App() {
         onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: withSuffix(s.name, " (copy)"), createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}
         onRename={(id, name) => { persist(library.map((l) => (l.id === id ? { ...l, name } : l))); if (id === project.id) { setProject((s) => ({ ...s, name })); setBaseline((b) => JSON.stringify({ ...JSON.parse(b), name })); } }}
         onDelete={(id) => persist(library.filter((l) => l.id !== id))}
-        onImport={(added) => persist([...library, ...added])} />
+        onImport={(added) => !!persist([...library, ...added])} />
     </div>
   );
 }

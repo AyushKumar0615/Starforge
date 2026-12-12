@@ -2,6 +2,7 @@ import { storeyVolumes } from "./volume";
 import { contains, emergencyExit, floorArea } from "./envelope";
 import { ASSUMPTIONS, volumeTarget, type Assumptions } from "./assumptions";
 import { analyseEgress, exitClearance, roomDoors, type EgressAnalysis } from "./egress";
+import { hullFindings, hullVolume } from "./hull";
 import { area, gap, overlapArea, overlaps, round } from "./geometry";
 import { ZONE_TYPES, type AuditResult, type Category, type Finding, type HabitatScenario, type HabitatZone, type Severity } from "./types";
 
@@ -11,10 +12,10 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   adjacency: "Neighbour conflicts",
   noise: "Noise separation",
   egress: "Emergency egress",
-  structure: "Floors & vertical links",
+  structure: "Structure & pressure",
 };
 
-// Score per category from findings. Categories with max 0 (structure) are not scored and not listed.
+// Score per category from findings. A category with max 0 is not scored and not listed.
 export function scoreFindings(f: Finding[], a: Assumptions = ASSUMPTIONS): AuditResult["scoreBreakdown"] {
   return (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => a.categoryMax[c] > 0).map((c) => {
     const mine = f.filter((x) => x.category === c);
@@ -27,6 +28,15 @@ export function scoreFindings(f: Finding[], a: Assumptions = ASSUMPTIONS): Audit
 }
 export const overallStatus = (f: Finding[]): AuditResult["overallStatus"] => (f.some((x) => x.severity === "error") ? "unsafe" : f.some((x) => x.severity === "warning") ? "caution" : "safe");
 
+// P0-1: the one place where findings become score + status. The score is the category sum, capped at
+// `unsafeScoreCap` while any error makes the status unsafe, so the headline number cannot look acceptable
+// for an unsafe layout. Every audit path (single floor, building, modules, building + safety) uses this.
+export function summarise(f: Finding[], a: Assumptions = ASSUMPTIONS): Pick<AuditResult, "overallStatus" | "score" | "scoreBreakdown" | "scoreCappedFrom"> {
+  const scoreBreakdown = scoreFindings(f, a), status = overallStatus(f);
+  const sum = scoreBreakdown.reduce((t, b) => t + b.score, 0);
+  const capped = status === "unsafe" && sum > a.unsafeScoreCap;
+  return { overallStatus: status, score: capped ? a.unsafeScoreCap : sum, scoreBreakdown, ...(capped ? { scoreCappedFrom: sum } : {}) };
+}
 // Findings in a category whose categoryMax is 0 ("structure" since M9). They set the overall status like any
 // other finding, but cost no points, so a layout can read UNSAFE at full score — which looks like a scoring
 // bug and is not one (D-044). The score answers "how good is this layout against the scored categories";
@@ -52,7 +62,7 @@ const pairs = <T,>(xs: T[]) => xs.flatMap((a, i) => xs.slice(i + 1).map((b) => [
 
 // `egress` may be passed in when the caller already analysed this exact scenario (saves a second run).
 export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date(), egress?: EgressAnalysis, opts: AuditOptions = {}): AuditResult {
-  const { width: W, length: L } = s.habitat;
+  const { width: W, length: L, clearHeight: H } = s.habitat;
   const f: Finding[] = [];
 
   // GEO-01
@@ -68,12 +78,15 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
 
   // AREA-01 (also CREW/MISSION-dependent: target steps with mission length, divided per crew member)
-  const accessibleVolume = opts.volumeM3 ?? storeyVolumes({ ...s, building: undefined })[0].accessible;
+  // Curved hull (single floor): the usable pressurised volume under the shell instead of the footprint volume.
+  const base = storeyVolumes({ ...s, building: undefined })[0];
+  const shellVolume = opts.volumeM3 === undefined && s.hull && !s.building ? Math.max(0, hullVolume(s.hull, W, L, [{ elevation: 0, clearHeight: H, width: W, length: L }]) - base.excluded) : undefined;
+  const accessibleVolume = opts.volumeM3 ?? shellVolume ?? base.accessible;
   const volumePerCrew = round(accessibleVolume / s.crewSize);
   const vTarget = volumeTarget(s.missionDurationDays, a);
   if (volumePerCrew < vTarget && !opts.skipSpace) {
     const sev = volumePerCrew < vTarget * a.volumeErrorRatio ? "error" : "warning";
-    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${`${round(accessibleVolume)} m³`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
+    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${shellVolume !== undefined ? `${round(shellVolume)} m³ usable under the curved hull` : `${round(accessibleVolume)} m³`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
   }
 
   // REQ-01
@@ -110,6 +123,9 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
       if (g < a.noiseSeparation)
         f.push(finding("NOISE-01", "warning", "noise", [q, n], `${n.name} is too close to ${q.name}`, `Noisy ${n.type} zone is ${g} m from quiet ${q.type} zone; target separation is ${a.noiseSeparation} m.`, `Move ${n.name} at least ${round(a.noiseSeparation - g)} m further from ${q.name}.`, { gapM: g, targetM: a.noiseSeparation }));
     }
+
+  // HULL-01 / 02 / 03 (curved hull, single floor; a building checks every storey in auditBuilding)
+  if (s.hull && !s.building) f.push(...hullFindings(s, [{ id: "ground", name: "Ground floor", elevation: 0, clearHeight: H, width: W, length: L, isGround: true, zones: s.zones }], a));
 
   // EGR-01 / 04 / 05 / 06 (route model in egress.ts), EGR-02 / 03 (exit geometry)
   const eg = egress ?? analyseEgress(s, a);
@@ -168,16 +184,12 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
         f.push(finding("EGR-02", "error", "egress", [z], `${z.name} obstructs the exit`, `${z.name} intrudes into the ${a.exitClearanceDepth} m keep-clear area in front of the exit.`, `Move ${z.name} out of the shaded exit clearance area.`, { overlapM2: round(overlapArea(z.rect, c)), clearanceDepthM: a.exitClearanceDepth }));
   }
 
-  const scoreBreakdown = scoreFindings(f, a);
-
   // Sum of clipped zone areas minus pairwise overlaps (exact unless three zones overlap one spot).
   const clipped = s.zones.reduce((t, z) => t + overlapArea(z.rect, { x: 0, y: 0, width: W, length: L }), 0);
   const occupiedArea = round(clipped - pairs(s.zones).reduce((t, [x, y]) => t + overlapArea(x.rect, y.rect), 0));
 
   return {
-    overallStatus: overallStatus(f),
-    score: scoreBreakdown.reduce((t, b) => t + b.score, 0),
-    scoreBreakdown,
+    ...summarise(f, a),
     findings: f,
     metrics: { totalFloorArea: round(floorArea(s.habitat)), occupiedArea, areaPerCrewMember: round(floorArea(s.habitat) / s.crewSize), volumePerCrewMember: volumePerCrew, reachableZoneCount: eg.reachable.size, totalZoneCount: s.zones.length },
     routes: eg.routes,
@@ -190,4 +202,4 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
 // M24 merge: the module fields are part of the key because auditBuilding branches on `modules` and reads
 // `moduleConnections` and `coreIsolated` (src/domain/buildingAudit.ts), and runAudit audits the whole
 // project. Without them a modular project's audit result stays marked fresh after a module moves.
-export const auditInputKey = (s: HabitatScenario) => JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.building ?? null, s.modules ?? null, s.moduleConnections ?? null, s.coreIsolated ?? false]);
+export const auditInputKey = (s: HabitatScenario) => JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.building ?? null, s.modules ?? null, s.moduleConnections ?? null, s.coreIsolated ?? false, s.hull ?? null]);
