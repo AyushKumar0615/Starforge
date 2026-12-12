@@ -97,6 +97,9 @@ type Props = {
   // I at a door, buttons on a selected unit) to the same simulation.
   immersive?: ImmersiveInput | null;
   onCommand?: (c: MissionAction) => void;
+  // M26: real lunar terrain around the placed habitat (height in m relative to the levelled pad; scene x = grid
+  // east, scene z = grid south). Used on the lunar surface only; null = the illustrative procedural terrain.
+  siteTerrain?: { key: string; name: string; height: (x: number, z: number) => number } | null;
 };
 type Quality = "low" | "medium" | "high";
 type Motion = { kind: "walk" } | { kind: "route"; zoneId: string } | null;
@@ -110,7 +113,7 @@ const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull",
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, engineeringRequest, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
+export default function Habitat3DView({ visible, project, drillOverlay, twinMode, coverage, cameraReset, engineeringRequest, cameraZoom, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand, siteTerrain = null }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const cameraMove = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -1150,20 +1153,22 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     t.camera.updateProjectionMatrix();
     if (!firstFrame.current) setPreset(presentation ? "cinematic" : "iso");
   }, [sizeKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const t = three.current; if (t) { buildTerrain(Math.hypot(envelope.width, envelope.length, top - bottom) / 2 + 2); t.shadowDirty = true; t.render(); } }, [surroundings]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = three.current; if (t) { buildTerrain(Math.hypot(envelope.width, envelope.length, top - bottom) / 2 + 2); t.shadowDirty = true; t.render(); } }, [surroundings, siteTerrain?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // Terrain around the building: flat pad under it, relief and craters (Moon) or dunes (Mars) beyond.
   function buildTerrain(r: number) {
     const t = three.current;
     if (!t) return;
-    const R2 = r * 4.5, n = 160, pad = Math.hypot(envelope.width, envelope.length) / 2 + 7;
+    const real = surroundings === "lunar" && siteTerrain ? siteTerrain.height : null; // M26: real LOLA terrain reaches the fog line
+    const R2 = r * (real ? 9 : 4.5), n = 160, pad = Math.hypot(envelope.width, envelope.length) / 2 + 7;
     const g = new THREE.PlaneGeometry(2 * R2, 2 * R2, n, n);
     g.rotateX(-Math.PI / 2);
-    const list = surroundings === "lunar" ? craters(7, R2, pad) : [];
+    const list = surroundings === "lunar" && !real ? craters(7, R2, pad) : [];
+    const heightOf = (x: number, z: number) => real ? real(x, z) : terrainHeight(surroundings, x, z, pad, list);
     const pos = g.attributes.position;
     const shade = groundShades(pos.count, SURROUNDINGS[surroundings].groundVariation || 0.15);
     const col: number[] = [];
     for (let i = 0; i < pos.count; i++) {
-      const hgt = terrainHeight(surroundings, pos.getX(i), pos.getZ(i), pad, list);
+      const hgt = heightOf(pos.getX(i), pos.getZ(i));
       pos.setY(i, hgt);
       const x = pos.getX(i), z = pos.getZ(i);
       const veins = surroundings === "lunar" ? 0.055 * Math.sin(x * 0.46 + z * 0.19) * Math.cos(z * 0.27 - x * 0.13) : 0;
@@ -1178,7 +1183,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
     // Boulders sit on the terrain (half buried), deterministic per place and building size.
     const field = rocks(surroundings, 31, R2 * 0.9, pad, list), m = new THREE.Matrix4(), q = new THREE.Quaternion(), rotation = new THREE.Euler(), tint = new THREE.Color();
     field.forEach((rk, i) => {
-      const y = terrainHeight(surroundings, rk.x, rk.z, pad, list);
+      const y = heightOf(rk.x, rk.z);
       m.compose(new THREE.Vector3(rk.x, y + rk.s * rk.flat * 0.35, rk.z), q.setFromEuler(rotation.set(rk.tilt, rk.ry, rk.tilt * 0.42)), new THREE.Vector3(rk.s, rk.s * rk.flat, rk.s * rk.stretch));
       t.rockField.setMatrixAt(i, m);
       t.rockField.setColorAt(i, tint.setScalar(rk.tone));
