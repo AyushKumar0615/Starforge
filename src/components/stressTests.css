@@ -31,3 +31,9 @@
 .m20-list { list-style: none; padding: 0; margin: 4px 0; }
 .m20-list > li { border-bottom: 1px solid var(--line); padding: 4px 0; }
 .m20-list ul { margin: 2px 0; padding-left: 16px; }
+/* M24 evidence panel */
+.m24-evidence .verdict.muted { color: var(--muted); }
+.right-col > .panel.m24-evidence { flex: 0 0 auto; }
+.right-col > .panel.m24-evidence.open { flex: 2 1 0; }
+.m24-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.m24-head h2 { margin: 0; }
