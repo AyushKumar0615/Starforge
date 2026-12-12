@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { Term } from "../ui/primitives";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import type { EgressAnalysis } from "../domain/egress";
 import type { HabitatScenario } from "../domain/types";
@@ -23,7 +24,7 @@ export const RouteAnalysis = memo(function RouteAnalysis({ scenario, egress, dra
         <>
           <div className="route-summary">
             <div><span className="k">Longest walk</span><span className="v">{ev.longestRouteM} m · {Math.round(ev.longestTimeS)} s</span></div>
-            <div><span className="k">Group estimate</span><span className="v">{ev.groupEstimateS === null ? "n/a" : `${Math.round(ev.groupEstimateS)} s`}</span></div>
+            <div><span className="k"><Term term="groupEstimate" /></span><span className="v">{ev.groupEstimateS === null ? "n/a" : `${Math.round(ev.groupEstimateS)} s`}</span></div>
             <div><span className="k">Routes</span><span className="v">{egress.routes.length - restricted} clear · {restricted} narrow · {egress.unreachable.size} none</span></div>
           </div>
           <table className="route-table">

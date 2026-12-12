@@ -29,13 +29,19 @@ type Props = {
   preview?: { from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean } | null;
   onDelete: (id: string) => void;
   connections?: VerticalConnection[]; // M9: stairs, elevators, ladders and shafts on this storey (edited in Floors…)
+  // Experience 2.0: exits can be selected for the inspector (click, or Tab + Enter).
+  selectedExitId?: string | null;
+  onSelectExit?: (id: string) => void;
+  /** Openings of passages to other modules, drawn on this module's wall; selectable like entrances. */
+  passages?: { id: string; name: string; width: number; position: { x: number; y: number } }[];
+  onSelectPassage?: (id: string) => void;
 };
 const CONN_CODE = { stair: "STAIR", elevator: "LIFT", ladder: "LADDER", shaft: "SHAFT" } as const;
 
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, showSupports, concernPoint, safetyRoutes, lostRouteIds, pressureZoneIds, connections = [] }: Props) {
+export function HabitatCanvas({ passages = [], onSelectPassage, scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, showSupports, concernPoint, safetyRoutes, lostRouteIds, pressureZoneIds, connections = [], selectedExitId, onSelectExit }: Props) {
   const { width: W, length: L, shape, wallThickness = 0.18 } = scenario.habitat;
   const circular = shape === "cylinder";
   const clip = useId();
@@ -127,14 +133,34 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
         const angle = radialAngle(scenario.habitat, e.position);
         const dx = circular ? -Math.sin(angle) * h : vertical ? 0 : h;
         const dy = circular ? Math.cos(angle) * h : vertical ? h : 0;
+        const n = scenario.exits.indexOf(e) + 1;
         return (
-          <g key={e.id}>
+          <g key={e.id} className={`exit-g${selectedExitId === e.id ? " selected" : ""}`}
+            {...(onSelectExit ? { role: "button", tabIndex: 0, "aria-label": `${e.kind === "airlock" ? "Airlock" : "Entrance"} ${n}: inspect`, "aria-pressed": selectedExitId === e.id,
+              onPointerDown: (ev: React.PointerEvent) => { ev.stopPropagation(); onSelectExit(e.id); },
+              onKeyDown: (ev: React.KeyboardEvent) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelectExit(e.id); } } } : {})}>
+            {onSelectExit && <line className="exit-hit" x1={e.position.x - dx} y1={e.position.y - dy} x2={e.position.x + dx} y2={e.position.y + dy} />}
             <rect x={c.x} y={c.y} width={c.width} height={c.length} fill="url(#hatch)" className="clearance" />
             <line className="exit" style={{ stroke: blocksDoor(e.state) ? "#fb7185" : e.kind === "airlock" ? "#c084fc" : undefined }}
               x1={e.position.x - dx} y1={e.position.y - dy} x2={e.position.x + dx} y2={e.position.y + dy} />
             <text className="exit-label" x={e.position.x + (e.position.x === 0 ? -0.25 : e.position.x === W ? 0.25 : 0)} y={e.position.y + (e.position.y === 0 ? -0.25 : e.position.y === L ? 0.5 : 0.12)} textAnchor={e.position.x === 0 ? "end" : e.position.x === W ? "start" : "middle"}>{e.emergency === false ? e.kind === "airlock" ? "AIRLOCK" : "ENTRY" : "EXIT"}</text>
           </g>
         );
+      })}
+
+      {passages.map((p) => {
+        const vertical = ["west", "east"].includes(exitWall({ id: p.id, width: p.width, position: p.position }, W, L));
+        const angle = radialAngle(scenario.habitat, p.position), h = p.width / 2;
+        const dx = circular ? -Math.sin(angle) * h : vertical ? 0 : h, dy = circular ? Math.cos(angle) * h : vertical ? h : 0;
+        const on = selectedExitId === p.id;
+        return <g key={p.id} className={`exit-g passage-g${on ? " selected" : ""}`}
+          {...(onSelectPassage ? { role: "button", tabIndex: 0, "aria-label": `Passage to ${p.name}: inspect`, "aria-pressed": on,
+            onPointerDown: (ev: React.PointerEvent) => { ev.stopPropagation(); onSelectPassage(p.id); },
+            onKeyDown: (ev: React.KeyboardEvent) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelectPassage(p.id); } } } : {})}>
+          <title>{`Passage to ${p.name}, ${p.width} m wide`}</title>
+          {onSelectPassage && <line className="exit-hit" x1={p.position.x - dx} y1={p.position.y - dy} x2={p.position.x + dx} y2={p.position.y + dy} />}
+          <line className="passage" x1={p.position.x - dx} y1={p.position.y - dy} x2={p.position.x + dx} y2={p.position.y + dy} />
+        </g>;
       })}
 
       {connections.map((c) => (

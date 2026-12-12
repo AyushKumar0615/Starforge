@@ -1,14 +1,15 @@
 import { ASSUMPTIONS } from "../domain/assumptions";
-import type { AuditResult, Finding } from "../domain/types";
+import type { AuditResult, Finding, HabitatScenario } from "../domain/types";
+import { FindingExplanation } from "./findings/FindingExplanation";
 
 import type { ReactNode } from "react";
 
-type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
+type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; project?: HabitatScenario };
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onFinding, activeFindingId }: Props) {
+export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onFinding, activeFindingId, project }: Props) {
   if (!result)
     return (
       <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
@@ -55,6 +56,7 @@ export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onF
                     <p>{f.message}</p>
                     <p className="rec">→ {f.recommendation}</p>
                   </button>
+                  {project && <FindingExplanation f={f} project={project} />}
                 </li>
               ))}
             </ul>

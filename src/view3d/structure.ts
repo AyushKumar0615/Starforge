@@ -13,7 +13,7 @@ import { placeFurniture } from "./furniture";
 export type Layer = "floor" | "shell" | "roof" | "walls" | "doors" | "windows" | "ceilings" | "lighting" | "structure" | "furniture" | "vertical" | "utilities";
 export const LAYERS: Layer[] = ["floor", "shell", "roof", "walls", "doors", "windows", "ceilings", "lighting", "structure", "furniture", "vertical", "utilities"];
 export type Mat = "slab" | "floor" | "hull" | "wall" | "trim" | "glass" | "metal" | "fabric" | "plastic" | "plant" | "light" | "exit" | "emergency";
-export type Part = { layer: Layer; mat: Mat; box: Box; color: string; zoneId?: string; itemId?: string; connId?: string; label?: string; side?: Side; collide?: boolean; yaw?: number; disk?: boolean; holes?: Rect[] };
+export type Part = { layer: Layer; mat: Mat; box: Box; color: string; zoneId?: string; itemId?: string; connId?: string; exitId?: string; label?: string; side?: Side; collide?: boolean; yaw?: number; disk?: boolean; holes?: Rect[] };
 // Axis-aligned rectangle on the floor in scene coordinates (X, Z), for walkthrough collisions.
 export type Collider = { minX: number; maxX: number; minZ: number; maxZ: number; circle?: { x: number; z: number; radius: number } };
 // A sliding door leaf (M10), in its closed position; it slides along `slide` (unit, scene X/Z) by `travel`.
@@ -105,10 +105,10 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
     const delta = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
     const edges = [...Array.from({ length: 65 }, (_, i) => i * Math.PI / 32), ...openings.flatMap(({ angle, half }) =>
       [angle - half, angle + half].map((v) => (v + Math.PI * 2) % (Math.PI * 2)))].sort((a, b) => a - b);
-    const segment = (layer: Part["layer"], mat: Mat, angle: number, width: number, y: number, height: number, color: string) => {
+    const segment = (layer: Part["layer"], mat: Mat, angle: number, width: number, y: number, height: number, color: string, exitId?: string) => {
       if (height < 0.001 || width < 0.001) return;
       const mid = radius + T / 2;
-      add({ layer, mat, color, side: exitWall({ id: "", width: 0, position: { x: radius + radius * Math.cos(angle), y: radius + radius * Math.sin(angle) } }, W, L), yaw: Math.PI / 2 - angle, box: box({ x: radius + mid * Math.cos(angle) - width / 2, y: radius + mid * Math.sin(angle) - Math.max(0.04, T) / 2, width, length: Math.max(0.04, T) }, y, height) });
+      add({ layer, mat, color, side: exitWall({ id: "", width: 0, position: { x: radius + radius * Math.cos(angle), y: radius + radius * Math.sin(angle) } }, W, L), yaw: Math.PI / 2 - angle, box: box({ x: radius + mid * Math.cos(angle) - width / 2, y: radius + mid * Math.sin(angle) - Math.max(0.04, T) / 2, width, length: Math.max(0.04, T) }, y, height), ...(exitId ? { exitId } : {}) });
     };
     for (let i = 1; i < edges.length; i++) {
       const from = edges[i - 1], to = edges[i], mid = (from + to) / 2;
@@ -119,8 +119,8 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
     for (const { angle, e } of openings) {
       const height = Math.min(H, e.height ?? doorH);
       const color = blocksDoor(e.state) ? "#fb7185" : e.kind === "airlock" ? "#c084fc" : "#34d399";
-      segment("doors", "exit", angle, e.width, 0, blocksDoor(e.state) ? height : 0.04, color);
-      segment("lighting", "exit", angle, Math.min(0.6, e.width), Math.min(height + 0.05, H - 0.15), 0.13, color);
+      segment("doors", "exit", angle, e.width, 0, blocksDoor(e.state) ? height : 0.04, color, e.id);
+      segment("lighting", "exit", angle, Math.min(0.6, e.width), Math.min(height + 0.05, H - 0.15), 0.13, color, e.id);
     }
   } else {
   // Floor slab (with thickness) under the habitat and its hull, top at y = 0.
@@ -163,10 +163,10 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
       const closed = blocksDoor(e.state);
       const color = closed ? "#fb7185" : e.kind === "airlock" ? "#c084fc" : "#34d399";
       if (hullH - doorH > 0.01) add({ layer: "shell", mat: "hull", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), doorH, hullH - doorH), color: "#c4cede", side });
-      add({ layer: "doors", mat: "exit", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), 0, closed ? doorH : 0.04), color, side, collide: closed });
+      add({ layer: "doors", mat: "exit", box: box(sideStrip(whole, side, exitGap[0], exitGap[1], T, true), 0, closed ? doorH : 0.04), color, side, collide: closed, exitId: e.id });
       // Illuminated exit sign above the opening, inside the hull.
       const sign = sideStrip(whole, side, (exitGap[0] + exitGap[1]) / 2 - 0.3, (exitGap[0] + exitGap[1]) / 2 + 0.3, 0.04);
-      add({ layer: "lighting", mat: "exit", box: box(sign, Math.min(doorH + 0.08, H - 0.2), 0.16), color, side, label: e.emergency === false ? "Entrance" : "Emergency exit" });
+      add({ layer: "lighting", mat: "exit", box: box(sign, Math.min(doorH + 0.08, H - 0.2), 0.16), color, side, label: e.emergency === false ? "Entrance" : "Emergency exit", exitId: e.id });
     }
   }
   // Roof and corner columns.
@@ -256,7 +256,11 @@ export function buildStructure(s: HabitatScenario, ws: WallSettings = defaultWal
 
 // Bounding box of one furniture item (the union of its parts), for the selection outline.
 export function itemBounds(st: Structure, itemId: string): Box | null {
-  const ps = st.parts.filter((p) => p.itemId === itemId);
+  return partBounds(st, (p) => p.itemId === itemId);
+}
+/** Bounds of the parts that match (a room's architecture, an entrance, a connection), or null when none do. */
+export function partBounds(st: Structure, match: (p: Part) => boolean): Box | null {
+  const ps = st.parts.filter(match);
   if (!ps.length) return null;
   const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };
   for (const { box: b } of ps) for (const k of ["x", "y", "z"] as const) {

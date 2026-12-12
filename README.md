@@ -64,7 +64,7 @@ Verified against `package.json` and the source.
 | Styling | Plain CSS | `src/styles.css` |
 | Concurrency | Web Workers | Large audits (`src/audit/auditWorker.ts`), optimizer (`src/optimize/worker.ts`), Design Intelligence generation (`src/design/worker.ts`), live mission forecast (`src/mission/forecastWorker.ts`) |
 | Persistence | Browser localStorage | Layouts (`orbital.layouts`) and missions (`orbital.missions`), versioned and validated on load |
-| Tests | Vitest 3 | 600 tests in 44 files: domain logic, simulation, optimizer, Design Intelligence, 3D logic and server-rendered UI |
+| Tests | Vitest 3 | 647 tests in 52 files: domain logic, simulation, optimizer, Design Intelligence, 3D logic and server-rendered UI |
 
 Runtime dependencies: `react`, `react-dom` and `three`. No backend, no external APIs, no paid services.
 
@@ -170,22 +170,31 @@ Phase 3 defaults in [assumptions.ts](src/domain/assumptions.ts) use a 10 s step,
 
 ## Workspaces
 
-The interface is organised in five workspaces, chosen in the top navigation. Every feature of earlier
-versions is still available; the full map of where each one lives is in
-[docs/UI_ARCHITECTURE.md](docs/UI_ARCHITECTURE.md).
+The interface has nine workspaces in a left sidebar, grouped as **Mission** and **Engineering**
+(Experience 2.0, [docs/EXPERIENCE_2_PLAN.md](docs/EXPERIENCE_2_PLAN.md)). Every feature of earlier versions
+is still available; [docs/EXPERIENCE_2_FEATURE_INVENTORY.md](docs/EXPERIENCE_2_FEATURE_INVENTORY.md) maps where each one lives, and
+[docs/EXPERIENCE_2_REGRESSION_CHECKLIST.md](docs/EXPERIENCE_2_REGRESSION_CHECKLIST.md) records how each was verified.
 
-| Workspace | What it is for | Panels |
-| --- | --- | --- |
-| **Mission Control** | Overview, readiness, alerts, quick access to workflows and recent layouts | 3D twin, mission status, system health, anomaly insight, telemetry, forecasts, scenarios, operator log |
-| **Habitat Designer** | Editing the habitat on the 2D plan (3D available) | Left: Add zone, Habitat, Entrances, Modules. Right: **Properties** (selected room), **Validation** (audit, routes, volume), **Optimize** |
-| **Design Intelligence** | Generating and comparing designs | 1 Define mission → 2 Generate designs → 3 Compare & choose |
-| **Digital Twin** | The 3D habitat at full width | Seven visualization modes, safety and coverage overlays, module inspection, camera |
-| **Safety & Simulation** | Analysis and simulations | **Safety** (findings, structure, pressure, emergencies, timed drill), **Life support**, **Mission ops** |
+| Group | Workspace | What it is for | Panels |
+| --- | --- | --- | --- |
+| Mission | **Mission Overview** | Readiness, alerts, quick access to workflows and recent layouts | Mission brief, 3D twin, mission status, system health, anomaly insight, telemetry, forecasts, scenarios, operator log |
+| | **Habitat Designer** | Editing the habitat on the 2D plan (3D available) | Left: Add zone, Habitat, Entrances, Modules. Right: **Properties** (contextual inspector: room, entrance, passage or habitat), **Validation** (audit, routes, volume), **Optimize** |
+| | **Mission Reports** | Exporting results | Habitat engineering report (Markdown, printable HTML / PDF via the browser) and saved missions' reports (Markdown, JSON) |
+| | **Design Intelligence** | Generating and comparing designs | 1 Define mission → 2 Generate designs → 3 Compare & choose |
+| Engineering | **Digital Twin** | The 3D habitat at full width | Seven visualization modes, safety and coverage overlays, module inspection, camera |
+| | **Safety & Structural** | Safety analysis | Findings, floor loading and supports, pressure networks |
+| | **Emergency Simulation** | Emergencies | Emergency comparison and timed drill, sharing one emergency setup |
+| | **Life Support** | Atmosphere, power, water and thermal sandbox | Readings, systems, events, resources, time to unsafe limits |
+| | **Mission Simulation** | Missions | Create and run missions: crew, logistics, rooms, experiments, forecasts, advice, reports |
 
-Switching workspaces never cancels work: optimizer searches, candidate generation, life-support runs and
-missions keep running, and each workspace reopens on the tab you last used. **File** in the top bar holds
-New layout, Load demo and Layouts… (open, compare, import and export). Clicking a room on the plan opens
-its **Properties**; the route legend and reachability sit in the status bar under the canvas.
+- **Workflow indicator.** Under the top bar, nine stages from *Define mission* to *Save & export*. Each stage shows done, needs attention or not started, read from the application state (for example, *Evaluate constraints* is done only when a current audit has no errors). Every stage is a link; none is locked.
+- **Search and commands (⌘K / Ctrl+K).** Finds rooms on any storey or module, modules and audit findings, and runs existing actions: go to a workspace, save, open layouts, export JSON, undo/redo, add a room, run the audit, 2D/3D, twin modes, run or pause simulations. A command that cannot run says why.
+- **Contextual inspector.** Properties shows engineering facts for the selection: for a room, its footprint and volume, evacuation route, estimated floor load against the STR-10 limit, pressure group and the audit findings that affect it. With nothing selected it shows the habitat or module, its entrances and passages (each selectable, and entrances are also selectable on the plan). Values come from the engines; missing data is left out, not filled in.
+- **2D and 3D selection stay in sync.** In 3D, clicking an entrance or a passage between modules opens it in the inspector, and clicking another module makes it the edited module and frames it. Hovering shows what a click would select. On the 2D plan, passage openings to other modules are drawn on the wall and can be selected like entrances. A selected entrance or passage is highlighted in both views. With modules, the "Inspect" camera preset is labelled "Focus module".
+- **Explainable findings.** Every finding in Validation and Safety has an "Explain this finding" section: where it applies, the rule and its threshold (read from `ASSUMPTIONS`), the evidence with units, why it matters and possible impact (`src/domain/ruleRationale.ts`, labelled as ORBITAL prototype rationale, not a standard), and the suggested action. A test fails if an engine emits a rule without an entry.
+- **No lost work.** Switching workspaces never cancels work: optimizer searches, candidate generation, life-support runs, emergency drills and missions keep running.
+- **File menu.** Holds New layout, Load demo and Layouts… (open, compare, import and export).
+- **Responsive sidebar.** Below 1360 px it becomes an icon rail; below 768 px, a drawer opened from the menu button.
 
 ## Mission Control Centre
 
@@ -444,6 +453,6 @@ src/components/  React UI (canvas, panels, route analysis, OptimizePanel + PlanT
 ```
 
 ```bash
-npm test        # 600 tests in 44 files (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
+npm test        # 647 tests in 52 files (no UI interaction tests: see docs/UI_REGRESSION_CHECKLIST.md): geometry, rules, evacuation engine, placement, persistence, undo, import/export, performance
 npm run build   # typecheck + production build
 ```

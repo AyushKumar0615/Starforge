@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useModalDialog } from "../ui/useModalDialog";
+import { DialogHeader, TableWrap } from "../ui/primitives";
+import { download } from "../ui/download";
 import { auditBuilding } from "../domain/buildingAudit";
 import { LIMITS } from "../domain/validate";
 import { newId } from "../scenarioOps";
@@ -19,22 +22,11 @@ type Props = {
   onImport: (added: HabitatScenario[]) => boolean; // false if saving failed
 };
 
-// Browser-native download: Blob + temporary object URL + <a download>.
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 const fmt = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOpen, onDuplicate, onRename, onDelete, onImport }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog(open);
   const [compare, setCompare] = useState<string[]>([]);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string; notes?: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -56,7 +48,6 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
     if (!onImport(r.added)) { setMsg({ kind: "error", text: `${file.name} was valid but could not be saved in this browser. Nothing was imported.` }); return; }
     setMsg({ kind: "ok", text: `Imported ${r.added.length} layout${r.added.length > 1 ? "s" : ""} from ${file.name}: ${r.added.map((s) => `“${s.name}”`).join(", ")}.`, notes: r.notes });
   };
-  useEffect(() => { const d = ref.current!; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); }, [open]);
   useEffect(() => setCompare((c) => c.filter((id) => layouts.some((l) => l.id === id))), [layouts]);
 
   const results = useMemo(() => new Map(layouts.map((l) => [l.id, auditBuilding(l)])), [layouts]);
@@ -65,10 +56,7 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
 
   return (
     <dialog ref={ref} className="library" onClose={onClose} aria-labelledby="lib-title">
-      <div className="dialog-head">
-        <h2 id="lib-title">Saved layouts</h2>
-        <button className="btn ghost" onClick={onClose} aria-label="Close">✕</button>
-      </div>
+      <DialogHeader id="lib-title" title="Saved layouts" onClose={onClose} />
       <div className="lib-tools">
         <button className="btn small" onClick={() => fileRef.current?.click()}>Import JSON…</button>
         <button className="btn small" onClick={() => doExport(layouts)} disabled={!layouts.length}>Export all ({layouts.length})</button>
@@ -86,6 +74,7 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
       {!layouts.length ? <p className="empty">No saved layouts yet. Use “Save” in the top bar to store the current layout in this browser, or import a JSON file.</p> : (
         <>
           <p className="hint">Tick two layouts to compare them. Layouts are stored only in this browser (localStorage).</p>
+          <TableWrap>
           <table className="lib-table">
             <thead><tr><th>Compare</th><th>Name</th><th>Score</th><th>Status</th><th>Updated</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
@@ -110,6 +99,7 @@ export function LibraryDialog({ open, onClose, layouts, currentId, warning, onOp
               })}
             </tbody>
           </table>
+          </TableWrap>
           {pair.length === 2 ? <Comparison a={pair[0]} b={pair[1]} ra={results.get(pair[0].id)!} rb={results.get(pair[1].id)!} /> : <p className="empty">Select {2 - pair.length} more layout{pair.length ? "" : "s"} to compare.</p>}
         </>
       )}
@@ -134,6 +124,7 @@ function Comparison({ a, b, ra, rb }: { a: HabitatScenario; b: HabitatScenario; 
   return (
     <section className="compare" aria-label="Layout comparison">
       <h3>Comparison</h3>
+      <TableWrap>
       <table className="cmp-table">
         <thead><tr><th></th><th>{a.name}</th><th>{b.name}</th></tr></thead>
         <tbody>
@@ -142,6 +133,7 @@ function Comparison({ a, b, ra, rb }: { a: HabitatScenario; b: HabitatScenario; 
           ))}
         </tbody>
       </table>
+      </TableWrap>
     </section>
   );
 }
