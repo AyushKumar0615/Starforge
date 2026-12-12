@@ -1,5 +1,5 @@
 import type { Assumptions } from "../domain/assumptions";
-import { auditBuilding } from "../domain/buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { allZones } from "../domain/building";
 import type { AuditResult, HabitatScenario } from "../domain/types";
 

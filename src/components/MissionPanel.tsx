@@ -28,7 +28,7 @@ const SPEED_LABEL: Record<number, string> = { 60: "1 min/s", 600: "10 min/s", 36
 const SCENARIOS: ScenarioKind[] = ["none", "breach", "power", "o2", "malfunction", "fire", "contamination"];
 const fmt = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : "—");
 
-function Chart({ data, k, label, unit, lo, hi }: { data: Sample[]; k: keyof Sample; label: string; unit: string; lo?: number; hi?: number }) {
+function Chart({ data, k, label, unit, lo, hi }: { data: Sample[]; k: Exclude<keyof Sample, "batteryKWh" | "available" | "airlock">; label: string; unit: string; lo?: number; hi?: number }) {
   if (data.length < 2) return null;
   const t0 = data[0].t, t1 = data[data.length - 1].t, vs = data.map((d) => d[k]);
   const min = Math.min(lo ?? Infinity, ...vs), max = Math.max(hi ?? -Infinity, ...vs), span = max - min || 1;

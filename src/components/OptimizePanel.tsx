@@ -1,3 +1,4 @@
+import { optimizationContext } from "../optimize/moduleContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { round } from "../domain/geometry";
@@ -128,6 +129,7 @@ export function OptimizePanel({ onSummary, assumptions = ASSUMPTIONS, visible, s
     <aside className="panel right" role="tabpanel" aria-labelledby="tab-optimize" hidden={!visible}>
       <section aria-labelledby="opt-setup">
         <h2 id="opt-setup">Optimize</h2>
+        {optimizationContext(scenario) && <p className="hint">Edits apply to the selected module and floor. Each candidate is checked against passage state, landing clearance and evacuation routes across the habitat.</p>}
         <fieldset className="switches" disabled={running || altRunning}>
           <legend className="field-label">Allowed changes</legend>
           {MoveSwitches.map((m) => (

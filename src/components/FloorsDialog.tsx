@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useModalDialog } from "../ui/useModalDialog";
+import { DialogHeader } from "../ui/primitives";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { addFloor, CONNECTION_LABEL, CONNECTION_SIZE, floorScenario, floorsOf, floorSummary, GROUND_ID, MAX_FLOORS, removeConnection, removeFloor, servedFloors, updateFloor, upsertConnection, UTILITY_KINDS, UTILITY_LABEL, validateBuilding } from "../domain/building";
 import type { BuildingEgress } from "../domain/buildingEgress";
@@ -23,8 +25,7 @@ const KINDS: ConnectionKind[] = ["stair", "elevator", "ladder", "shaft"];
 // FLOOR NAVIGATOR AND VERTICAL CONNECTIONS (M9): add/remove/rename storeys, set elevations and sizes,
 // compare two storeys, and add/edit stairs, elevators, ladders and utility shafts.
 export function FloorsDialog({ open, onClose, scenario: s, egress, floorId, onChange, onGoTo, onLoadDemo }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); }, [open]);
+  const ref = useModalDialog(open);
   const floors = floorsOf(s);
   const top = [...floors].reverse();
   const [compare, setCompare] = useState<string[]>([]);
@@ -46,10 +47,7 @@ export function FloorsDialog({ open, onClose, scenario: s, egress, floorId, onCh
 
   return (
     <dialog ref={ref} className="library floors" onClose={onClose} aria-labelledby="floors-title">
-      <div className="dialog-head">
-        <h2 id="floors-title">Floors &amp; vertical connections</h2>
-        <button className="btn ghost" onClick={onClose} aria-label="Close">✕</button>
-      </div>
+      <DialogHeader id="floors-title" title="Floors & vertical connections" onClose={onClose} />
       <div className="lib-tools">
         <button className="btn small" disabled={full} onClick={() => onChange(addFloor(s, newId(), "above"))} title={full ? `At most ${MAX_FLOORS} storeys` : "Add an empty storey above the top one"}>+ Floor above</button>
         <button className="btn small" disabled={full} onClick={() => onChange(addFloor(s, newId(), "below"))} title={full ? `At most ${MAX_FLOORS} storeys` : "Add an empty storey below the lowest one"}>+ Floor below</button>

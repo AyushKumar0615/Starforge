@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { audit, overallStatus, scoreFindings, unscoredCategories, unscoredFindings } from "./audit";
 import { ASSUMPTIONS } from "./assumptions";
-import { auditBuilding } from "./buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { demoScenario } from "./sample";
 import type { Finding, HabitatScenario, Severity } from "./types";
 import { best, perfIt } from "../testing/perf";

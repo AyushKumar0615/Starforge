@@ -19,9 +19,9 @@ engines have landed, and a mismatch between it and the file system fails the sui
 
 | Engine | Contract | On this branch |
 |---|---|---|
-| `src/domain/modules.ts` | C-1 — module topology | absent |
-| `src/domain/moduleEgress.ts` | C-2 — egress across modules | absent |
-| `src/sim/crewEvacuation.ts` | C-3 — queued group evacuation | absent |
+| `src/domain/modules.ts` | C-1 — module topology | present (arrived with the origin/main merge, 2026-12-13) |
+| `src/domain/moduleEgress.ts` | C-2 — egress across modules | present (arrived with the origin/main merge, 2026-12-13) |
+| `src/sim/crewEvacuation.ts` | C-3 — queued group evacuation | present (arrived with the origin/main merge, 2026-12-13) |
 
 ---
 

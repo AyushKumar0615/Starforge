@@ -245,7 +245,38 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 8. Narrow screens / mobile: experiment controls wrap; the Layers dropdown fits and is tappable.
 9. An M15 mission saved before M18 opens and continues unchanged.
 
-## S. State that must survive a view change (M23)
+## S. Design Intelligence (D1 + D2)
+
+1. Top navigation **Design Intelligence** opens the workspace with the 3D view; no preview banner.
+2. Requirements show source badges (Requirement, Hard constraint, Project assumption, Preference); invalid values (crew 0, width 1 m) list problems and disable Generate.
+3. **Generate candidate designs** shows progress and finishes with 4 candidates on the demo; **Cancel** during a run stops it and keeps previous results; pressing Generate again with unchanged inputs reports the cached result.
+4. Cards show strategy, feasibility, Pareto status, key metrics and one strength/weakness; the recommendation banner names a feasible candidate (★). Raise the minimum volume per crew to 500 m³ and generate: every card is infeasible, the banner says none is recommended.
+5. Changing the priority changes the recommendation/scores without regenerating; changing any requirement shows the "changed after generation" warning and disables Apply.
+6. Comparison: table rows match card values; constraint rows show ✓/✕/—; Pareto tab axes can be changed and every design is plotted inside the axes; Profile shows one line per design with gaps for n/a.
+7. **Preview** (Candidate C on the demo): banner "Previewing…", the 2D plan and 3D view show the 11 × 7.5 m corridor layout; dragging a room or ⌘Z shows the read-only notice; Esc, Exit preview or another tab end the preview and the original design returns. Presentation/Engineering modes, camera presets and safety overlays still work during preview.
+8. **Apply to current design…** shows a confirmation listing the changes; Cancel keeps everything; OK applies (save state "Unsaved changes"/"Not saved"), and **Restore original design…** brings the previous design back after confirmation.
+9. **Save as new layout** adds "(Design X · …)" to Layouts; the current design and its save state are unchanged.
+10. Open **Load demo → Floors… → three-deck demo**: the Design tab explains that multi-storey projects are not supported.
+
+## T. Workspaces and UI simplification
+
+Run at 1440, 1280, 1024, 768 and 390 px wide. No horizontal page scroll at any width.
+
+1. The top navigation shows Mission Control, Habitat Designer, Design Intelligence, Digital Twin and Safety & Simulation; the active one is underlined (`aria-current="page"`). Below 1220 px the labels shorten; below 900 px the navigation moves to its own scrollable row.
+2. **Mission Control:** the Workflows strip opens each workspace; after **Save**, the layout appears under Recent layouts (the open one is disabled) and **All layouts…** opens the Layouts dialog.
+3. **Habitat Designer:** sub-tabs are Properties, Validation, Optimize only. Clicking a room on the plan (or adding one from Add zone) opens **Properties** with every field: name, type, doors, extra doors, X/Y/W/L, equipment mass, crew exclusion, optimizer lock, notes, delete. In Optimize, clicking a room keeps the Optimize tab.
+4. Drag, corner-resize, keyboard move/resize/delete, ↶/↷ and ⌘Z / ⌘⇧Z / Ctrl+Y all work; Escape closes previews.
+5. The left column opens with Add zone and Habitat expanded; Entrances and Modules expand on click and contain the entrance editor and the module map / add module.
+6. **Validation:** the audit status and findings come first; clicking a finding highlights its rooms; Evacuation routes is open (row click selects the room); Score breakdown and Volume breakdown expand on click.
+7. The status bar under the canvas shows the route legend and "n/m zones reach an exit" (updates on drop).
+8. **Design Intelligence:** no editing column; the stepper shows 1 → 2 → 3 progress; generate, preview (banner), apply/restore and save-as-new as in section S. Leaving the workspace ends the preview.
+9. **Digital Twin:** 3D at full width with Anomaly insight / Recommended actions beside it. The seven modes switch from the segmented control; Safety and Coverage overlays toggle; module select, Inspect module, −/+ and Reset camera work; Presentation/Engineering and the camera presets still work.
+10. **Safety & Simulation:** Safety shows the status with Critical / Warnings / Informational / Rooms-reach-exit counts; Findings is open when there are findings; Floor loading, Pressure networks and Emergency resilience and drills expand (the last opens by itself after a comparison). Life support and Mission ops behave as before.
+11. Switching workspaces keeps optimizer suggestions, Design Intelligence results, a running life-support clock and an open mission; each workspace returns to its last sub-tab.
+12. **File** menu: New layout, Load demo and Layouts… work and the menu closes after a choice; unsaved-changes confirmation still appears.
+13. No errors in the browser console while switching through all five workspaces.
+
+## U. State that must survive a view change (M23)
 
 1. Stress test, then audit: run the stress test, wait for the resilience score, then **Run habitat audit**.
    The stress result stays on screen, the button still reads "Re-run stress test", and the exported report
@@ -258,7 +289,7 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
    after reloading tab B its save works normally.
 5. Optimize tab: switching tabs while a search runs does not cancel it (the panel is hidden, not unmounted).
 
-## T. Way out of the habitat — egress emergencies (M24)
+## V. Way out of the habitat — egress emergencies (M24)
 
 The stress panel's "Way out of the habitat" table is rendered from `EgressScenarioResult`. Its data is unit
 tested in `src/safety/scenarios.test.ts`; these items cover what only a browser shows.
@@ -287,7 +318,7 @@ tested in `src/safety/scenarios.test.ts`; these items cover what only a browser 
 6. **Every door locked.** With all doors locked the "Internal doors fail shut" row disappears (nothing left
    to fail), and the remaining rows read "caution", never "Resilient". *(Unit-tested; not walked by hand.)*
 
-## U. Door-state control (verified 2026-12-12)
+## W. Door-state control (verified 2026-12-12)
 
 1. **The control appears only with a zone selected**, labelled "Door in an emergency", with three options.
    *(✅)*
@@ -302,3 +333,4 @@ tested in `src/safety/scenarios.test.ts`; these items cover what only a browser 
    and "The layout, the test options or the thresholds changed since this result". The stale result stays
    on screen rather than disappearing. *(✅ — this is the browser counterpart of the `stressKey` test in
    `src/staleKeys.test.ts`.)*
+

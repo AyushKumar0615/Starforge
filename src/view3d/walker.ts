@@ -32,7 +32,7 @@ export function moveBy<T extends { x: number; z: number }>(w: T, mx: number, mz:
   if (Math.hypot(mx, mz) < 1e-12) return w;
   const steps = Math.max(1, Math.ceil(Math.hypot(mx, mz) / (radius / 2)));
   let { x, z } = w;
-  const blocked = (nx: number, nz: number) => colliders.some((c) => hits(nx, nz, radius, c) && !hits(x, z, radius, c));
+  const blocked = (nx: number, nz: number) => (bounds.circle && Math.hypot(nx - bounds.circle.x, nz - bounds.circle.z) > bounds.circle.radius - radius) || colliders.some((c) => hits(nx, nz, radius, c) && !hits(x, z, radius, c));
   for (let i = 0; i < steps; i++) {
     const nx = Math.min(Math.max(x + mx / steps, bounds.minX + radius), bounds.maxX - radius);
     if (!blocked(nx, z)) x = nx;

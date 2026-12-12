@@ -1,8 +1,10 @@
+import { analyseModuleEgress } from "../domain/moduleEgress";
+import { CORE, moduleFloorId } from "../domain/modules";
 import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { prng } from "../optimize/prng";
 import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LifeLimits, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
-import { ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
+import { addFireProducts, ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { ACTIVITY_FACTOR, ACTIVITY_ROOM, activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, SCHEDULE_MEAN, type Activity, type CrewMember, type Shifts } from "./crew";
@@ -49,7 +51,7 @@ const M_N2 = 0.028, M_O2 = 0.032, M_CO2 = 0.044;
 
 export type Objective = { id: "survive" | "health" | "nominal" | "reserves" | "recover"; label: string; status: "pending" | "met" | "failed"; detail: string };
 export type LogEntry = { t: number; kind: "phase" | "alert" | "event" | "action" | "objective" | "health"; severity: "info" | "caution" | "unsafe" | "ok"; text: string };
-export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; water: number; battery: number; health: number };
+export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; water: number; battery: number; batteryKWh?: number; available?: number; airlock?: number; health: number };
 export type Repair = { target: RepairTarget; doneAt: number; crewId?: string; workH?: number; doneH?: number }; // M14: crew-hours of work (doneAt = estimate)
 export type Fire = { zoneId: string; floorId: string; active: boolean; outAt: number | null; burnS?: number; damaged?: boolean };
 // M14 operations settings; a mission without `ops` (every M13 mission) runs the M13 model unchanged.
@@ -85,6 +87,10 @@ export type MissionState = {
 export type Mission = {
   id: string; name: string; createdAt: string; updatedAt: string;
   destination: Destination; crew: number; durationDays: number; seed: number;
+  // M24 merge: both branches added this field under different names — `zoneId` here, `targetZoneId` on
+  // origin/main. `zoneId` wins because saved missions in orbital.missions already carry it: renaming would
+  // make a reloaded mission fall back to the seeded random room and replay differently. The two callers that
+  // used the other name (domain/resilience.ts, mission/scenarioAnalysis.ts) were updated instead.
   emergency: { kind: ScenarioKind; atHour: number; zoneId?: string }; // hours into habitat operations; zoneId (M19): the room it happens in (absent = seeded choice)
   layoutName: string; layout: HabitatScenario; // snapshot, so the mission is self-contained and reproducible
   ops?: Ops; plan?: PlannedFailure[]; // M14
@@ -184,6 +190,9 @@ export function createMission(p: NewMission): Mission {
 export function scenarioTarget(m: Pick<Mission, "seed" | "layout" | "emergency">): { zoneId: string | null; system: SystemKey | null } {
   const rnd = prng(m.seed);
   const zones = allZones(m.layout);
+  // M24 merge: the draw stays unconditional. origin/main used `?? ` here, which skips rnd() when a room was
+  // named and so advances the PRNG a different number of times — every later draw in the mission would then
+  // depend on whether a room was chosen, and two runs of the same seed would diverge.
   const pick = zones.length ? zones[Math.floor(rnd() * zones.length)].id : null; // always drawn, so the system choice below never changes
   const zoneId = m.emergency.zoneId && zones.some((z) => z.id === m.emergency.zoneId) ? m.emergency.zoneId : pick; // M19: a chosen room
   const system = m.emergency.kind === "o2" ? "o2Generator" : m.emergency.kind === "malfunction" ? SYSTEMS[Math.floor(rnd() * SYSTEMS.length)] : null;
@@ -287,10 +296,8 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
       log(s, "event", "ok", s.fire.outAt !== null ? "Fire suppressed" : "Fire went out: too little oxygen");
     } else if (net) {
       // M15: the fire burns its room's O2 (limited by what is there), heats that room and fills it with smoke.
-      const air = ls.air!, kgO2 = Math.min((MISSION.spatial.fireO2KgPerH * dt) / 3600, air.o2[fireNode] * M_O2);
-      air.o2[fireNode] -= kgO2 / M_O2; air.co2[fireNode] += (kgO2 * MISSION.fire.co2KgPerKgO2) / M_CO2;
-      air.temp[fireNode] += (MISSION.fire.heatW * dt) / (LS.thermalMassKJPerKM3 * 1000 * net.nodes[fireNode].v);
-      air.tox[fireNode] += MISSION.spatial.sootMgS * dt;
+      addFireProducts(ls.air!, net, fireNode, dt, { o2KgH: MISSION.spatial.fireO2KgPerH, co2KgPerKgO2: MISSION.fire.co2KgPerKgO2,
+        heatW: MISSION.fire.heatW, smokeMgS: MISSION.spatial.sootMgS });
       if (!s.fire.damaged) {
         const burnS = (s.fire.burnS ?? 0) + dt, inRoom = SYSTEMS.filter((k) => net.equipment[k] === fireNode && !ls.failed!.includes(k));
         s.fire = { ...s.fire, burnS };
@@ -415,7 +422,7 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   // Trend samples.
   if (s.t >= s.nextSample) {
     const v = (k: string) => rs.find((r) => r.key === k)!.value;
-    let hist = [...s.history, { t: s.t, o2: v("o2"), co2: v("co2"), pressure: v("pressure"), temp: v("temp"), water: v("water"), battery: v("power"), health: Math.round(s.health * 10) / 10 }];
+    let hist = [...s.history, { t: s.t, o2: v("o2"), co2: v("co2"), pressure: v("pressure"), temp: v("temp"), water: v("water"), battery: v("power"), batteryKWh: ls.batteryKWh, available: SYSTEMS.filter((system) => isRunning(ls, system)).length, airlock: net?.airlocks?.[0] !== undefined && ls.air ? nodeValues(ls.air, net, net.airlocks[0]).total : undefined, health: Math.round(s.health * 10) / 10 }];
     // Keep the whole mission at a coarser spacing once the history is full.
     if (hist.length > MISSION.historyMax) { hist = hist.filter((_, i) => i % 2 === 0); s.sampleEvery *= 2; }
     s.history = hist;
@@ -448,7 +455,15 @@ export function crewNode(m: Pick<Mission, "layout">, s: Pick<MissionState, "stra
 const egressCache = new WeakMap<HabitatScenario, { zones: Set<string>; floors: Set<string> }>();
 function unreachable(layout: HabitatScenario) {
   let e = egressCache.get(layout);
-  if (!e) { const b = analyseBuildingEgress(layout); e = { zones: new Set(b.unreachable.map((u) => u.zoneId)), floors: new Set(b.disconnectedFloors) }; egressCache.set(layout, e); }
+  if (!e) {
+    const analysis = layout.modules?.length ? analyseModuleEgress(layout, undefined, false) : new Map([[CORE, analyseBuildingEgress(layout)]]);
+    e = { zones: new Set(), floors: new Set() };
+    for (const [moduleId, building] of analysis) {
+      for (const u of building.unreachable) e.zones.add(u.zoneId);
+      for (const [floorId, floor] of building.floors) if (!floor.anyDist.some(Number.isFinite)) e.floors.add(moduleFloorId(moduleId, floorId));
+    }
+    egressCache.set(layout, e);
+  }
   return e;
 }
 

@@ -103,6 +103,11 @@ export function stressProblems(layout: HabitatScenario): string[] {
   const p = scenarioProblems(layout);
   if (p.length) return p.map((x) => `Invalid layout: ${x}`);
   if (!allZones(layout).length) return ["Add at least one room before running a stress test."];
+  // M24 merge: origin/main relaxed scenarioProblems from "exactly one exit" to "up to 32", because a module
+  // reached only by passages legitimately has none. The stress test still needs one: every emergency it runs
+  // ends in an evacuation, and without an exit all five would simply strand the whole crew. So the
+  // requirement moves here, where it is about this run rather than about whether the layout is well formed.
+  if (!layout.exits?.length) return ["Add an exit before running a stress test: every scenario ends in an evacuation."];
   return [];
 }
 // M20: what a result depends on (geometry, rooms, doors, exits, crew, storeys and the options), so a result is

@@ -1,24 +1,27 @@
 import { ASSUMPTIONS as DEFAULT_ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { CATEGORY_LABEL, unscoredCategories, unscoredFindings } from "../domain/audit";
-import type { AuditResult, Finding } from "../domain/types";
+import type { AuditResult, Finding, HabitatScenario } from "../domain/types";
+import { FindingExplanation } from "./findings/FindingExplanation";
 
 import type { ReactNode } from "react";
 
-type Props = { hidden?: boolean; routes: ReactNode; stress?: ReactNode; assumptions?: Assumptions; onEditThresholds?: () => void; onExport?: (kind: "pdf" | "md") => void; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
+type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; stress?: ReactNode; assumptions?: Assumptions; onEditThresholds?: () => void; onExport?: (kind: "pdf" | "md") => void; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; project?: HabitatScenario };
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-// One panel for both states, never one per state: `routes` and `stress` must keep their position in the
-// tree. React rebuilds a child that moves, and a rebuilt StressTestPanel loses the result it is holding —
-// running the audit used to wipe a stress-test result that was on screen (M23).
+// One panel for both states, never one per state: `routes`, `volume` and `stress` must keep their position
+// in the tree. React rebuilds a child that moves, and a rebuilt StressTestPanel loses the result it is
+// holding — running the audit used to wipe a stress-test result that was on screen (M23, D-041).
+// M24 merge: origin/main returned a different <aside> when there was no result, which is that same bug.
+// Its presentation is kept (disclosures, per-finding explanations, volume ledger); its structure is not.
 export function ResultsPanel(props: Props) {
-  const { hidden, routes, stress, result, onRun } = props;
+  const { hidden, routes, volume, stress, result, onRun } = props;
   return (
     <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
-      {routes}
       <h2>Layout audit</h2>
       {result ? <AuditBody {...props} result={result} /> : <EmptyState onRun={onRun} />}
+      <Details routes={routes} volume={volume} />
       {stress}
       <Disclaimer />
     </aside>
@@ -33,7 +36,7 @@ const EmptyState = ({ onRun }: { onRun: () => void }) => (
   </div>
 );
 
-function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onRun, onFinding, activeFindingId }: Props & { result: AuditResult }) {
+function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onRun, onFinding, activeFindingId, project }: Props & { result: AuditResult }) {
   const ASSUMPTIONS = assumptions ?? DEFAULT_ASSUMPTIONS; // M21: show the thresholds the audit used
   const errors = result.findings.filter((f) => f.severity === "error");
   const warnings = result.findings.filter((f) => f.severity !== "error");
@@ -71,31 +74,6 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
       )}
 
       <section>
-        <h3>Score breakdown</h3>
-        {result.scoreBreakdown.map((b) => (
-          <div key={b.category} className="bar-row" title={b.explanation}>
-            <div className="bar-head"><span>{b.label}</span><span className="mono">{b.score}/{b.maxScore}</span></div>
-            <div className="bar"><div className={`bar-fill ${b.score === b.maxScore ? "ok" : b.score === 0 ? "bad" : "mid"}`} style={{ width: `${(b.score / b.maxScore) * 100}%` }} /></div>
-            <div className="bar-note">{b.explanation}</div>
-          </div>
-        ))}
-        {unscored.length > 0 && (
-          <p className="bar-note">Not in this breakdown: {unscoredWhere} — {unscored.length} finding{unscored.length === 1 ? "" : "s"} worth 0 points by design, listed in full below.</p>
-        )}
-      </section>
-
-      <section>
-        <h3>Metrics</h3>
-        <dl className="metrics">
-          <dt>Floor area</dt><dd>{m.totalFloorArea} m²</dd>
-          <dt>Zones occupy</dt><dd>{m.occupiedArea} m²</dd>
-          <dt>Floor per crew</dt><dd>{m.areaPerCrewMember} m²</dd>
-          <dt>Volume per crew</dt><dd>{m.volumePerCrewMember} m³</dd>
-          <dt>Zones with exit route</dt><dd>{m.reachableZoneCount} / {m.totalZoneCount}</dd>
-        </dl>
-      </section>
-
-      <section>
         <h3>Findings</h3>
         {!result.findings.length && <p className="empty">No issues found under the current prototype assumptions.</p>}
         {[["Errors", errors], ["Warnings", warnings]].map(([label, list]) => (list as Finding[]).length ? (
@@ -109,12 +87,38 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
                     <p>{f.message}</p>
                     <p className="rec">→ {f.recommendation}</p>
                   </button>
+                  {project && <FindingExplanation f={f} project={project} />}
                 </li>
               ))}
             </ul>
           </div>
         ) : null)}
       </section>
+
+      <details className="disclosure">
+        <summary>Score breakdown and metrics</summary>
+        <div className="disclosure-body">
+          <h4>Score breakdown</h4>
+          {result.scoreBreakdown.map((b) => (
+            <div key={b.category} className="bar-row" title={b.explanation}>
+              <div className="bar-head"><span>{b.label}</span><span className="mono">{b.score}/{b.maxScore}</span></div>
+              <div className="bar"><div className={`bar-fill ${b.score === b.maxScore ? "ok" : b.score === 0 ? "bad" : "mid"}`} style={{ width: `${(b.score / b.maxScore) * 100}%` }} /></div>
+              <div className="bar-note">{b.explanation}</div>
+            </div>
+          ))}
+          {unscored.length > 0 && (
+            <p className="bar-note">Not in this breakdown: {unscoredWhere} — {unscored.length} finding{unscored.length === 1 ? "" : "s"} worth 0 points by design, listed in full above.</p>
+          )}
+          <h4>Metrics</h4>
+          <dl className="metrics">
+            <dt>Floor area</dt><dd>{m.totalFloorArea} m²</dd>
+            <dt>Zones occupy</dt><dd>{m.occupiedArea} m²</dd>
+            <dt>Floor per crew</dt><dd>{m.areaPerCrewMember} m²</dd>
+            <dt>Volume per crew</dt><dd>{m.volumePerCrewMember} m³</dd>
+            <dt>Zones with exit route</dt><dd>{m.reachableZoneCount} / {m.totalZoneCount}</dd>
+          </dl>
+        </div>
+      </details>
 
       <details className="assumptions">
         <summary>Prototype assumptions</summary>
@@ -133,5 +137,18 @@ function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onR
     </>
   );
 }
+
+// Route table and volume ledger: one click away, below the audit, and in the same place in the tree
+// whether or not an audit has been run (D-041).
+const Details = ({ routes, volume }: { routes: ReactNode; volume?: ReactNode }) => <>
+  <details className="disclosure" open>
+    <summary>Evacuation routes</summary>
+    <div className="disclosure-body">{routes}</div>
+  </details>
+  {volume && <details className="disclosure">
+    <summary>Volume breakdown</summary>
+    <div className="disclosure-body">{volume}</div>
+  </details>}
+</>;
 
 const Disclaimer = () => <p className="disclaimer">ORBITAL is a hackathon prototype. Thresholds are team-chosen assumptions, not NASA/ESA or flight-safety standards. A score is not proof of real-world safety.</p>;

@@ -127,7 +127,8 @@ export { AIRLOCK }; // M18: shared with the airlock volume in the simulation
 export type Airlock = { exitId: string; side: Side; rect: Rect; walls: Rect[]; hatch: Rect };
 export function airlocks(s: HabitatScenario): Airlock[] {
   const W = s.habitat.width, L = s.habitat.length, T = HULL.thickness, D = AIRLOCK.depth, t = AIRLOCK.wall;
-  return s.exits.map((e) => {
+  // The attached vestibule model is axis-aligned. The cylindrical hull still renders every radial hatch.
+  return s.exits.filter((e) => e.kind !== "entrance" && (s.habitat.shape === "rectangle" || [0, W].some((x) => Math.abs(x - e.position.x) < 1e-6) || [0, L].some((y) => Math.abs(y - e.position.y) < 1e-6))).map((e) => {
     const side = exitWall(e, W, L), span = Math.max(2, e.width + 1);
     const along = side === "north" || side === "south" ? e.position.x : e.position.y, a0 = along - span / 2;
     const rect = side === "west" ? { x: -T - D, y: a0, width: D, length: span } : side === "east" ? { x: W + T, y: a0, width: D, length: span } : side === "north" ? { x: a0, y: -T - D, width: span, length: D } : { x: a0, y: L + T, width: span, length: D };
@@ -154,7 +155,7 @@ export function extendWorld(world: NavWorld, s: HabitatScenario, units: Unit[]):
   for (const [id, fl] of world.floors) {
     const extra: Collider[] = units.filter((u) => u.floorId === id && !u.exterior).map((u) => toCollider(frame, u.rect));
     let bounds = fl.bounds;
-    if (id === GROUND_ID) {
+    if (id === GROUND_ID && s.habitat.shape === "rectangle") {
       const al = airlocks(s);
       if (al.length) {
         const all = [{ x: -T, y: -T, width: W + 2 * T, length: L + 2 * T }, ...al.map((a) => a.rect)];

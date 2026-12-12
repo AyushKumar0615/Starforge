@@ -1,6 +1,8 @@
+import { storeyVolumes } from "./volume";
+import { contains, emergencyExit, floorArea } from "./envelope";
 import { ASSUMPTIONS, volumeTarget, type Assumptions } from "./assumptions";
-import { analyseEgress, exitClearance, type EgressAnalysis } from "./egress";
-import { area, gap, insideBounds, overlapArea, overlaps, round } from "./geometry";
+import { analyseEgress, exitClearance, roomDoors, type EgressAnalysis } from "./egress";
+import { area, gap, overlapArea, overlaps, round } from "./geometry";
 import { ZONE_TYPES, type AuditResult, type Category, type Finding, type HabitatScenario, type HabitatZone, type Severity } from "./types";
 
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -50,13 +52,13 @@ const pairs = <T,>(xs: T[]) => xs.flatMap((a, i) => xs.slice(i + 1).map((b) => [
 
 // `egress` may be passed in when the caller already analysed this exact scenario (saves a second run).
 export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date(), egress?: EgressAnalysis, opts: AuditOptions = {}): AuditResult {
-  const { width: W, length: L, clearHeight: H } = s.habitat;
+  const { width: W, length: L } = s.habitat;
   const f: Finding[] = [];
 
   // GEO-01
   for (const z of s.zones)
-    if (!insideBounds(z.rect, W, L))
-      f.push(finding("GEO-01", "error", "geometry", [z], `${z.name} is outside the habitat`, `${z.name} extends beyond the ${W} × ${L} m habitat boundary.`, `Move or shrink ${z.name} so it sits fully inside the boundary.`, { outsideM2: round(area(z.rect) - overlapArea(z.rect, { x: 0, y: 0, width: W, length: L })) }));
+    if (!contains(s.habitat, z.rect))
+      f.push(finding("GEO-01", "error", "geometry", [z], `${z.name} is outside the habitat`, `${z.name} extends beyond the ${W} × ${L} m habitat boundary.`, `Move or shrink ${z.name} so it sits fully inside the boundary.`, s.habitat.shape === "rectangle" ? { outsideM2: round(area(z.rect) - overlapArea(z.rect, { x: 0, y: 0, width: W, length: L })) } : undefined));
 
   // GEO-02
   for (const [x, y] of pairs(s.zones))
@@ -66,11 +68,12 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
 
   // AREA-01 (also CREW/MISSION-dependent: target steps with mission length, divided per crew member)
-  const volumePerCrew = round((opts.volumeM3 ?? W * L * H) / s.crewSize);
+  const accessibleVolume = opts.volumeM3 ?? storeyVolumes({ ...s, building: undefined })[0].accessible;
+  const volumePerCrew = round(accessibleVolume / s.crewSize);
   const vTarget = volumeTarget(s.missionDurationDays, a);
   if (volumePerCrew < vTarget && !opts.skipSpace) {
     const sev = volumePerCrew < vTarget * a.volumeErrorRatio ? "error" : "warning";
-    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${opts.volumeM3 !== undefined ? `${round(opts.volumeM3)} m³ over all storeys` : `${W} × ${L} × ${H} m`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
+    f.push(finding("AREA-01", sev, "space", [], "Habitable volume per crew member is below target", `${`${round(accessibleVolume)} m³`} ÷ ${s.crewSize} crew = ${volumePerCrew} m³ each. The prototype target for a ${s.missionDurationDays}-day mission is ${vTarget} m³.`, `Enlarge the habitat footprint or height, or reduce crew size.`, { volumePerCrewM3: volumePerCrew, targetM3: vTarget, missionDays: s.missionDurationDays, crew: s.crewSize }));
   }
 
   // REQ-01
@@ -110,16 +113,15 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
 
   // EGR-01 / 04 / 05 / 06 (route model in egress.ts), EGR-02 / 03 (exit geometry)
   const eg = egress ?? analyseEgress(s, a);
-  if (!s.exits.length && !opts.viaConnections) f.push(finding("EGR-01", "error", "egress", [], "No emergency exit defined", "The habitat has no exit, so no zone can be evacuated.", "Add an exit in Scenario setup."));
-  else
-    for (const z of s.zones) {
+  if (!s.exits.some(emergencyExit) && !opts.viaConnections) f.push(finding("EGR-01", "error", "egress", [], "No emergency exit defined", "The habitat has no exit, so no zone can be evacuated.", "Add an exit in Scenario setup."));
+  for (const z of s.zones) {
       const why = eg.unreachable.get(z.id);
       if (why === "door-locked")
-        f.push(finding("EGR-01", "error", "egress", [z], `Door of ${z.name} is locked`, `${z.name}'s ${z.door!.side} door is set to "locked", so in this model the crew inside cannot leave it in an emergency.`, `Set the door to "normal" or "self-closing" in the inspector, or give ${z.name} a second exit.`, { door: z.door!.side, state: "locked" }));
+        f.push(finding("EGR-01", "error", "egress", [z], `Door of ${z.name} is ${roomDoors(z)[0]?.state}`, `${z.name}'s ${roomDoors(z)[0].side} door is set to "${roomDoors(z)[0]?.state}", so in this model the crew inside cannot leave it in an emergency.`, `Set the door to "normal" or "self-closing" in the inspector, or give ${z.name} a second exit.`, { door: roomDoors(z)[0].side, state: roomDoors(z)[0]?.state ?? "locked" }));
       else if (why === "door-blocked")
         f.push(finding("EGR-01", "error", "egress", [z], `Door of ${z.name} is blocked`, `The floor just outside ${z.name}${z.door ? "'s" : ""} ${z.door ? `${z.door.side} door` : "sides"} is covered by another zone or is the habitat wall, so nobody can leave the zone.`, z.door ? `Move the door to a side that faces open floor, or move the zone blocking it.` : `Move ${z.name} so at least one side faces open floor.`, { door: z.door?.side ?? "any side" }));
       else if (why)
-        f.push(finding("EGR-01", "error", "egress", [z], `No route from ${z.name} to the exit`, `No walkable path (even through narrow gaps of ${a.gridStep} m) connects ${z.name}'s door to the exit${opts.viaConnections ? " or to a stair or ladder that leads to it" : ""}${eg.blockedExitIds.length ? "; the floor at the exit opening itself is blocked" : ""}.`, opts.viaConnections ? `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and a stair or ladder, or add one (Floors…).` : `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and the exit.`, { gridStepM: a.gridStep }));
+        f.push(finding("EGR-01", "error", "egress", [z], `No route from ${z.name} to the exit`, `No walkable path (even through narrow gaps of ${a.gridStep} m) connects ${z.name} to an emergency exit${opts.viaConnections ? " or to a stair or ladder that leads to it" : ""}${eg.blockedExitIds.length ? "; the floor at the exit opening itself is blocked" : ""}.`, opts.viaConnections ? `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and a stair or ladder, or add one (Floors…).` : `Open a corridor of at least ${a.minPassageWidth} m between ${z.name}'s door and the exit.`, { gridStepM: a.gridStep }));
     }
   for (const r of eg.routes)
     if (r.status === "restricted") {
@@ -138,16 +140,29 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
       const w = z.door.width ?? a.doorWidth; // M23: a door without its own width has the default width
       f.push(finding("ACC-01", "warning", "egress", [z], `Door of ${z.name} is narrower than the accessible width`, `${z.name}'s door is ${w} m wide${z.door.width === undefined ? " (default width)" : ""}; the prototype accessible clear width is ${a.accessibleDoorWidth} m (wheelchair or stretcher access).`, `Widen ${z.name}'s door to at least ${a.accessibleDoorWidth} m.`, { doorWidthM: w!, accessibleWidthM: a.accessibleDoorWidth }));
     }
-  const noDoor = s.zones.filter((z) => !z.door);
+  // M24 merge: ACC-01 keeps the M23 fix (a door with no width of its own is the default width, not
+  // "undefined m wide"); EGR-05 takes the multi-door form, so a room whose only opening is an additional
+  // door is no longer reported as having no door at all.
+  const noDoor = s.zones.filter((z) => !roomDoors(z).length);
   if (noDoor.length)
     f.push(finding("EGR-05", "info", "egress", noDoor, `${noDoor.length} zone(s) have no door set`, `Routes for ${noDoor.map((z) => z.name).slice(0, 5).join(", ")}${noDoor.length > 5 ? ", …" : ""} assume the zone can be left from any side (layouts saved before doors existed).`, "Select each zone and set its door side in the inspector.", { zones: noDoor.length }));
+  if (!opts.viaConnections && s.exits.length > 1 && eg.reachable.size) {
+    const independent = new Map<string, number>();
+    for (const exit of s.exits.filter(emergencyExit)) {
+      for (const zone of analyseEgress({ ...s, exits: [exit] }, a).reachable) independent.set(zone, 1 + (independent.get(zone) ?? 0));
+    }
+    const dependent = s.zones.filter((z) => independent.get(z.id) === 1);
+    if (dependent.length) f.push(finding("EGR-07", "warning", "egress", dependent, "Rooms depend on a single emergency exit",
+      `${dependent.length} room(s) have only one independently reachable emergency exit.`,
+      "Provide a second clear route or restore another entrance to emergency service.", { dependentRooms: dependent.length }));
+  }
   const ev = eg.evacuation;
   if (ev.groupEstimateS !== null && ev.groupEstimateS > a.evacuationTarget)
     f.push(finding("EGR-06", "warning", "egress", [], "Estimated group evacuation time above target", `Indicative estimate: ${a.responseTime} s response + ${ev.longestTimeS} s longest walk + (${s.crewSize} − 1) × ${a.exitHeadway} s exit queue = ${ev.groupEstimateS} s. The prototype target is ${a.evacuationTarget} s.`, "Shorten the longest route (move distant zones or their doors closer to the exit) or reduce crew size.", { groupEstimateS: ev.groupEstimateS, targetS: a.evacuationTarget }));
   for (const e of s.exits) {
     if (e.width < a.minPassageWidth)
       f.push(finding("EGR-03", "error", "egress", [], "Exit narrower than the passage model", `The exit opening is ${e.width} m wide; the route model assumes ${a.minPassageWidth} m clear passage.`, `Widen the exit to at least ${a.minPassageWidth} m in Scenario setup.`, { exitWidthM: e.width, passageWidthM: a.minPassageWidth }));
-    const c = exitClearance(e, W, L, a);
+    const c = exitClearance(e, W, L, a, s.habitat.shape);
     for (const z of s.zones)
       if (overlaps(z.rect, c))
         f.push(finding("EGR-02", "error", "egress", [z], `${z.name} obstructs the exit`, `${z.name} intrudes into the ${a.exitClearanceDepth} m keep-clear area in front of the exit.`, `Move ${z.name} out of the shaded exit clearance area.`, { overlapM2: round(overlapArea(z.rect, c)), clearanceDepthM: a.exitClearanceDepth }));
@@ -164,7 +179,7 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     score: scoreBreakdown.reduce((t, b) => t + b.score, 0),
     scoreBreakdown,
     findings: f,
-    metrics: { totalFloorArea: round(W * L), occupiedArea, areaPerCrewMember: round((W * L) / s.crewSize), volumePerCrewMember: volumePerCrew, reachableZoneCount: eg.reachable.size, totalZoneCount: s.zones.length },
+    metrics: { totalFloorArea: round(floorArea(s.habitat)), occupiedArea, areaPerCrewMember: round(floorArea(s.habitat) / s.crewSize), volumePerCrewMember: volumePerCrew, reachableZoneCount: eg.reachable.size, totalZoneCount: s.zones.length },
     routes: eg.routes,
     auditedAt: now.toISOString(),
   };
@@ -172,4 +187,7 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
 
 // M23: what an audit result depends on (geometry, rooms, doors, exits, crew, mission length, storeys). Name, id and
 // timestamps are left out, so saving or renaming a layout does not make a valid audit look stale.
-export const auditInputKey = (s: HabitatScenario) => JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.building ?? null]);
+// M24 merge: the module fields are part of the key because auditBuilding branches on `modules` and reads
+// `moduleConnections` and `coreIsolated` (src/domain/buildingAudit.ts), and runAudit audits the whole
+// project. Without them a modular project's audit result stays marked fresh after a module moves.
+export const auditInputKey = (s: HabitatScenario) => JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.building ?? null, s.modules ?? null, s.moduleConnections ?? null, s.coreIsolated ?? false]);

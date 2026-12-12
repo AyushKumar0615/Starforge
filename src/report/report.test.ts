@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { allZones } from "../domain/building";
-import { auditBuilding } from "../domain/buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import { demoBuilding, demoScenario } from "../domain/sample";
 import type { HabitatScenario } from "../domain/types";

@@ -1,6 +1,8 @@
+import { moduleFloorId } from "./modules";
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
 import { buildGrid, doorCells, rectCells } from "./egress";
-import { area, insideBounds, overlapArea, overlaps, round } from "./geometry";
+import { contains, floorArea } from "./envelope";
+import { area, overlapArea, overlaps, round } from "./geometry";
 import { LIMITS } from "./validate";
 import type { Building, ConnectionKind, Finding, Floor, HabitatScenario, UtilityKind, VerticalConnection } from "./types";
 
@@ -25,7 +27,7 @@ const groundInfo = (s: HabitatScenario): FloorInfo => ({ id: GROUND_ID, name: s.
 
 // All storeys, lowest first.
 export function floorsOf(s: HabitatScenario): FloorInfo[] {
-  const up = (s.building?.floors ?? []).map(({ zones: _z, ...f }) => ({ ...f, isGround: false }));
+  const up = (s.building?.floors ?? []).map(({ zones: _z, ...f }) => ({ ...f, ...(s.habitat.shape === "cylinder" ? { width: s.habitat.width, length: s.habitat.length } : {}), isGround: false }));
   return [groundInfo(s), ...up].sort((a, b) => a.elevation - b.elevation || (a.isGround ? -1 : 1));
 }
 export const floorInfo = (s: HabitatScenario, id: string) => floorsOf(s).find((f) => f.id === id) ?? groundInfo(s);
@@ -33,23 +35,32 @@ export const floorInfo = (s: HabitatScenario, id: string) => floorsOf(s).find((f
 // The single-floor view of one storey. Other storeys have no exterior exit (they evacuate by stairs/ladders).
 export function floorScenario(s: HabitatScenario, id: string): HabitatScenario {
   if (id === GROUND_ID) return s;
+  const module = s.modules?.find((m) => id === moduleFloorId(m.id, GROUND_ID) || m.building?.floors.some((f) => id === moduleFloorId(m.id, f.id)));
+  if (module) return floorScenario({ ...s, ...module, modules: undefined, moduleConnections: undefined }, id.slice(moduleFloorId(module.id, "").length));
   const f = s.building?.floors.find((x) => x.id === id);
   if (!f) return s;
-  return { ...s, habitat: { shape: "rectangle", width: f.width, length: f.length, clearHeight: f.clearHeight }, exits: [], zones: f.zones };
+  return { ...s, habitat: { ...s.habitat, width: s.habitat.shape === "cylinder" ? s.habitat.width : f.width, length: s.habitat.shape === "cylinder" ? s.habitat.length : f.length, clearHeight: f.clearHeight, supports: f.supports }, exits: [], zones: f.zones };
 }
 
 // Writes an edited floor view back. Shared fields (name, crew, mission, daily trips) always go to the scenario.
 export function withFloorScenario(s: HabitatScenario, id: string, v: HabitatScenario): HabitatScenario {
   if (id === GROUND_ID || !s.building?.floors.some((f) => f.id === id)) return { ...v, building: s.building };
   const { building: _b, habitat, exits: _e, zones, ...shared } = v;
-  return { ...s, ...shared, building: { ...s.building!, floors: s.building!.floors.map((f) => (f.id === id ? { ...f, width: habitat.width, length: habitat.length, clearHeight: habitat.clearHeight, zones } : f)) } };
+  return { ...s, ...shared, building: { ...s.building!, floors: s.building!.floors.map((f) => (f.id === id ? { ...f, width: habitat.width, length: habitat.length, clearHeight: habitat.clearHeight, supports: habitat.supports, zones } : f)) } };
 }
 
 export function floorOfZone(s: HabitatScenario, zoneId: string): string | null {
   if (s.zones.some((z) => z.id === zoneId)) return GROUND_ID;
-  return s.building?.floors.find((f) => f.zones.some((z) => z.id === zoneId))?.id ?? null;
+  const floor = s.building?.floors.find((f) => f.zones.some((z) => z.id === zoneId));
+  if (floor) return floor.id;
+  for (const m of s.modules ?? []) {
+    if (m.zones.some((z) => z.id === zoneId)) return moduleFloorId(m.id, GROUND_ID);
+    const upper = m.building?.floors.find((f) => f.zones.some((z) => z.id === zoneId));
+    if (upper) return moduleFloorId(m.id, upper.id);
+  }
+  return null;
 }
-export const allZones = (s: HabitatScenario) => [...s.zones, ...(s.building?.floors.flatMap((f) => f.zones) ?? [])];
+export const allZones = (s: HabitatScenario) => [...s.zones, ...(s.building?.floors.flatMap((f) => f.zones) ?? []), ...(s.modules?.flatMap((m) => [...m.zones, ...(m.building?.floors.flatMap((f) => f.zones) ?? [])]) ?? [])];
 
 const building = (s: HabitatScenario): Building => s.building ?? { floors: [], connections: [] };
 // A building with no other storeys and no connections is stored as a plain single-floor layout.
@@ -64,7 +75,7 @@ export function addFloor(s: HabitatScenario, id: string, where: "above" | "below
   const fs = floorsOf(s);
   const ref = where === "above" ? fs[fs.length - 1] : fs[0];
   const clearHeight = s.habitat.clearHeight;
-  const elevation = round(where === "above" ? ref.elevation + ref.clearHeight + PLENUM : ref.elevation - clearHeight - PLENUM);
+  const elevation = round(where === "above" ? ref.elevation + (s.habitat.floorPitch ?? ref.clearHeight + PLENUM) : ref.elevation - (s.habitat.floorPitch ?? clearHeight + PLENUM));
   const n = fs.filter((f) => (where === "above" ? f.elevation > 0 : f.elevation < 0)).length + 1;
   const floor: Floor = { id, name: where === "above" ? `Level ${n}` : `Lower level ${n}`, elevation, clearHeight, width: ref.width, length: ref.length, zones: [] };
   const b = building(s);
@@ -142,7 +153,7 @@ export function validateBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTION
       out.push(sf("STR-03", "error", `${label} does not connect consecutive storeys`, served.length < 2 ? `${label} serves ${served.length} storey(s); a vertical connection needs at least two.` : !consecutive ? `${label} skips a storey between ${served[0].name} and ${served[served.length - 1].name}; it must stop at every storey it passes.` : `${label} refers to a storey that no longer exists.`, `Edit ${c.name} in Floors… and select a continuous range of storeys.`, c.id));
     for (const f of served) {
       // STR-04 inside every storey it serves.
-      if (!insideBounds(c.rect, f.width, f.length))
+      if (!contains(floorScenario(s, f.id).habitat, c.rect))
         out.push(sf("STR-04", "error", `${label} is outside ${f.name}`, `${label}'s footprint (x ${c.rect.x}, y ${c.rect.y}, ${c.rect.width} × ${c.rect.length} m) is not fully inside ${f.name} (${f.width} × ${f.length} m).`, `Move or shrink ${c.name} so it fits inside every storey it serves.`, `${c.id}:${f.id}`));
       // STR-05 rooms may not cover a connection footprint.
       const blocking = zonesOf(f.id).filter((z) => overlaps(z.rect, c.rect));
@@ -150,7 +161,7 @@ export function validateBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTION
         out.push(sf("STR-05", "error", `${label} is blocked by a room on ${f.name}`, `${blocking.map((z) => z.name).join(", ")} overlap${blocking.length === 1 ? "s" : ""} the ${round(blocking.reduce((t, z) => t + overlapArea(z.rect, c.rect), 0))} m² footprint of ${label} on ${f.name}.`, `Move ${blocking[0].name} off the connection, or move the connection.`, `${c.id}:${f.id}`, blocking.map((z) => z.id)));
       // STR-06 entry/exit location: at least one free cell next to the footprint on every storey (stairs,
       // ladders and elevators only; shafts are not entered).
-      if (c.kind !== "shaft" && !blocking.length && insideBounds(c.rect, f.width, f.length)) {
+      if (c.kind !== "shaft" && !blocking.length && contains(floorScenario(s, f.id).habitat, c.rect)) {
         const fsn = floorScenario(s, f.id);
         const others = connectionsOn(s, f.id).filter((o) => o.id !== c.id).map((o) => o.rect);
         const g = buildGrid(fsn, a, others);
@@ -184,5 +195,5 @@ export function validateBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTION
 export function floorSummary(s: HabitatScenario, id: string) {
   const v = floorScenario(s, id);
   const occupied = round(v.zones.reduce((t, z) => t + area(z.rect), 0));
-  return { zones: v.zones.length, floorArea: round(v.habitat.width * v.habitat.length), occupied, connections: connectionsOn(s, id).length };
+  return { zones: v.zones.length, floorArea: round(floorArea(v.habitat)), occupied, connections: connectionsOn(s, id).length };
 }

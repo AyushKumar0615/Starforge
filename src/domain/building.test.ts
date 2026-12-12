@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { audit } from "./audit";
 import { addFloor, allZones, connectionsOn, floorOfZone, floorScenario, floorsOf, GROUND_ID, isMultiFloor, removeConnection, removeFloor, updateFloor, upsertConnection, validateBuilding, withFloorScenario } from "./building";
 import { analyseBuildingEgress } from "./buildingEgress";
-import { auditBuilding } from "./buildingAudit";
+import { auditBuilding } from "../safety/buildingAudit";
 import { analyseEgress } from "./egress";
 import { demoBuilding, demoScenario } from "./sample";
 import type { HabitatScenario, HabitatZone, VerticalConnection, ZoneType } from "./types";

@@ -1,14 +1,19 @@
-# Current status (snapshot: 2026-12-12, M24 session)
+# Current status (snapshot: 2026-12-13, after the origin/main merge)
 
-> ## M24 IS PARKED AS **PARTIALLY COMPLETE** — it is not finished and must not be described as finished.
-> What is done is done and verified in a browser; what is blocked is blocked on a branch that is not
-> available. The split is in §0. **`HEAD` is `7ea0446`. Nothing is committed, pushed, merged or deployed.**
+> ## M24: THE MERGE IS DONE. The engines that blocked it arrived with it.
+> `origin/main` was merged into `main` on 2026-12-13 with the owner's explicit approval ("Merge into main").
+> 12 files conflicted, 34 hunks, all resolved keeping both sides. The three engines M24 had recorded as
+> blocked — `src/domain/modules.ts`, `src/domain/moduleEgress.ts`, `src/sim/crewEvacuation.ts` — came in
+> with the merge and were verified against the contracts written while they were missing
+> (`src/safety/contracts.test.ts`, 10/10 passing). D-08's two scenarios and D-043 are **no longer blocked
+> on a missing branch**; they are now ordinary work that can be done here.
+> **Merge parents: ours `57fe504`, theirs `36a4eaa`.** Restore point: `git reset --hard pre-merge-m24`.
 
 Re-check everything here yourself before relying on it (commands in §2 and §6).
 
-> **M24 is in progress. The merge of `origin/main` is ON HOLD and that branch is now unavailable.** §0 is
-> the M24 status: what is finished, what is half-finished and what cannot be built on this branch at all.
-> Everything from §1 down describes the project as a whole.
+> **The merge is complete and the tree is green.** §0 is the M24 status.
+>
+Everything from §1 down describes the project as a whole.
 >
 > **The independent work is finished and browser-verified (2026-12-12).** No approved M24 task remains that
 > does not need the other branch. Both new UI controls were driven by hand at 1366 × 768 — see §0.5. Four defects found in the egress scenarios after they were written have been fixed (§0.1),
@@ -235,3 +240,39 @@ npm run test:perf
 npm run build
 ```
 Then run `npm run dev`, open http://localhost:5173 and walk through `NEXT_STEPS.md` §4.
+
+
+## §9 — The `origin/main` merge (2026-12-13)
+
+Approved by the owner in this session ("i want to push everything done til now on main", then "Merge into
+main"). Merge parents: ours `57fe504` (the M24 commit), theirs `36a4eaa`.
+
+**Scale.** 140 files changed. 12 conflicted, 34 hunks. Every conflict was resolved by keeping both sides;
+nothing from either branch was dropped. Verified mechanically: no export present in either parent is
+missing from the merged tree, and all 13 feature anchors (Thresholds button and dialog, stress panel,
+report export, D-044 unscored note, D-047 egress emergencies, saved stress results, mission snapshot
+limits, Design Intelligence, Reports panel, volume ledger, modules panel) are still wired.
+
+**The four decisions it forced** are D-048 (stylesheet), D-049 (`emergency.zoneId`), D-050 (three engines
+moved to `src/safety/`), D-051 (the stress test's exit requirement) in [DECISIONS.md](../DECISIONS.md).
+
+**Bugs the merge introduced, found and fixed here:**
+
+| What | Found by | Fix |
+| --- | --- | --- |
+| `auditInputKey` omitted `modules`, `moduleConnections`, `coreIsolated`, so a modular project's audit stayed marked fresh after a module moved | `staleKeys.test.ts` (D-11), which fails to compile when a scenario field is unclassified | the three fields joined the key and the classification |
+| six upward imports across the engine layers | `layering.test.ts` (D-02) | D-050 |
+| `?? ` in the emergency room draw skipped `rnd()`, so the same seed diverged | read during conflict resolution | D-049 |
+| a layout with no exit passed the stress test's validation | `m19.test.ts` | D-051 |
+| the thresholds dialog rendered as collapsed columns | opening it in a browser | D-048 |
+
+**Verification, 2026-12-13.** `npx tsc --noEmit` clean. `npm run test:unit` three consecutive runs:
+774 passed, 27 skipped, 63 files, every run. `npm run test:perf` three runs: 27 passed, every run.
+`npm run build` succeeds (the >500 kB chunk warning is pre-existing and is an M25 item).
+Browser at 1366 × 768: app loads with no console errors, no horizontal overflow, seven right-hand panels
+mounted, the thresholds dialog renders correctly with all three tabs, the audit runs, and the export and
+stress controls are present.
+
+**Not verified in a browser:** the multi-storey and modular paths (the three-deck demo is behind a
+`confirm()` the Claude browser pane cannot answer), Design Intelligence generation, and the Emergency
+Simulation workspace. These are covered by unit tests only — walk them by hand before the demo.

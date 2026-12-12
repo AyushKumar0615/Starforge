@@ -1,0 +1,102 @@
+/* Responsive layer (loaded last) — part of the ORBITAL design system (docs/DESIGN_SYSTEM.md). */
+/* ===== Responsive (docs/UI_ARCHITECTURE.md §5) ===== */
+@media (max-width: 1360px) {
+  .brand-sub { display: none; }
+  .actions .lib-btn { display: none; } /* Layouts… stays in the File menu */
+  .current-name { max-width: 180px; }
+}
+@media (max-width: 1220px) {
+  .workspace { grid-template-columns: 248px minmax(0, 1fr) 320px; }
+  .workspace.safety-workspace { grid-template-columns: minmax(0, 1fr) 380px; }
+  .mc-workspace.twin-focus { grid-template-columns: minmax(0, 1fr) 280px; }
+}
+@media (max-width: 1100px) {
+  .workspace, .workspace.safety-workspace, .workspace.di-workspace { grid-template-columns: minmax(0, 1fr); }
+  .right-col { min-height: 60vh; }
+  .right-col > .panel { overflow: visible; }
+  .workspace .view3d { min-height: 420px; }
+}
+@media (max-width: 900px) {
+  .topbar { flex-wrap: wrap; row-gap: 0; padding: 0 var(--sp-3); }
+  .brand { min-height: 46px; }
+  .current-name { max-width: 34vw; }
+}
+@media (max-width: 600px) {
+  .palette-btn-open .kbd { display: none; }
+  .workflow li.wf-next .wf-label { display: none; }
+  .current-name { display: none; }
+  .topbar { gap: var(--sp-2); }
+  .brand-name { letter-spacing: .14em; }
+  .actions { gap: 4px; }
+  .actions .btn { padding: 0 9px; }
+  .topbar .actions { margin-left: auto; }
+  .audit-long { display: none; }
+  .audit-short { display: inline !important; }
+  .panel { padding: var(--sp-3); }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .di-steps li { font-size: var(--fs-xs); padding: 4px 6px; }
+  .stage-bar .toggle { font-size: var(--fs-xs); }
+  .status-bar .legend:not(.right) { display: none; }
+  .library { width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: var(--sp-3); }
+  .mc-quick-label:not(:first-child) { margin-left: 0; flex-basis: 100%; }
+}
+.mc-workspace .view3d-bottom { right: 150px; }
+
+/* Sidebar foundations (used by the Experience 2.0 shell): full below 1280 px becomes an icon rail,
+   below 768 px a drawer opened from the header. */
+@media (max-width: 1359px) {
+  .sidebar { width: var(--sidebar-rail-w); padding-inline: 6px; }
+  .sidebar .nav-group-label, .sidebar .nav-label, .sidebar .nav-badge:not(.nav-alert) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sidebar .nav-item { justify-content: center; padding: 0; }
+  .sidebar .nav-alert { position: absolute; top: 6px; right: 7px; }
+  .sidebar .nav-group + .nav-group { border-top: 1px solid var(--line); padding-top: var(--sp-3); }
+}
+/* Workflow labels: below 1700 px only the next stage and stages needing attention keep their label (the
+   others keep a numbered dot with the full status in the tooltip and accessible name); below 1220 px only the next. */
+@media (max-width: 1700px) {
+  .workflow li:not(.wf-next):not(.wf-attention) .wf-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .workflow li { flex: 0 1 auto; }
+}
+@media (max-width: 1220px) {
+  .workflow li:not(.wf-next) .wf-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+@media (max-width: 1100px) {
+  .sidebar { position: sticky; top: 0; align-self: flex-start; height: 100vh; }
+}
+@media (max-width: 900px) {
+  .palette-btn-text { display: none; }
+  .palette-btn-open { flex: none; padding: 0 8px; }
+  .workflow-summary-text { display: none; }
+}
+@media (max-width: 767px) {
+  .nav-toggle { display: inline-flex; }
+  .nav-scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-dialog) - 2); background: rgb(4 8 14 / .5); }
+  .sidebar, .mission-console .sidebar { position: fixed; height: auto; inset: 0 auto 0 0; align-self: stretch; z-index: calc(var(--z-dialog) - 1); width: min(280px, 86vw); z-index: var(--z-menu); transform: translateX(-100%); transition: transform var(--dur) var(--ease), visibility var(--dur); box-shadow: var(--shadow-2); }
+  .sidebar, .mission-console .sidebar { visibility: hidden; }
+  /* Visible at once when opening (so focus can move in); hidden only after the slide-out when closing. */
+  .sidebar.open, .mission-console .sidebar.open { transform: none; visibility: visible; transition: transform var(--dur) var(--ease), visibility 0s; }
+  .sidebar .nav-group-label, .sidebar .nav-label, .sidebar .nav-badge:not(.nav-alert) { position: static; width: auto; height: auto; clip: auto; }
+  .sidebar .nav-alert { position: static; }
+  .sidebar .nav-group + .nav-group { border-top: 0; padding-top: 0; }
+  .sidebar .nav-item { justify-content: flex-start; padding: 0 var(--sp-2); }
+  .dialog-head h2 { font-size: var(--fs-md); }
+  :is(.library, .dialog) { padding: var(--sp-3); }
+}
+
+/* Respect reduced-motion preferences for every transition and dialog animation. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}
+
+/* M24 merge: narrow widths for the panels added in components.css. */
+@media (max-width: 560px) {
+  .stress-controls { grid-template-columns: 1fr; }
+  .stress .lib-table th, .stress .lib-table td { padding: 4px 6px; }
+}
+
+@media (max-width: 640px) {
+  .thresholds { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; margin: 0; padding: 12px; }
+  .thr-row { grid-template-columns: 1fr; }
+  .thr-body { max-height: none; flex: 1; }
+  .thr-meta { white-space: normal; }
+}
