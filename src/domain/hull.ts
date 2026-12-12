@@ -11,13 +11,15 @@ import type { Finding, HabitatScenario, HabitatZone, Point, Rect } from "./types
 //  - linked modules have a bulkhead at every joint that can only be crossed through its hatch.
 // All shapes are schematic. Dimensions in the presets are rounded public figures, not engineering data.
 
-export type HullKind = "cylinder" | "modules" | "inflatable" | "dome";
-export const HULL_KINDS: HullKind[] = ["cylinder", "modules", "inflatable", "dome"];
+export type HullKind = "cylinder" | "modules" | "inflatable" | "dome" | "rocket" | "capsule";
+export const HULL_KINDS: HullKind[] = ["cylinder", "modules", "inflatable", "dome", "rocket", "capsule"];
 export const HULL_LABEL: Record<HullKind, string> = {
   cylinder: "Rigid cylinder module",
   modules: "Segmented tube (internal bulkheads)",
   inflatable: "Inflatable (expandable) module",
   dome: "Surface dome",
+  rocket: "Rocket stage, stacked decks",
+  capsule: "Crew capsule (cone)",
 };
 
 export type Hull = {
@@ -28,7 +30,11 @@ export type Hull = {
   axisHeight?: number;
   modules?: number; // modules: number of cylinders joined end to end along x (2–6)
   hatchWidth?: number; // modules: clear width of the hatch in each bulkhead (m)
-  wallHeight?: number; // inflatable: height of the straight wall above the ground deck (m); a shallow cap sits on top
+  wallHeight?: number; // inflatable / rocket: straight wall above the ground deck (m); capsule: cone height (m)
+  topDiameter?: number; // capsule: diameter of the flat top of the cone (m)
+  // In orbit (0 g): walls and ceilings are usable, the crew floats, so standing headroom (HULL-02) does not
+  // apply and the whole volume under the shell counts as usable (see hullVolume).
+  microgravity?: boolean;
 };
 
 export const HULL_LIMITS = { diameter: [2, 60], modules: [2, 6], hatch: [0.8, 3], wall: [2, 40] } as const;
@@ -37,7 +43,13 @@ export const HULL_LIMITS = { diameter: [2, 60], modules: [2, 6], hatch: [0.8, 3]
 export const STANDING_HEADROOM = 1.9;
 
 const R = (h: Hull) => h.diameter / 2;
-export const isRound = (h: Hull) => h.kind === "inflatable" || h.kind === "dome";
+export const isRound = (h: Hull) => h.kind === "inflatable" || h.kind === "dome" || h.kind === "rocket" || h.kind === "capsule";
+// Rocket stage: straight barrel, then an ellipsoidal forward dome rising R/√2 (the S-IVB stage that became
+// Skylab used √2:1 tank domes). Capsule: a cone from the full diameter at the deck to topDiameter at the top.
+export const rocketWall = (h: Hull) => h.wallHeight ?? 6.5;
+export const noseRise = (h: Hull) => R(h) / Math.SQRT2;
+export const capsuleHeight = (h: Hull) => h.wallHeight ?? 3.58;
+export const capsuleTop = (h: Hull) => Math.min(h.topDiameter ?? 1, h.diameter * 0.9) / 2;
 export const isTube = (h: Hull) => h.kind === "cylinder" || h.kind === "modules";
 
 // Axis height of a horizontal cylinder above the deck: by default the deck spans the chord at floor level.
@@ -67,6 +79,8 @@ export function ceilingAt(h: Hull, W: number, L: number, p: Point): number {
   const d = Math.hypot(p.x - W / 2, p.y - L / 2);
   if (d > r) return -Infinity;
   if (h.kind === "dome") return Math.sqrt(r * r - d * d);
+  if (h.kind === "rocket") return rocketWall(h) + noseRise(h) * Math.sqrt(Math.max(0, 1 - (d / r) ** 2));
+  if (h.kind === "capsule") { const rt = capsuleTop(h); return d <= rt ? capsuleHeight(h) : (capsuleHeight(h) * (r - d)) / (r - rt); }
   return inflatableWall(h) + capHeightAt(h, d);
 }
 // Lowest point of the shell's inside at p (a tube's shell runs under the deck; round hulls sit on the deck).
@@ -80,6 +94,8 @@ export function shellFloorAt(h: Hull, _W: number, L: number, p: Point): number {
 export function hullTop(h: Hull, L: number): number {
   if (isTube(h)) return axisHeight(h, L) + R(h);
   if (h.kind === "dome") return R(h);
+  if (h.kind === "rocket") return rocketWall(h) + noseRise(h);
+  if (h.kind === "capsule") return capsuleHeight(h);
   return inflatableWall(h) + CAP_RISE * R(h);
 }
 
@@ -137,9 +153,14 @@ export function roomFit(h: Hull, W: number, L: number, r: Rect, elevation: numbe
 
 // Pressurised volume a crew can use: deck area inside the shell × local headroom (capped at each storey's
 // clear height), summed over storeys. Replaces width × length × height for AREA-01 when a hull is set.
-export function hullVolume(h: Hull, W: number, L: number, storeys: { elevation: number; clearHeight: number; width: number; length: number }[]): number {
+// In microgravity the crew also uses the space above the rooms (walls, ceilings, free-floating stowage): each
+// storey counts up to the next deck (or the shell), not just its clear height.
+export function hullVolume(h: Hull, W: number, L: number, storeys: { elevation: number; clearHeight: number; width: number; length: number }[], zeroG = !!h.microgravity): number {
   let v = 0;
-  for (const f of storeys) {
+  const elevations = storeys.map((f) => f.elevation).sort((a, b) => a - b);
+  for (const f0 of storeys) {
+    const next = elevations.find((e) => e > f0.elevation + 1e-6);
+    const f = zeroG ? { ...f0, clearHeight: next !== undefined ? next - f0.elevation - 0.2 : Infinity } : f0;
     const step = Math.max(0.25, Math.sqrt((f.width * f.length) / 20000));
     for (let y = step / 2; y < f.length; y += step)
       for (let x = step / 2; x < f.width; x += step) {
@@ -172,7 +193,7 @@ export function hullFindings(s: HabitatScenario, floors: FloorLike[], _a: Assump
       const offDeck = isRound(h) && samples(z.rect).some((p) => !onDeck(h, fl.width, fl.length, { x: Math.min(Math.max(p.x, z.rect.x + 0.05), z.rect.x + z.rect.width - 0.05), y: Math.min(Math.max(p.y, z.rect.y + 0.05), z.rect.y + z.rect.length - 0.05) }));
       if (fit.outside || offDeck)
         out.push(f("HULL-01", "error", "geometry", fl, z, `${z.name} pokes through the ${h.kind === "dome" ? "dome" : "hull"}`, `Part of ${z.name} lies outside the curved pressure shell of this ${HULL_LABEL[h.kind].toLowerCase()} (${h.diameter} m diameter), where there is no usable floor.`, `Move ${z.name} towards the centre or make it smaller so it sits inside the outline on the plan.`, { diameterM: h.diameter }));
-      else if (z.type !== "storage" && fit.standingShare < 0.5)
+      else if (z.type !== "storage" && !h.microgravity && fit.standingShare < 0.5)
         out.push(f("HULL-02", "warning", "space", fl, z, `${z.name} has little standing headroom`, `Only ${Math.round(fit.standingShare * 100)} % of ${z.name} has at least ${STANDING_HEADROOM} m headroom under the curved shell (lowest point ${fit.minHeadroom} m).`, `Move ${z.name} towards the middle of the module, or use this low space for storage.`, { standingShare: fit.standingShare, minHeadroomM: fit.minHeadroom, standingHeadroomM: STANDING_HEADROOM }));
       if (fl.isGround)
         for (const x of b.xs)
@@ -190,4 +211,13 @@ export const HULL_SOURCES: Record<HullKind, string> = {
   modules: "ISS-style string of modules joined by berthing hatches of about 1.3 m (the CBM hatch is roughly 1.27 m square).",
   inflatable: "TransHab-class expandable module: about 8.2 m diameter when inflated, several decks.",
   dome: "Surface dome concept, 12 m diameter (illustrative; domes of this size appear in many lunar and Mars studies).",
+  rocket: "Skylab orbital workshop: a Saturn V S-IVB rocket stage fitted out as a home. About 6.6 m diameter, 270 m³ habitable volume, two decks (NASA).",
+  capsule: "ISRO Gaganyaan crew module: outside about 3.5 m wide and 3.58 m tall, 8 m³ inside, 3 crew. Inside sizes estimated to match 8 m³.",
 };
+
+// MICROGRAVITY SPACE USE: usable volume if only the space a person can reach standing on each deck counted
+// (1 g thinking) against the 0 g figure, where walls, ceilings and the space above the rooms are used too.
+export function microgravityGain(h: Hull, W: number, L: number, storeys: { elevation: number; clearHeight: number; width: number; length: number }[]) {
+  const floorOnly = hullVolume(h, W, L, storeys, false), zeroG = hullVolume(h, W, L, storeys, true);
+  return { floorOnly, zeroG, gainPct: floorOnly > 0 ? Math.round(((zeroG - floorOnly) / floorOnly) * 100) : 0 };
+}

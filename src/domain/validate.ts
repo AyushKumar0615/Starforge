@@ -83,7 +83,9 @@ export function scenarioProblems(v: unknown): string[] {
       && (x.axisHeight === undefined || inRange(x.axisHeight, 0, LIMITS.clearHeight))
       && (x.modules === undefined || (Number.isInteger(x.modules) && inRange(x.modules, L.modules[0], L.modules[1])))
       && (x.hatchWidth === undefined || inRange(x.hatchWidth, L.hatch[0], L.hatch[1]))
-      && (x.wallHeight === undefined || inRange(x.wallHeight, L.wall[0], L.wall[1]));
+      && (x.wallHeight === undefined || inRange(x.wallHeight, L.wall[0], L.wall[1]))
+      && (x.topDiameter === undefined || inRange(x.topDiameter, 0.3, L.diameter[1]))
+      && (x.microgravity === undefined || typeof x.microgravity === "boolean");
     if (!ok) p.push(`hull must be one of ${HULL_KINDS.join(", ")} with a diameter of ${L.diameter[0]}–${L.diameter[1]} m`);
     // A horizontal tube (cylinder / segmented modules) lies on a flat rectangular deck; a round plan is a vertical
     // cylinder footprint, which only dome and inflatable shells sit on.
