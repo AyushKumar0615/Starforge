@@ -66,7 +66,13 @@ import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
 import { EvidencePanel } from "./components/EvidencePanel";
 import { SitePanel } from "./components/SitePanel";
+import { IsruPanel } from "./components/IsruPanel";
+import { DustPanel } from "./components/DustPanel";
 import { DiagnosisPanel } from "./components/DiagnosisPanel";
+import { ShieldingPanel } from "./components/ShieldingPanel";
+import { WorkloadPanel } from "./components/WorkloadPanel";
+import { MaintenancePanel } from "./components/MaintenancePanel";
+import { CommsPanel } from "./components/CommsPanel";
 import { ReliabilityPanel } from "./components/ReliabilityPanel";
 import { projectFootprint, sceneHeightFn, useSite } from "./planet/useSite";
 import { useEvidence } from "./science/useEvidence";
@@ -748,7 +754,7 @@ export function App() {
         {tab === "safety" && engineering && <ErrorBoundary label="Safety analysis" resetKey={json}><SafetyPanel engineering={engineering} project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor}
           result={result?.audit ?? null} stale={stale} running={auditing} onRun={runAudit} onFinding={showFinding} onEmergency={() => goWorkspace("emergency")}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))}
-          extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /></>} /></ErrorBoundary>}
+          extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /><ShieldingPanel project={projectSource.current} environment={env.surroundings} onLocate={stableSelect} /></>} /></ErrorBoundary>}
         {/* Mounted on the first visit, then kept (hidden), so a running drill survives switching workspaces. */}
         {(emergencySeen.current ||= tab === "emergency") && <EmergencyPanel hidden={tab !== "emergency"} project={projectSource.current} moduleId={moduleId} selectedId={selectedId} comparison={comparison}
           onCompare={runEmergency} onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
@@ -760,6 +766,8 @@ export function App() {
         </ErrorBoundary>
         <ErrorBoundary label="Life support simulation" hidden={tab !== "life"}><LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} /></ErrorBoundary>
         {tab === "life" && <ErrorBoundary label="Fault diagnosis" resetKey={json}><DiagnosisPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "life" && <ErrorBoundary label="Lunar dust" resetKey={json}><DustPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "life" && <ErrorBoundary label="Local resources" resetKey={json}><IsruPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
         <ReportsPanel hidden={tab !== "reports"} missions={mission.missions} onGo={(w) => goWorkspace(w)} input={{
           project, environment: DESTINATION_LABEL[env.surroundings], audit: result ? { result: result.audit, stale } : null,
           emergency: emergencyResult?.json === json ? { label: EVENTS[emergencyResult.event.kind], comparison: emergencyResult.comparison } : null,
@@ -768,6 +776,9 @@ export function App() {
         }} />
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
         {tab === "mission" && <ErrorBoundary label="Mission reliability" resetKey={json}><ReliabilityPanel project={projectSource.current} destination={env.surroundings} /></ErrorBoundary>}
+        {tab === "mission" && <ErrorBoundary label="Communication delay" resetKey={json}><CommsPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
+        {tab === "mission" && <ErrorBoundary label="Maintenance strategy" resetKey={json}><MaintenancePanel project={projectSource.current} /></ErrorBoundary>}
+        {tab === "mission" && <ErrorBoundary label="Crew workload" resetKey={json}><WorkloadPanel project={projectSource.current} environment={env.surroundings} /></ErrorBoundary>}
         <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel project={project} layoutId={project.id} hidden={tab !== "audit"} volume={tab === "audit" && <VolumeBreakdown scenario={project} moduleId={moduleId} />} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} /></ErrorBoundary>
         {tab === "site" && <ErrorBoundary label="Lunar site" resetKey={json}><SitePanel site={site} project={projectSource.current} onPlace={(p) => { site.setPlacement(p); changeEnv({ surroundings: "lunar" }); setViewMode("3d"); setOpened3d(true); }} /></ErrorBoundary>}
         {tab === "audit" && evidence && <ErrorBoundary label="Evidence panel" resetKey={json}><EvidencePanel rows={evidence.rows} runNote={evidence.runNote} /></ErrorBoundary>}

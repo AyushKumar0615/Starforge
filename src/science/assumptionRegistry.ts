@@ -3,6 +3,7 @@ import { CREW_RESPONSE_S, FIRE, HUGGETT_J_PER_KG_O2 } from "../domain/hazards";
 import { MISSION } from "../mission/mission";
 import { PHYS } from "../sim/atmosphere";
 import { ENVIRONMENTS, LS } from "../sim/lifeSupport";
+import { SHIELD } from "../shielding/shielding";
 
 // ASSUMPTION REGISTRY (M24, pure). Every model constant that drives a result, with where it comes from and an
 // uncertainty range. Values are READ from the live constants (never copied), so this list cannot drift from the
@@ -75,6 +76,14 @@ export function assumptionRegistry(): Assumption[] {
       range: [30, 365], rangeSource: TEAM_BAND, usedBy: "Mission random failures" },
     { id: "ops.food", label: "Food per crew member", value: MISSION.ops.foodPerCrewKgDay, unit: "kg/crew-day", kind: "prototype", source: "Team value.",
       range: band(MISSION.ops.foodPerCrewKgDay, 0.8, 1.2), rangeSource: TEAM_BAND, usedBy: "Mission logistics" },
+    { id: "rad.hull", label: "Hull areal density", value: SHIELD.hullGcm2, unit: "g/cm²", kind: "prototype", source: "Team value (shell + MMOD + outfitting).",
+      range: [5, 20], rangeSource: TEAM_BAND, usedBy: "Radiation shielding (M27a)" },
+    { id: "rad.regolith", label: "Regolith bulk density", value: SHIELD.regolithGcm3, unit: "g/cm³", kind: "literature", source: "Lunar Sourcebook (Carrier et al. 1991), top ~30 cm.",
+      range: [1.3, 1.8], rangeSource: "Lunar Sourcebook depth profile.", usedBy: "Radiation shielding cover" },
+    { id: "rad.marsAtmos", label: "Mars atmosphere overhead", value: SHIELD.marsAtmosGcm2, unit: "g/cm²", kind: "literature", source: "Hassler et al. 2014 (MSL RAD, Gale crater).",
+      range: [15, 25], rangeSource: "Varies with season and site elevation.", usedBy: "Radiation shielding on Mars" },
+    { id: "rad.shelter", label: "Storm shelter target", value: SHIELD.shelterTargetGcm2, unit: "g/cm²", kind: "prototype", source: "Team value; not a NASA limit.",
+      range: [10, 40], rangeSource: TEAM_BAND, usedBy: "Radiation shielding" },
   ];
 }
 
