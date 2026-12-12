@@ -532,8 +532,8 @@ export function App() {
         <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div></div></div>
         <nav className="ws-nav" aria-label="Workspaces">
           {WORKSPACES.map((w) => (
-            <button key={w.id} aria-current={workspace === w.id ? "page" : undefined} title={w.hint} onClick={() => goWorkspace(w.id)}>
-              <span className="ws-long">{w.label}</span><span className="ws-short" aria-hidden>{w.short}</span>
+            <button key={w.id} aria-current={workspace === w.id ? "page" : undefined} aria-label={w.label} title={`${w.label}: ${w.hint}`} onClick={() => goWorkspace(w.id)}>
+              {w.short}
               {w.id === "safety" && safetyAlert && <span className="ws-alert" role="img" aria-label="needs attention" />}
             </button>
           ))}
@@ -555,7 +555,7 @@ export function App() {
           </details>
           <button className="btn ghost lib-btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
-          <button className="btn primary" onClick={runAudit} aria-busy={auditing} title="Check the layout and score it out of 100">{auditing ? "Auditing…" : <><span className="audit-long">Run habitat audit</span><span className="audit-short" hidden>Run audit</span></>}</button>
+          <button className="btn primary" onClick={runAudit} aria-busy={auditing} title="Check the layout and score it out of 100">{auditing ? "Auditing…" : "Run audit"}</button>
         </div>
       </header>
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}

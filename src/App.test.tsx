@@ -51,7 +51,7 @@ describe("Life support tab (M12, server-rendered)", () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/<span class="ws-long">Safety &amp; Simulation<\/span>/);
+    expect(html).toMatch(/aria-label="Safety &amp; Simulation"[^>]*>Safety</);
     expect(html).toMatch(/<section[^>]*ls-panel[^>]*hidden=""[^>]*aria-label="Life support"/);
   });
   it("the dashboard shows the model's readings, thresholds, systems and the not-certified note", async () => {
@@ -182,7 +182,7 @@ describe("Design Intelligence (server-rendered)", () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/<button title="Generate and compare candidate designs"><span class="ws-long">Design Intelligence<\/span>/);
+    expect(html).toMatch(/<button aria-label="Design Intelligence" title="Design Intelligence: Generate and compare candidate designs">Intelligence</);
     expect(html).toMatch(/<li class="now"><b>1<\/b>Define mission<\/li>/); // three-stage workflow
     expect(html).toMatch(/<aside class="panel right di" hidden=""[^>]*aria-label="Design Intelligence"/);
     expect(html).toMatch(/Generate candidate designs/);
@@ -200,11 +200,11 @@ describe("UI simplification: workspaces and progressive disclosure (server-rende
   it("one navigation lists the five workspaces in order and marks the active one", async () => {
     const html = await render();
     const nav = html.match(/<nav class="ws-nav" aria-label="Workspaces">([\s\S]*?)<\/nav>/)?.[1] ?? "";
-    const labels = [...nav.matchAll(/<span class="ws-long">([^<]+)<\/span>/g)].map((m) => m[1]);
+    const labels = [...nav.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
     expect(labels).toEqual(["Mission Control", "Habitat Designer", "Design Intelligence", "Digital Twin", "Safety &amp; Simulation"]);
     // Before the mount effect switches to Mission Control, the server render shows the designer.
     expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(nav).toMatch(/aria-current="page"[^>]*><span class="ws-long">Habitat Designer/);
+    expect(nav).toMatch(/aria-current="page" aria-label="Habitat Designer"/);
     expect(html).toMatch(/data-workspace="designer"/);
   });
 
@@ -240,7 +240,7 @@ describe("UI simplification: workspaces and progressive disclosure (server-rende
     expect(menu).toMatch(/Load demo/);
     expect(menu).toMatch(/Layouts…/);
     expect(html).toMatch(/<button class="btn" disabled="">Save<\/button>|<button class="btn">Save<\/button>/);
-    expect(html).toMatch(/Run habitat audit/);
+    expect(html).toMatch(/>Run audit<\/button>/);
   });
 
   it("the plan legend and reachability moved to a status bar under the canvas", async () => {
