@@ -1,14 +1,51 @@
 import { ASSUMPTIONS } from "../domain/assumptions";
 import type { AuditResult, Finding } from "../domain/types";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Category } from "../domain/types";
 
-type Props = { hidden?: boolean; routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
+type Props = { hidden?: boolean; routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; layoutId?: string; zoneName?: (id: string) => string };
+
+// P2: why each kind of problem matters (plain-language context for the rule's own message and evidence).
+export const WHY: Record<Category, string> = {
+  geometry: "Rooms that overlap or leave the hull cannot be built as drawn, and every other check assumes rooms are where the plan puts them.",
+  space: "Floor area and volume per crew member drive long-duration habitability: crowding, privacy, and room for the mission's supplies.",
+  adjacency: "Some rooms should not share a wall: a galley next to hygiene or medical raises contamination and hygiene risks.",
+  noise: "Exercise machines are loud and vibrate; next to sleep, work or medical rooms they disturb rest and focused work.",
+  egress: "In a fire, toxic release or depressurisation every crew member must reach an exit quickly. Blocked, narrow or missing routes slow or prevent evacuation.",
+  structure: "Storeys, stairs and shafts that do not line up cannot be built, and they can break the escape path between decks.",
+};
+// Where to act on a finding in the app.
+const NEXT: Partial<Record<Category, string>> = {
+  geometry: "Optimize tab → Safety repairs proposes a specific move for this, with a before/after check.",
+  egress: "Optimize tab → Safety repairs proposes a move; in the 3D view, ⚠ Emergency drill shows the crew walking the routes.",
+  noise: "Optimize tab suggests a swap or move that adds separation, with measured before/after values.",
+  adjacency: "Optimize tab suggests a swap or move that separates the pair, with measured before/after values.",
+};
+
+type Snapshot = { at: string; result: AuditResult };
+
+// P2: compare the current audit with a pinned baseline (by finding id, which is rule + affected rooms).
+export function compareAudits(before: AuditResult, after: AuditResult) {
+  const ids = new Set(after.findings.map((f) => f.id)), was = new Set(before.findings.map((f) => f.id));
+  return {
+    score: [before.score, after.score] as const,
+    status: [before.overallStatus, after.overallStatus] as const,
+    categories: after.scoreBreakdown.map((b) => ({ label: b.label, before: before.scoreBreakdown.find((x) => x.category === b.category)?.score ?? 0, after: b.score, max: b.maxScore })).filter((c) => c.max > 0),
+    resolved: before.findings.filter((f) => !ids.has(f.id)),
+    added: after.findings.filter((f) => !was.has(f.id)),
+    reach: [before.metrics.reachableZoneCount, after.metrics.reachableZoneCount, after.metrics.totalZoneCount] as const,
+  };
+}
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, activeFindingId }: Props) {
+export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, activeFindingId, layoutId, zoneName }: Props) {
+  // The first audit of a layout becomes the baseline automatically; "Set as baseline" moves it.
+  const [base, setBase] = useState<Snapshot | null>(null);
+  useEffect(() => setBase(null), [layoutId]);
+  useEffect(() => { if (result && !base) setBase({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), result }); }, [result, base]);
   if (!result)
     return (
       <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
@@ -41,6 +78,9 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
         </div>
         <div className="score"><span className="score-num">{result.score}</span><span className="score-max">/100</span></div>
       </div>
+
+      {base && base.result !== result && <Compare base={base} result={result} onPin={() => setBase({ at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), result })} />}
+      {base && base.result === result && <p className="hint compare-hint">This audit is the comparison baseline. Edit the layout (or apply an optimizer suggestion) and re-run the audit to see a before/after comparison.</p>}
 
       <section>
         <h3>Score breakdown</h3>
@@ -78,6 +118,14 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
                     <p>{f.message}</p>
                     <p className="rec">→ {f.recommendation}</p>
                   </button>
+                  {activeFindingId === f.id && (
+                    <div className="finding-why">
+                      <p><b>Why it matters:</b> {WHY[f.category]}</p>
+                      {f.affectedZoneIds.length > 0 && zoneName && <p><b>Rooms:</b> {f.affectedZoneIds.map(zoneName).join(", ")}</p>}
+                      {f.evidence && Object.keys(f.evidence).length > 0 && <dl className="evidence">{Object.entries(f.evidence).map(([k, v]) => <div key={k}><dt>{k.replace(/([A-Z])/g, " $1").toLowerCase()}</dt><dd className="mono">{String(v)}</dd></div>)}</dl>}
+                      {NEXT[f.category] && <p className="hint">{NEXT[f.category]}</p>}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -104,4 +152,28 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
   );
 }
 
-const Disclaimer = () => <p className="disclaimer">ORBITAL is a hackathon prototype. Thresholds are team-chosen assumptions, not NASA/ESA or flight-safety standards. A score is not proof of real-world safety.</p>;
+const Disclaimer = () => <p className="disclaimer">HABITERRA is a hackathon prototype. Thresholds are team-chosen assumptions, not NASA/ESA or flight-safety standards. A score is not proof of real-world safety.</p>;
+
+function Compare({ base, result, onPin }: { base: Snapshot; result: AuditResult; onPin: () => void }) {
+  const c = compareAudits(base.result, result);
+  const d = c.score[1] - c.score[0];
+  return (
+    <section className="compare" aria-label="Before and after audit comparison">
+      <h3>Before → after <small className="hint">(baseline from {base.at})</small></h3>
+      <div className="compare-head">
+        <span className={`status-badge small ${c.status[0]}`}>{STATUS_TEXT[c.status[0]]} {c.score[0]}</span>
+        <span aria-hidden>→</span>
+        <span className={`status-badge small ${c.status[1]}`}>{STATUS_TEXT[c.status[1]]} {c.score[1]}</span>
+        <b className={d > 0 ? "delta-good" : d < 0 ? "delta-bad" : ""}>{d > 0 ? "+" : ""}{d}</b>
+      </div>
+      <table className="compare-table"><tbody>
+        {c.categories.filter((x) => x.before !== x.after).map((x) => <tr key={x.label}><th scope="row">{x.label}</th><td className="mono">{x.before}</td><td aria-hidden>→</td><td className={`mono ${x.after > x.before ? "delta-good" : "delta-bad"}`}>{x.after}/{x.max}</td></tr>)}
+        {c.reach[0] !== c.reach[1] && <tr><th scope="row">Rooms with an exit route</th><td className="mono">{c.reach[0]}</td><td aria-hidden>→</td><td className={`mono ${c.reach[1] > c.reach[0] ? "delta-good" : "delta-bad"}`}>{c.reach[1]}/{c.reach[2]}</td></tr>}
+      </tbody></table>
+      {c.resolved.length > 0 && <><h4>Resolved ({c.resolved.length})</h4><ul className="compare-list good">{c.resolved.map((f) => <li key={f.id}>✓ {f.ruleId} {f.title}</li>)}</ul></>}
+      {c.added.length > 0 && <><h4>New ({c.added.length})</h4><ul className="compare-list bad">{c.added.map((f) => <li key={f.id}>✕ {f.ruleId} {f.title}</li>)}</ul></>}
+      {!c.resolved.length && !c.added.length && d === 0 && <p className="hint">Same findings as the baseline.</p>}
+      <button className="btn small" onClick={onPin}>Set this audit as the new baseline</button>
+    </section>
+  );
+}

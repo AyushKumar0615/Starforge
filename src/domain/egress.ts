@@ -1,6 +1,7 @@
 import { blocksDoor, contains, emergencyExit, radialAngle } from "./envelope";
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
 import { distance, round } from "./geometry";
+import { hullBlocksCell } from "./hull";
 import type { Door, Exit, HabitatScenario, HabitatZone, Point, Rect, Route, Side } from "./types";
 
 // EVACUATION ROUTE MODEL (prototype; every number comes from assumptions.ts)
@@ -143,6 +144,11 @@ export function buildGrid(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, bloc
     const i0 = Math.max(0, Math.floor(r.x / st + EPS)), i1 = Math.min(nx - 1, Math.ceil((r.x + r.width) / st - EPS) - 1);
     const j0 = Math.max(0, Math.floor(r.y / st + EPS)), j1 = Math.min(ny - 1, Math.ceil((r.y + r.length) / st - EPS) - 1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) free[j * nx + i] = 0;
+  }
+  // Curved hull (optional): floor outside a round shell and module bulkheads (except their hatches) are closed.
+  if (s.hull) {
+    const keep = s.exits.map((e) => exitClearance(e, W, L, a));
+    for (let k = 0; k < N; k++) if (free[k] && hullBlocksCell(s.hull, W, L, { x: (k % nx) * st, y: Math.floor(k / nx) * st, width: st, length: st }, keep)) free[k] = 0;
   }
   // Wide cells: covered by a fully free b × b block (b cells = minPassageWidth).
   const b = Math.max(1, Math.round(a.minPassageWidth / st));

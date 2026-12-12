@@ -88,6 +88,7 @@ export function storeyOptions(s: HabitatScenario, i: number, fs: FloorInfo[]): S
     roofCover: up && Math.abs(up.elevation - HULL.slab - (f.elevation + hullHeight)) < 1e-6 ? [{ x: -T, y: -T, width: up.width + 2 * T, length: up.length + 2 * T }] : [],
     hullHeight,
     spawnNear: landing?.rect,
+    ...(s.hull ? { hull: s.hull, elevation: f.elevation } : {}),
   };
 }
 

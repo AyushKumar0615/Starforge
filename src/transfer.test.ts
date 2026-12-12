@@ -18,8 +18,8 @@ describe("export", () => {
     expect(JSON.parse(text)).toMatchObject({ format: "orbital-layouts", schemaVersion: 1, exportedAt: T });
   });
   it("names files", () => {
-    expect(exportFileName([{ ...a(), name: "Lunar / Outpost #2!" }], new Date(T))).toBe("orbital-lunar-outpost-2-2026-01-01.json");
-    expect(exportFileName([a(), b()], new Date(T))).toBe("orbital-layouts-2026-01-01.json");
+    expect(exportFileName([{ ...a(), name: "Lunar / Outpost #2!" }], new Date(T))).toBe("habiterra-lunar-outpost-2-2026-01-01.json");
+    expect(exportFileName([a(), b()], new Date(T))).toBe("habiterra-layouts-2026-01-01.json");
   });
 });
 
@@ -68,8 +68,8 @@ describe("import", () => {
 
   it("rejects malformed and foreign files", () => {
     expect(err("{not json")).toMatch(/not valid JSON/);
-    expect(err("[]")).toMatch(/not an ORBITAL layout file/);
-    expect(err(JSON.stringify({ schemaVersion: 1, scenarios: [a()] }))).toMatch(/not an ORBITAL/);
+    expect(err("[]")).toMatch(/not a HABITERRA layout file/);
+    expect(err(JSON.stringify({ schemaVersion: 1, scenarios: [a()] }))).toMatch(/not a HABITERRA/);
     expect(err(file([]))).toMatch(/no layouts/);
   });
 

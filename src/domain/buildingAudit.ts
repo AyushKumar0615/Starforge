@@ -8,6 +8,7 @@ import { audit, overallStatus, scoreFindings } from "./audit";
 import { allZones, floorScenario, floorsOf, GROUND_ID, validateBuilding } from "./building";
 import { analyseBuildingEgress, type BuildingEgress } from "./buildingEgress";
 import { round } from "./geometry";
+import { hullFindings, hullVolume } from "./hull";
 import type { AuditResult, Finding, HabitatScenario } from "./types";
 
 // AUDIT OF A WHOLE BUILDING (M9). A single-floor layout is audited exactly as before (audit()).
@@ -28,8 +29,10 @@ function auditGeometry(s: HabitatScenario, a: Assumptions, now: Date, be?: Build
   const eg = be ?? analyseBuildingEgress(s, a);
   const fs = floorsOf(s);
   const findings: Finding[] = [];
-  const volume = storeyVolumes(s).reduce((t, f) => t + f.accessible, 0);
-  const floorArea = storeyVolumes(s).reduce((t, f) => t + f.area, 0);
+  const sv = storeyVolumes(s);
+  // Curved hull: usable volume under the shell (minus crew-excluded rooms); otherwise the footprint volume.
+  const volume = s.hull ? Math.max(0, hullVolume(s.hull, s.habitat.width, s.habitat.length, fs) - sv.reduce((t, f) => t + f.excluded, 0)) : sv.reduce((t, f) => t + f.accessible, 0);
+  const floorArea = sv.reduce((t, f) => t + f.area, 0);
 
   // Space rules for the building: all rooms, total volume.
   const merged: HabitatScenario = { ...s, zones: allZones(s) };
@@ -46,6 +49,7 @@ function auditGeometry(s: HabitatScenario, a: Assumptions, now: Date, be?: Build
   if (ev.groupEstimateS !== null && ev.groupEstimateS > a.evacuationTarget)
     findings.push({ id: "EGR-06:building", ruleId: "EGR-06", severity: "warning", category: "egress", title: "Estimated group evacuation time above target", message: `Indicative estimate for the whole building: ${a.responseTime} s response + ${ev.longestTimeS} s longest route (including stairs/ladders as equivalent walking distance) + (${s.crewSize} − 1) × ${a.exitHeadway} s exit queue = ${ev.groupEstimateS} s. The prototype target is ${a.evacuationTarget} s.`, recommendation: "Shorten the longest route: add or move a staircase closer to distant rooms, or move those rooms nearer the stairs.", affectedZoneIds: [], evidence: { groupEstimateS: ev.groupEstimateS, targetS: a.evacuationTarget } });
   findings.push(...validateBuilding(s, a));
+  if (s.hull) findings.push(...hullFindings(s, fs.map((f) => ({ ...f, zones: floorScenario(s, f.id).zones })), a));
 
   return {
     overallStatus: overallStatus(findings),

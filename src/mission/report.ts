@@ -50,7 +50,7 @@ const num = (v: number | null, u = "") => (v === null ? "n/a" : `${v}${u}`);
 export function reportMarkdown(r: Report): string {
   const L: string[] = [
     `# Mission report: ${r.name}`, "",
-    "Simulated prototype mission (ORBITAL). All values come from a simplified model with prototype assumptions; crew health is a simulated exposure score, not a medical model. Not a certified analysis.", "",
+    "Simulated prototype mission (HABITERRA). All values come from a simplified model with prototype assumptions; crew health is a simulated exposure score, not a medical model. Not a certified analysis.", "",
     `- Model: ${r.model} · ${r.destination} · ${r.crew} crew · ${r.durationDays} days · scenario: ${r.scenario} · seed ${r.seed}`,
     `- Outcome: **${r.outcome}** at ${r.elapsed} (${r.opsHours} h of habitat operations)`,
     `- Objectives met: ${r.objectivesMet}/${r.objectives.length}`, "",

@@ -8,7 +8,7 @@ Target duration: 3–4 minutes. Use a prepared scenario and rehearse the complet
 
 ## 2. Product (20 seconds)
 
-“ORBITAL is an interactive habitat layout designer. It lets a planner configure a mission, arrange habitat zones, and immediately inspect layout issues with explainable checks.”
+“HABITERRA is an intelligent space habitat design and engineering platform. It lets a planner configure a mission, arrange habitat zones, and immediately inspect layout issues with explainable checks.”
 
 ## 3. Live workflow (90–120 seconds)
 
@@ -29,7 +29,7 @@ Target duration: 3–4 minutes. Use a prepared scenario and rehearse the complet
 
 ## 5. Close (15 seconds)
 
-“ORBITAL turns habitat planning from a static drawing into an interactive, measurable design-review workflow.”
+“HABITERRA turns habitat planning from a static drawing into an interactive, measurable design-review workflow.”
 
 ## Demo checklist
 

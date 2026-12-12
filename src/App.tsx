@@ -18,7 +18,8 @@ import { ResultsPanel } from "./components/ResultsPanel";
 import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
-import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
+import { GuideDialog, guideSeen, markGuideSeen, type GuideAction } from "./components/GuideDialog";
+import { allZones, connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
 import { AuditClient } from "./audit/auditClient";
 import { LifeSupportPanel } from "./components/LifeSupportPanel";
 import { useLifeSupport } from "./sim/useLifeSupport";
@@ -79,13 +80,18 @@ export function App() {
   const [redoStack, setRedoStack] = useState<FloorUndo[]>([]);
   const [tab, setTab] = useState<"audit" | "safety" | "optimize" | "life" | "mission">("audit");
   // M12: one environment (surroundings, local time) shared by the 3D view and the life-support simulation.
-  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "orbit", hour: 12 });
+  const [env, setEnv] = useState<{ surroundings: Surroundings; hour: number }>({ surroundings: "lunar", hour: 12 });
   const [preview, setPreview] = useState<PreviewData | null>(null);
-  // 2D is the editor and the default; the 3D view is read-only and mounted the first time it is opened.
-  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
-  const [opened3d, setOpened3d] = useState(false);
+  // The interactive 3D habitat is the default view; the 2D plan is the editor, one click away.
+  // Both views render the same layout data, so edits in 2D and room selection in 3D stay in sync.
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
+  const [opened3d, setOpened3d] = useState(true);
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(project));
+  // First-run "Start here" guide: opened after mount (never in server rendering), once per browser.
+  const [guideOpen, setGuideOpen] = useState(false);
+  useEffect(() => { if (!guideSeen()) setGuideOpen(true); }, []);
+  const closeGuide = useCallback(() => { markGuideSeen(); setGuideOpen(false); }, []);
 
   const [engineeringRequest, requestEngineering] = useState(0);
   const [drillOverlay, setDrillOverlay] = useState<DrillOverlay | null>(null);
@@ -160,10 +166,13 @@ export function App() {
     const at = json, s = project;
     auditClient.current ??= new AuditClient();
     setAuditing(true);
+    setTab("audit");
     auditClient.current.run(s).then((o) => {
       if (o.kind === "superseded") return;
       setAuditing(false);
       setResult({ audit: o.result, json: at });
+      // The score sits below the route table; bring it into view so the result of the click is visible.
+      setTimeout(() => document.querySelector('[aria-labelledby="tab-audit"] .status-card')?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
       if (o.fallbackReason) setNotice(`Audit ran on the main thread (${o.fallbackReason}).`);
     });
   };
@@ -334,20 +343,49 @@ export function App() {
     { title: "Pressure envelope", text: `${fmt(read("pressure")?.value)} kPa · cabin`, status: read("pressure")?.status },
   ];
 
+  const onGuideAction = (a: GuideAction) => {
+    closeGuide();
+    if (a === "explore") { setViewMode("3d"); setOpened3d(true); return; } // keeps Mission Control if it is open
+    setConsoleView(false);
+    if (a === "edit2d") { setViewMode("2d"); return; }
+    setViewMode("3d"); setOpened3d(true);
+    if (a === "audit") runAudit();
+    else if (a === "optimize") { setTab("optimize"); setPreview(null); }
+    else if (a === "drill") setTab("safety"); // the one emergency drill lives in the Safety tab
+  };
+  // The 3D evacuation walk-through (crew agents, blocked exits/stairs, what-if exit) sits in the 3D toolbar;
+  // the Safety drill opens it with this, pressing the toolbar button once the (lazy) 3D view is ready.
+  const openWalkthrough = () => {
+    setConsoleView(false); setViewMode("3d"); setOpened3d(true);
+    let tries = 0;
+    const press = () => {
+      const b = [...document.querySelectorAll<HTMLButtonElement>(".evac-btn")].find((x) => x.offsetParent !== null);
+      if (b) { if (b.getAttribute("aria-pressed") !== "true") b.click(); } else if (++tries < 40) setTimeout(press, 150);
+    };
+    setTimeout(press, 50);
+  };
+  const TAB_HELP = {
+    audit: "Safety check: exit routes for every room, then a scored audit of the whole layout.",
+    safety: "Structure, pressure and module checks, plus the emergency drill: fire, pressure leak or power failure, and who gets out.",
+    optimize: "Suggested layout changes with measured before/after values. Nothing changes until you press Apply.",
+    life: "Air, water and power for the crew over time. Press Run to start the simulation.",
+    mission: "Fly a full simulated mission with a copy of this layout, including an emergency you choose.",
+  } as const;
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
       {(["audit", "safety", "optimize", "life", "mission"] as const).map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1}>{t === "audit" ? "Audit & routes" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life support${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
+          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{t === "audit" ? "Audit & routes" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life support${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
       ))}
     </div>
   );
+  const tabIntro = <p className="tab-intro">{TAB_HELP[tab]}</p>;
 
   return (
     <div className={`app${consoleView ? " mission-console" : ""}`}>
       <header className="topbar">
-        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">ORBITAL</div><div className="brand-sub">Habitat Layout Creator</div></div></div>
+        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div><div className="brand-sub">Designing Humanity Beyond Earth</div></div></div>
         <div className="current">
           <span className="current-name">{project.name || "Untitled"}</span>
           <span className={`save-state ${dirty ? "dirty" : ""}`}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</span>
@@ -357,6 +395,7 @@ export function App() {
           <button className={`btn${!consoleView ? " active" : ""}`} aria-pressed={!consoleView} onClick={() => { setConsoleView(false); setViewMode("2d"); }}>Habitat Editor</button>
         </nav>
         <div className="actions">
+          <button className="btn ghost guide-btn" onClick={() => setGuideOpen(true)} title="Quick tour and plain-language glossary">? Guide</button>
           <button className="btn ghost" onClick={() => replaceScenario(blankScenario())}>New</button>
           <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Replace the canvas with the demo layout (contains intentional issues)">Load demo</button>
           <button className="btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
@@ -368,7 +407,7 @@ export function App() {
 
       <main className={`workspace${consoleView ? " mc-workspace" : ""}`}>
         <div className="mc-editor-slot" hidden={consoleView}>
-        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} />
+        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} selectedId={selectedId} onRectChange={setRect} onDelete={deleteZone} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined}  onLoadExample={(x) => { replaceScenario(x); }} />
         </div>
         <section className="stage" aria-label={consoleView ? "Digital twin" : "Habitat editor"}>
           {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={(on) => { setCoverageOverlay(on); if (on) requestEngineering((n) => n + 1); }}
@@ -377,7 +416,7 @@ export function App() {
           <div className="stage-bar">
             <div className="view-toggle" role="group" aria-label="View">
               {(["2d", "3d"] as const).map((v) => (
-                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D view"}</button>
+                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan editor" : "3D habitat"}</button>
               ))}
             </div>
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
@@ -394,10 +433,10 @@ export function App() {
               )}
               <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})…` : "+ Floors…"}</button>
             </div>
-            <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>
-            <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show egress routes</label>
-            <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>
-            <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} zones reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
+            {viewMode === "2d" && <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>}
+            <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show exit routes</label>
+            {viewMode === "2d" && <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>}
+            <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} rooms reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
           </div>
           <div className="canvas-wrap">
             {viewMode === "2d" && view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
@@ -437,6 +476,7 @@ export function App() {
         </section>
         <div className="right-col" hidden={consoleView}>
         {tabBar}
+        {tabIntro}
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
         {multi && !project.modules?.length ? (
@@ -453,13 +493,13 @@ export function App() {
         )}
         {tab === "safety" && <SafetyPanel project={projectSource.current} view={view} moduleId={moduleId} floorId={activeFloor} selectedId={selectedId}
           result={result?.audit ?? null} stale={stale} running={auditing} comparison={comparison} onRun={runAudit} onCompare={runEmergency}
-          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }}
+          onDrillOverlay={setDrillOverlay} onLocateRoom={stableSelect} onShow3D={() => { requestEngineering((n) => n + 1); setViewMode("3d"); setOpened3d(true); }} onWalkthrough={openWalkthrough}
           onClearComparison={() => setEmergencyResult(null)} onFinding={showFinding}
           onSupports={(supports) => updateView((current) => ({ ...current, habitat: { ...current.habitat, supports } }))} />}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
         <MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
-        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
+        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} />
         </div>
         {consoleView && <MissionControl project={projectSource.current} audit={!stale ? result?.audit : null} auditing={auditing} readings={consoleReadings}
           mission={consoleMission} rooms={missionRooms} sandbox={ls} outlook={consoleMission ? mission.outlook : null} outlookAt={mission.outlookInfo?.at} env={controlEnv} running={consoleMission ? mission.running : ls.running}
@@ -468,6 +508,7 @@ export function App() {
           onNavigate={navigate} onSelectModule={chooseModule} onFinding={(finding) => { navigate("safety"); showFinding(finding); }} />}
       </main>
 
+      <GuideDialog open={guideOpen} onClose={closeGuide} onAction={onGuideAction} />
       <FloorsDialog open={floorsOpen} onClose={() => setFloorsOpen(false)} scenario={scenario} egress={building} floorId={activeFloor}
         onChange={(s) => { setScenario(s); setPreview(null); }} onGoTo={(id) => { setFloorId(id); setSelectedId(null); }}
         onLoadDemo={() => { if (replaceScenario(demoBuilding())) setFloorsOpen(false); }} />
