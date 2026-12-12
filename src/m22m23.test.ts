@@ -10,7 +10,7 @@ import type { HabitatScenario } from "./domain/types";
 import { commitMissions, loadMissions, MISSION_KEY } from "./mission/missionStore";
 import { createMission } from "./mission/mission";
 import { mergeById } from "./persist/merge";
-import { auditReportHtml, auditReportMarkdown, buildAuditReport, builtInThresholds, checkReport, fingerprint, floorPlanSvg, REPORT_FORMAT } from "./report/auditReport";
+import { auditReportHtml, auditReportMarkdown, buildAuditReport, builtInThresholds, checkReport, fingerprint, floorPlanSvg, layoutFingerprint, REPORT_FORMAT } from "./report/auditReport";
 import { reportFileName } from "./report/output";
 import { BACKUP_KEY, commitLayouts, loadLayouts, SCHEMA_VERSION, STORAGE_KEY, V1_BACKUP_KEY } from "./storage";
 import { exportJson, parseImport } from "./transfer";
@@ -197,7 +197,7 @@ describe("M22 audit report", () => {
     const r = buildAuditReport(base);
     expect(r.format).toBe(REPORT_FORMAT);
     expect(r.appVersion).toBe("0.1.0+test");
-    expect(r.fingerprint).toBe(fingerprint(json));
+    expect(r.fingerprint).toBe(layoutFingerprint(json));
     expect(r.fingerprint).toMatch(/^[0-9a-f]{16}$/);
     expect(r.stale).toBe(false);
     expect(r.thresholds.id).toBe("builtin");
@@ -214,6 +214,16 @@ describe("M22 audit report", () => {
     // errors first
     const firstWarning = r.hazards.findIndex((h) => h.severity !== "error");
     expect(r.hazards.slice(firstWarning).some((h) => h.severity === "error")).toBe(false);
+  });
+  it("a report still matches its layout after Save stamps a new updatedAt; older full-JSON reports still match", () => {
+    const md = auditReportMarkdown(buildAuditReport(base));
+    const resaved = JSON.stringify({ ...s, updatedAt: "2030-01-01T00:00:00.000Z" });
+    expect(buildAuditReport({ ...base, currentJson: resaved }).stale).toBe(false);
+    expect(checkReport(md, { json: resaved, name: s.name }, [])).toMatchObject({ matches: "current" });
+    expect(checkReport(md, { json: "{}", name: "x" }, [{ id: s.id, name: s.name, json: resaved }])).toMatchObject({ matches: "saved" });
+    const legacy = md.replace(/`[0-9a-f]{16}`/g, "`" + fingerprint(json) + "`");
+    expect(checkReport(legacy, { json, name: s.name }, [])).toMatchObject({ matches: "current" });
+    expect(checkReport(md, { json: JSON.stringify({ ...s, crewSize: s.crewSize + 1 }), name: s.name }, [{ id: s.id, name: s.name, json: JSON.stringify({ ...s, crewSize: 9 }) }])).toMatchObject({ matches: "none" });
   });
   it("marks a report made from an out-of-date audit as STALE in both formats", () => {
     const r = buildAuditReport({ ...base, currentJson: JSON.stringify({ ...s, crewSize: s.crewSize + 1 }) });

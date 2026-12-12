@@ -85,6 +85,16 @@ export function fingerprint(text: string): string {
   return h.toString(16).padStart(16, "0");
 }
 
+// The fingerprint of a layout's content. Save stamps updatedAt (and import/duplicate can change createdAt) without
+// changing the design, so both timestamps are left out: a report stays matched to its layout after Save.
+export function layoutFingerprint(json: string): string {
+  try {
+    const o = JSON.parse(json);
+    if (o && typeof o === "object" && !Array.isArray(o)) { const { createdAt: _c, updatedAt: _u, ...rest } = o; return fingerprint(JSON.stringify(rest)); }
+  } catch { /* not JSON: fingerprint the text as is */ }
+  return fingerprint(json);
+}
+
 // The built-in assumptions as a flat profile (numbers and flags; lists such as trip tables are left out).
 export function builtInThresholds(a: Record<string, unknown> = ASSUMPTIONS): ThresholdProfile {
   const values: ThresholdValue[] = [];
@@ -114,7 +124,7 @@ const evidenceText = (e?: Finding["evidence"]) => (e ? Object.entries(e).map(([k
 export function buildAuditReport(input: ReportInput): AuditReport {
   const layout = JSON.parse(input.auditedJson) as HabitatScenario;
   const { audit } = input;
-  const fp = fingerprint(input.auditedJson), cur = fingerprint(input.currentJson);
+  const fp = layoutFingerprint(input.auditedJson), cur = layoutFingerprint(input.currentJson);
   const routesByZone = new Map<string, Route>(audit.routes.map((r) => [r.zoneId, r]));
   const findingsByZone = new Map<string, Finding[]>();
   for (const f of audit.findings) for (const z of f.affectedZoneIds) findingsByZone.set(z, [...(findingsByZone.get(z) ?? []), f]);
@@ -383,9 +393,11 @@ export function checkReport(text: string, current: { json: string; name: string 
   const id = /orbital-layout-id" content="([^"]+)"/.exec(text)?.[1] ?? /Layout id: `([^`]+)`/.exec(text)?.[1];
   if (!fp || !id) return { found: false, message: "This file is not an HABITERRA audit report (no layout fingerprint found)." };
   const stale = /STALE REPORT/.test(text);
-  if (fingerprint(current.json) === fp) return { found: true, layoutId: id, fingerprint: fp, matches: "current", layoutName: current.name, message: `The report matches the layout on screen (“${current.name}”)${stale ? ", but it was exported as STALE" : ""}.` };
-  const hit = saved.find((s) => fingerprint(s.json) === fp);
+  // Reports exported before layoutFingerprint hashed the whole JSON (timestamps included); accept either.
+  const same = (json: string) => layoutFingerprint(json) === fp || fingerprint(json) === fp;
+  if (same(current.json)) return { found: true, layoutId: id, fingerprint: fp, matches: "current", layoutName: current.name, message: `The report matches the layout on screen (“${current.name}”)${stale ? ", but it was exported as STALE" : ""}.` };
+  const hit = saved.find((s) => same(s.json));
   if (hit) return { found: true, layoutId: id, fingerprint: fp, matches: "saved", layoutName: hit.name, message: `The report matches the saved layout “${hit.name}”, not the layout on screen.` };
-  const same = saved.find((s) => s.id === id);
-  return { found: true, layoutId: id, fingerprint: fp, matches: "none", layoutName: same?.name, message: same ? `Out of date: “${same.name}” has changed since this report was made. Re-run the audit and export a new report.` : "No open or saved layout matches this report; the layout was changed or deleted since it was made." };
+  const byId = saved.find((s) => s.id === id);
+  return { found: true, layoutId: id, fingerprint: fp, matches: "none", layoutName: byId?.name, message: byId ? `Out of date: “${byId.name}” has changed since this report was made. Re-run the audit and export a new report.` : "No open or saved layout matches this report; the layout was changed or deleted since it was made." };
 }

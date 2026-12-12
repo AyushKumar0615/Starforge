@@ -537,7 +537,7 @@ export function App() {
             </div>}
           </div>
         </section>
-        <div className="right-col" hidden={consoleView}>
+        <div className={`right-col tab-${tab}`} hidden={consoleView}>
         {tabBar}
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
