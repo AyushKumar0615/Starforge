@@ -165,3 +165,16 @@ describe("Mission tab (M13, server-rendered)", () => {
     expect(html).toMatch(/Other first steps considered/);
   });
 });
+
+describe("Design Intelligence (server-rendered)", () => {
+  it("offers a Design Intelligence workspace button and a Design tab whose panel is mounted but hidden", async () => {
+    (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
+    const { App } = await import("./App");
+    const html = renderToString(createElement(App));
+    expect(html).toMatch(/aria-pressed="false">Design Intelligence<\/button>/);
+    expect(html).toMatch(/role="tab" id="tab-design"[^>]*>Design<\/button>/);
+    expect(html).toMatch(/<aside class="panel right di" hidden=""[^>]*aria-label="Design Intelligence"/);
+    expect(html).toMatch(/Generate candidate designs/);
+    expect(html).not.toMatch(/class="di-banner"/); // no candidate preview unless the user asks for one
+  });
+});
