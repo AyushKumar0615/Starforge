@@ -23,13 +23,14 @@ export type BuiltStructure = Built & {
 
 const unitBox = () => new THREE.BoxGeometry(1, 1, 1);
 
-type Inst = { box: Box; color: string; zoneId?: string; itemId?: string; connId?: string; label?: string };
+type Inst = { box: Box; yaw?: number; color: string; zoneId?: string; itemId?: string; connId?: string; label?: string };
 function instanced(items: Inst[], material: THREE.Material, name: string): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(unitBox(), material, Math.max(1, items.length));
   mesh.name = name;
   mesh.count = items.length;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
   items.forEach((b, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.yaw ?? 0);
     m.compose(new THREE.Vector3(b.box.centre.x, b.box.centre.y, b.box.centre.z), q, new THREE.Vector3(Math.max(b.box.size.x, 1e-3), Math.max(b.box.size.y, 1e-3), Math.max(b.box.size.z, 1e-3)));
     mesh.setMatrixAt(i, m);
     mesh.setColorAt(i, c.set(b.color));
@@ -108,7 +109,7 @@ export function applyStructure(st: Structure, shared?: MaterialSet): BuiltStruct
     const side = SIDED.has(p.layer) || p.mat === "exit" ? p.side : undefined;
     const key = `${p.layer}|${p.mat}|${side ?? ""}`;
     const b = buckets.get(key) ?? buckets.set(key, { layer: p.layer, mat: p.mat, side, parts: [] }).get(key)!;
-    b.parts.push(p);
+    if (!p.disk) b.parts.push(p);
   }
   // Materials whose opacity a mode may change: one copy per layer group so walls and hull fade separately.
   const fading = { shell: materials.hull, wall: materials.wall };
@@ -120,6 +121,31 @@ export function applyStructure(st: Structure, shared?: MaterialSet): BuiltStruct
     mesh.userData.side = b.side;
     mesh.castShadow = !NO_SHADOW.has(b.mat) && b.layer !== "floor";
     mesh.receiveShadow = !NO_SHADOW.has(b.mat);
+    group.add(mesh);
+  }
+  for (const p of st.parts.filter((part) => part.disk)) {
+    const { centre, size } = p.box;
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, size.x / 2, 0, Math.PI * 2, false);
+    const radius = size.x / 2;
+    for (const hole of p.holes ?? []) {
+      const x = hole.x - size.x / 2 + (size.x - st.bounds.circle!.radius * 2) / 2;
+      const y = size.z / 2 - hole.y - (size.z - st.bounds.circle!.radius * 2) / 2;
+      if ([[x, y], [x + hole.width, y], [x, y - hole.length], [x + hole.width, y - hole.length]].some(([px, py]) => Math.hypot(px, py) >= radius)) continue;
+      const path = new THREE.Path();
+      path.moveTo(x, y);
+      path.lineTo(x + hole.width, y);
+      path.lineTo(x + hole.width, y - hole.length);
+      path.lineTo(x, y - hole.length);
+      path.closePath();
+      shape.holes.push(path);
+    }
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: size.y, bevelEnabled: false, curveSegments: 32 });
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, p.layer === "roof" ? roofMat : materials[p.mat]);
+    mesh.position.set(centre.x, centre.y - size.y / 2, centre.z);
+    mesh.userData.layer = p.layer;
+    mesh.receiveShadow = true;
     group.add(mesh);
   }
   const setOpacity = (m: THREE.Material, o: number | null) => {

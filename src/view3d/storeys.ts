@@ -1,3 +1,4 @@
+import { modulesOf, moduleScenario } from "../domain/modules";
 import { CONNECTION_LABEL, floorScenario, floorsOf, servedFloors, UTILITY_LABEL, type FloorInfo } from "../domain/building";
 import type { Leg } from "../domain/buildingEgress";
 import type { HabitatScenario, Rect, VerticalConnection } from "../domain/types";
@@ -121,9 +122,17 @@ export function buildStoreys(s: HabitatScenario, ws: WallSettings): Storey[] {
 
 // A cross-storey route as one 3D polyline (scene coordinates); `y(floorId)` gives each storey's world height.
 // Consecutive legs join with a straight segment, which runs along the stair or ladder between storeys.
-export function chainPoints(s: HabitatScenario, legs: Leg[], y: (floorId: string) => number): Vec3[] {
-  const frame = s.habitat;
-  return legs.flatMap((l) => l.points.map((p) => toScene(frame, p, y(l.floorId) + VIEW3D.routeLift)));
+export function chainPoints(s: HabitatScenario, legs: Leg[], y: (floorId: string) => number, project?: HabitatScenario, activeModuleId?: string): Vec3[] {
+  const modules = project ? modulesOf(project) : [];
+  const active = modules.find((m) => m.id === activeModuleId);
+  const frames = new Map(modules.map((m) => [m.id, { position: m.position, floors: new Map(floorsOf(moduleScenario(project!, m)).map((f) => [f.id, f.elevation])) }]));
+  return legs.flatMap((leg) => {
+    const other = leg.moduleId && leg.moduleId !== activeModuleId ? frames.get(leg.moduleId) : undefined;
+    const dx = other && active ? other.position.x - active.position.x : 0;
+    const dz = other && active ? other.position.y - active.position.y : 0;
+    const elevation = other?.floors.get(leg.floorId) ?? y(leg.floorId);
+    return leg.points.map((point) => toScene(s.habitat, { x: point.x + dx, y: point.y + dz }, elevation + VIEW3D.routeLift));
+  });
 }
 
 // FURNITURE DETAIL (M10). "auto" shows furniture on every storey unless the building has more than

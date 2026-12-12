@@ -1,3 +1,4 @@
+import { optimizationProject } from "./moduleContext";
 import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import type { HabitatScenario, HabitatZone } from "../domain/types";
 import { scenarioProblems, withSuffix } from "../domain/validate";
@@ -76,7 +77,7 @@ export function checkAlternative(current: HabitatScenario, alt: Alternative, a: 
 // The alternative as a NEW, unsaved layout: new id, "(… alternative)" name, fresh timestamps. Everything
 // else (crew, mission, habitat, exit, trip table, locks, notes) comes from the alternative itself.
 export function asNewLayout(alt: Alternative, id: string, now: string): HabitatScenario {
-  const s = alt.final.scenario;
+  const s = optimizationProject(alt.final.scenario);
   const copy: HabitatScenario = { ...s, id, name: withSuffix(s.name, ` (${alt.spec.label} alternative)`), createdAt: now, updatedAt: now };
   if (scenarioProblems(copy).length) throw new Error(`alternative is not a valid layout: ${scenarioProblems(copy).join("; ")}`);
   return copy;

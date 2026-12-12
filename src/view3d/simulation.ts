@@ -1,3 +1,4 @@
+import { emergencyExit } from "../domain/envelope";
 import { ASSUMPTIONS } from "../domain/assumptions";
 import { floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
@@ -26,7 +27,7 @@ export function simState(mode: SimMode): SimState {
 }
 
 // Exterior exit points in scene X/Z (on the ground floor).
-export const exitPoints = (s: HabitatScenario): Vec3[] => s.exits.map((e) => toScene(s.habitat, e.position));
+export const exitPoints = (s: HabitatScenario): Vec3[] => s.exits.filter(emergencyExit).map((e) => toScene(s.habitat, e.position));
 export const EXIT_REACH = 1.2; // m from the exit opening's centre counts as "out"
 export function atExit(s: HabitatScenario, floorId: string, p: { x: number; z: number }): boolean {
   return floorId === "ground" && exitPoints(s).some((e) => Math.hypot(e.x - p.x, e.z - p.z) <= EXIT_REACH);

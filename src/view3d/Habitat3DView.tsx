@@ -1,3 +1,5 @@
+import { connectionGeometry, footprint, moduleGraph, modulesOf, moduleScenario } from "../domain/modules";
+import type { Exit } from "../domain/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -48,6 +50,9 @@ import { look, routePose, WALK } from "./walker";
 
 type Props = {
   visible: boolean;
+  project?: HabitatScenario;
+  showRoutes?: boolean;
+  moduleId?: string;
   scenario: HabitatScenario; // whole layout, frozen during a 2D drag (App's routeSource), so no rebuilds on pointer moves
   building: BuildingEgress; // evacuation for every storey (M9); a single-floor layout has one storey
   floorId: string; // the storey being edited in 2D
@@ -82,7 +87,7 @@ const LAYER_LABELS: Record<LayerKey, string> = { floor: "Floors", shell: "Hull",
 const coarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 const disposeObject = (o: THREE.Object3D) => o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
 
-export default function Habitat3DView({ visible, scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
+export default function Habitat3DView({ visible, project, showRoutes = true, moduleId = "core", scenario, building, floorId, onFloor, findings, selectedId, preview, onSelect, env, onEnv, life, onEquipment, mission = null, immersive = null, onCommand }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{
@@ -145,7 +150,25 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
 
   // A new tallest clear height resets the wall height to it (walls never exceed their storey).
   useEffect(() => setWalls((w) => ({ ...w, wallHeight: tallest })), [tallest]);
-  const storeys = useMemo(() => buildStoreys(scenario, walls), [scenario, walls]);
+  const complex = useMemo(() => {
+    if (!project?.modules?.length) return null;
+    const modules = modulesOf(project), open = new Set(moduleGraph(project).edges);
+    const current = modules.find((m) => m.id === moduleId)!;
+    const passages = (project.moduleConnections ?? []).flatMap((connection) => {
+      const geometry = connectionGeometry(modules, connection);
+      return geometry ? [{ connection, geometry, open: open.has(connection) }] : [];
+    });
+    const entrances = (id: string): Exit[] => {
+      const module = modules.find((m) => m.id === id)!;
+      return passages.flatMap(({ connection: c, geometry: g, open }) => {
+        const port = c.from === id ? g.from : c.to === id ? g.to : null;
+        return port ? [{ id: c.id, position: { x: port.point.x - module.position.x, y: port.point.y - module.position.y },
+          width: c.width, height: c.height, emergency: false, state: open ? "open" : "closed", kind: c.kind === "airlock" ? "airlock" : "entrance" }] : [];
+      });
+    };
+    return { modules, current, passages, entrances };
+  }, [project, moduleId]);
+  const storeys = useMemo(() => buildStoreys(complex ? { ...scenario, exits: [...scenario.exits, ...complex.entrances(moduleId)] } : scenario, walls), [scenario, walls, complex, moduleId]);
   const frame = scenario.habitat;
   // Overlays per storey (routes, findings, selection; the optimizer preview only on the edited storey). M10: a
   // storey's model is reused when none of its own inputs changed (its rooms, its evacuation analysis, which is
@@ -195,7 +218,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     // M11: shadow maps are re-rendered only when something changed (t.shadowDirty), not on every camera move.
     renderer.shadowMap.autoUpdate = false;
     const scene = new THREE.Scene();
@@ -383,7 +406,14 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   // Camera presets frame the whole building (all storeys, exploded or not).
   const lo = fs[0], hi = fs[fs.length - 1];
   const bottom = yOf(lo.id), top = yOf(hi.id) + hi.clearHeight;
-  const envelope = { shape: "rectangle" as const, width: Math.max(...fs.map((f) => f.width)), length: Math.max(...fs.map((f) => f.length)), clearHeight: top - bottom };
+  const moduleFootprints = complex?.modules.map(footprint);
+  const left = moduleFootprints ? Math.min(...moduleFootprints.map((m) => m.x)) : 0;
+  const front = moduleFootprints ? Math.min(...moduleFootprints.map((m) => m.y)) : 0;
+  const width = moduleFootprints ? Math.max(...moduleFootprints.map((m) => m.x + m.width)) - left : Math.max(...fs.map((f) => f.width));
+  const length = moduleFootprints ? Math.max(...moduleFootprints.map((m) => m.y + m.length)) - front : Math.max(...fs.map((f) => f.length));
+  const envelope = { shape: "rectangle" as const, width, length, clearHeight: top - bottom };
+  const frameX = complex ? left + width / 2 - complex.current.position.x - frame.width / 2 : 0;
+  const frameZ = complex ? front + length / 2 - complex.current.position.y - frame.length / 2 : 0;
   const setPreset = (name: PresetName) => {
     const t = three.current;
     if (!t) return;
@@ -392,7 +422,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     setFollow(false);
     // M16: a short eased camera move (instant with animations off or "reduce motion").
     const p0 = t.camera.position.clone(), q0 = t.controls.target.clone();
-    const p1 = new THREE.Vector3(pose.position.x, pose.position.y + bottom, pose.position.z), q1 = new THREE.Vector3(pose.target.x, pose.target.y + bottom, pose.target.z);
+    const p1 = new THREE.Vector3(pose.position.x + frameX, pose.position.y + bottom, pose.position.z + frameZ), q1 = new THREE.Vector3(pose.target.x + frameX, pose.target.y + bottom, pose.target.z + frameZ);
     const t0 = performance.now(), dur = animOn ? 600 : 0;
     const go = (now: number) => {
       const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
@@ -445,6 +475,52 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     if (firstFrame.current) { firstFrame.current = false; setPreset("iso"); } else t.render();
   }, [storeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const t = three.current;
+    if (!t || !complex || !project) return;
+    const group = new THREE.Group();
+    group.name = "connected modules";
+    const otherStructures: BuiltStructure[] = [];
+    const offset = complex.current.position;
+    for (const m of complex.modules.filter((other) => other.id !== moduleId)) {
+      const layout = moduleScenario(project, m);
+      for (const storey of buildStoreys({ ...layout, exits: [...layout.exits, ...complex.entrances(m.id)] }, defaultWallSettings(layout))) {
+        const built = applyStructure(storey.structure, t.materials);
+        built.group.position.set(m.position.x - offset.x + (m.habitat.width - frame.width) / 2, storey.floor.elevation, m.position.y - offset.y + (m.habitat.length - frame.length) / 2);
+        built.apply(layers, [], null, null);
+        otherStructures.push(built);
+        group.add(built.group);
+      }
+    }
+    const passageParts: THREE.Mesh[] = [];
+    for (const { geometry, connection, open } of complex.passages) {
+      const { rect: r } = geometry;
+      const x = r.x - offset.x - frame.width / 2, z = r.y - offset.y - frame.length / 2;
+      const add = (cx: number, cy: number, cz: number, w: number, h: number, l: number) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.04), h, Math.max(l, 0.04)),
+          new THREE.MeshStandardMaterial({ color: open ? connection.kind === "airlock" ? "#8969b1" : "#5296a5" : "#a85a62", roughness: 0.7 }));
+        mesh.position.set(cx, cy, cz);
+        group.add(mesh);
+        passageParts.push(mesh);
+      };
+      add(x + r.width / 2, -0.08, z + r.length / 2, r.width, 0.16, r.length);
+      if (geometry.length > 0.05) {
+        const horizontal = Math.abs(geometry.from.point.y - geometry.to.point.y) < 1e-6;
+        const h = connection.height;
+        for (const side of [0, 1]) add(x + (horizontal ? r.width / 2 : side * r.width), h / 2, z + (horizontal ? side * r.length : r.length / 2),
+          horizontal ? r.width : 0.08, h, horizontal ? 0.08 : r.length);
+      }
+    }
+    group.visible = motion?.kind !== "walk";
+    t.scene.add(group);
+    t.render();
+    return () => {
+      t.scene.remove(group);
+      for (const built of otherStructures) built.dispose();
+      for (const mesh of passageParts) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
+    };
+  }, [complex, project, moduleId, frame, layers, motion]);
+
   // Overlays: rebuilt on selection, audit, preview or route changes (cheap).
   useEffect(() => {
     const t = three.current;
@@ -473,8 +549,8 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       fo.group.visible = shown(st.floor.id);
     }
     if (t.chain) { t.scene.remove(t.chain); disposeObject(t.chain); t.chain = null; }
-    if (chain && chain.length > 1) {
-      t.chain = new THREE.Line(new THREE.BufferGeometry().setFromPoints(chainPoints(scenario, chain, yOf).map((p) => new THREE.Vector3(p.x, p.y, p.z))), new THREE.LineBasicMaterial({ color: COLORS.selected }));
+    if (showRoutes && !motion && chain && chain.length > 1) {
+      t.chain = new THREE.Line(new THREE.BufferGeometry().setFromPoints(chainPoints(scenario, chain, yOf, project, moduleId).map((p) => new THREE.Vector3(p.x, p.y, p.z))), new THREE.LineBasicMaterial({ color: COLORS.selected }));
       t.chain.name = "cross-storey-route";
       t.scene.add(t.chain);
     }
@@ -486,7 +562,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     placeSun();
     t.shadowDirty = true;
     t.render();
-  }, [storeys, gap, floorMode, hidden, floorId, chain]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [storeys, gap, floorMode, hidden, floorId, chain, project, moduleId, showRoutes, motion?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Lighting and surroundings: change lights, sky, ground and the light/exit-sign colours in place.
   useEffect(() => {
@@ -727,7 +803,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   useEffect(() => { three.current?.render(); }, [layers, mode, section]);
 
   // A new building size: ground grid, fog, depth range, and a fresh framing.
-  const sizeKey = `${envelope.width}x${envelope.length}x${top - bottom}`;
+  const sizeKey = `${envelope.width}x${envelope.length}x${top - bottom}:${moduleId}`;
   useEffect(() => {
     const t = three.current;
     if (!t) return;
@@ -918,7 +994,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     const drillModelM = simAtStart.drill ? exitDistanceAt(scenario, buildingRef.current.floors.get(a.floorId)!, a.floorId, a.x, a.z) : null;
     astro.current = motion.kind === "walk" ? a : null;
     let ride: { tr: Transfer; d: number; length: number } | null = null;
-    const pts = motion.kind === "route" ? chainPoints(scenario, routeOf(motion.zoneId) ?? [], (id) => sts.find((x) => x.floor.id === id)?.floor.elevation ?? 0).map((p) => ({ ...p, y: p.y - VIEW3D.routeLift })) : [];
+    const pts = motion.kind === "route" ? chainPoints(scenario, routeOf(motion.zoneId) ?? [], (id) => sts.find((x) => x.floor.id === id)?.floor.elevation ?? 0, project, moduleId).map((p) => ({ ...p, y: p.y - VIEW3D.routeLift })) : [];
     let d = 0, last = performance.now(), raf = 0, hudAt = 0, boom: number = BOOM.length, thirdWas = false;
     const pathLen = (p: { x: number; y: number; z: number }[]) => p.slice(1).reduce((m, q, i) => m + Math.hypot(q.x - p[i].x, q.y - p[i].y, q.z - p[i].z), 0);
     const startRide = (dir: 1 | -1) => {
@@ -978,7 +1054,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         a = { ...a, x: p.x, z: p.z, yaw: p.yaw };
         pitch = -0.08;
         camY = p.y + WALK.eye;
-        if (p.done) { setMotion(null); setNotice("Reached the exit."); return; }
+        if (p.done) { setMotion(null); setNotice("Reached the emergency exit."); return; }
       }
       // Third person (T): camera behind and above the suited astronaut, looking at the helmet.
       const third = viewModeRef.current.thirdPerson && motionRef.current?.kind === "walk";
@@ -1062,6 +1138,10 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
     canvas.current?.focus();
   };
   const selRoute = routeOf(selectedId);
+  const routeModules = [...new Set(selRoute?.map((leg) => leg.moduleId))].flatMap((id) => complex?.modules.filter((m) => m.id === id) ?? []);
+  useEffect(() => {
+    if (motionRef.current?.kind === "route") setMotion(null);
+  }, [building, moduleId]);
 
   // Click (not drag) picks a piece of furniture or a room; empty space clears the selection.
   const down = useRef<{ x: number; y: number } | null>(null);
@@ -1140,6 +1220,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
         {unitSel && (() => { const u = imm.current?.unitInfo(unitSel); if (!u) return null; const c = commandAt(u.unit.kind); return <div className="view3d-label" aria-live="polite"><b>{u.unit.label}</b>{u.unit.zoneId ? ` · ${allZones(scenario).find((z) => z.id === u.unit.zoneId)?.name ?? ""}` : u.unit.exterior ? " · exterior" : " · circulation"} · {unitStatus(u.unit.kind, life.state, { repairs: immersive?.repairs, roomTempC: mission?.rooms?.find((r) => r.zoneId === u.unit.zoneId)?.values.temp ?? null, generationKW: (immersive?.generationKW ?? 0) / 2, batteryFrac: immersive?.batteryFrac }).note}{c.cmd && <> <button className="btn small" onClick={() => onCommand?.(c.cmd!)}>{c.verb[0].toUpperCase() + c.verb.slice(1)}</button></>}</div>; })()}
         {sel && <div className="view3d-label" aria-live="polite">{item?.label ? <><b>{item.label}</b> · </> : null}<b>{sel.name}</b> · {ZONE_META[sel.type].label} · {sel.rect.width} × {sel.rect.length} m{multi && selFloor ? ` · ${selFloor.name}` : ""}{sel.locked ? " · locked" : ""}</div>}
         {!sel && item?.connId && <div className="view3d-label" aria-live="polite"><b>{item.label}</b> · {(() => { const c = scenario.building?.connections.find((x) => x.id === item.connId); const sf = c ? servedFloors(scenario, c) : []; return sf.length ? `${sf[0].name} → ${sf[sf.length - 1].name}` : ""; })()}</div>}
+        {!motion && showRoutes && routeModules.length > 1 && <p className="view3d-label">Evacuation route · {routeModules.map((m) => m.name).join(" → ")} → emergency exit</p>}
         {notice && <p className="view3d-notice" role="status">{notice} <button className="btn small" onClick={() => setNotice(null)}>Dismiss</button></p>}
       </div>}
       <div className="view3d-bottom">
@@ -1219,7 +1300,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
           {motion.kind === "walk" ? <span className="hud-text">
             <b>{hud?.floor ?? active.floor.name}</b>{hud ? <> · x {hud.x} m, y {hud.y} m · heading {hud.heading}° · {hud.exit === null ? "no route to the exit from here" : `exit ${hud.exit} m along the evacuation route`}</> : null}
             <br />{hud?.hint ? <><b>{hud.hint}</b> · </> : null}W/S move, A/D step, ←/→ turn, click to look, Shift faster, C crouch, L lamp, V use, T third person, H visor · {GAIT[gravity].label} gait · Esc to leave
-          </span> : <>Following the evacuation route of {allZones(scenario).find((z) => z.id === motion.zoneId)?.name}{multi ? " (stairs and ladders included)" : ""} · Shift faster · Esc to stop</>}
+          </span> : <>Following the evacuation route of {allZones(scenario).find((z) => z.id === motion.zoneId)?.name}{routeModules.length > 1 ? ` · ${routeModules.map((m) => m.name).join(" → ")}` : multi ? " (stairs and ladders included)" : ""} · Shift faster · Esc to stop</>}
           <button className="btn small" onClick={() => setMotion(null)}>Leave</button>
         </div>
       )}

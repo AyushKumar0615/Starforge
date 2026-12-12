@@ -91,17 +91,17 @@ describe("import", () => {
     expect(bad((s) => delete s.zones)).toMatch(/zones/);
   });
 
-  it("requires exactly one valid exit that fits on a wall", () => {
+  it("accepts zero or multiple entrances and validates each opening", () => {
     const bad = (exits: unknown) => err(file([{ ...a(), exits }]));
     const e = a().exits[0]; // west wall, centre y = 4, width 1, habitat 12 × 8
-    expect(bad([])).toMatch(/exactly one exit/);
-    expect(bad([e, { ...e, id: "exit-2", position: { x: 12, y: 4 } }])).toMatch(/exactly one exit/);
-    expect(bad("west")).toMatch(/exactly one exit/);
-    expect(bad([{ ...e, width: 0 }])).toMatch(/exit needs/);
-    expect(bad([{ ...e, width: 11 }])).toMatch(/exit needs/);
+    expect(parseImport(file([{ ...a(), exits: [] }]), [], newId).ok).toBe(true);
+    expect(parseImport(file([{ ...a(), exits: [e, { ...e, id: "exit-2", position: { x: 12, y: 4 } }] }]), [], newId).ok).toBe(true);
+    expect(bad("west")).toMatch(/exits must be a list/);
+    expect(bad([{ ...e, width: 0 }])).toMatch(/invalid entrance/);
+    expect(bad([{ ...e, width: 11 }])).toMatch(/invalid entrance/);
     expect(bad([{ ...e, position: { x: 0, y: 7.8 } }])).toMatch(/on one habitat wall/); // opening sticks past the corner
     expect(bad([{ ...e, position: { x: 0, y: -1 } }])).toMatch(/on one habitat wall/);
-    expect(bad([{ ...e, position: null }])).toMatch(/exit needs/);
+    expect(bad([{ ...e, position: null }])).toMatch(/invalid entrance/);
   });
 
   it("enforces the 60 m habitat and 200 zone limits", () => {
