@@ -443,3 +443,23 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 .module-map g { cursor: pointer; }
 .module-settings details, .volume-panel details { margin-block: 0.5rem; }
 .volume-panel { padding: 0.85rem; }
+
+.safety-panel { min-width: 0; overflow-wrap: anywhere; }
+.safety-panel section > h3 { margin-top: 0; }
+.safety-status { display: grid; gap: 0.3rem; padding: 0.7rem; margin-block: 0.7rem; border: 1px solid currentColor; border-radius: 0.6rem; }
+.safety-summary { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.safety-findings { list-style: none; padding: 0; }
+.safety-finding { border-inline-start: 2px solid #64cdee; padding-inline-start: 0.65rem; margin-block: 1rem; }
+.safety-finding.error { border-color: #fb7185; }
+.safety-finding.warning { border-color: #fbbf24; }
+.safety-finding button { white-space: normal; text-align: start; }
+.safety-evidence { display: grid; gap: 0.3rem; }
+.safety-evidence > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
+.safety-evidence dd { margin: 0; }
+.safety-table { max-width: 100%; overflow-x: auto; }
+.safety-table th, .safety-table td { text-align: start; padding: 0.35rem; }
+.safety-exposed { color: #fbbf24; }
+.support-point { fill: #64cdee; stroke: #0d1823; stroke-width: 0.04; }
+.safety-concern { fill: none; stroke: #fb7185; stroke-width: 0.085; }
+.safety-alternate { fill: none; stroke: #a7f3d0; stroke-width: 0.085; stroke-dasharray: 0.19 0.09; pointer-events: none; }
+.canvas .zone-outline.pressure-exposed { stroke-width: 0.09; stroke-dasharray: 0.14 0.07; }

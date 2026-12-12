@@ -22,6 +22,7 @@ const pos = (v: unknown) => num(v) && v > 0;
 const inRange = (v: unknown, lo: number, hi: number) => num(v) && v >= lo && v <= hi;
 const str = (v: unknown, max = LIMITS.textLength): v is string => typeof v === "string" && v.length <= max;
 const obj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+const supportsOk = (value: unknown) => value === undefined || (Array.isArray(value) && value.length <= 32 && value.every((p) => obj(p) && inRange(p.x, 0, LIMITS.habitatSide) && inRange(p.y, 0, LIMITS.habitatSide)));
 const date = (v: unknown) => str(v, 100) && !Number.isNaN(Date.parse(v));
 
 // Returns a list of problems; empty means the value is a valid HabitatScenario.
@@ -35,7 +36,7 @@ export function scenarioProblems(v: unknown): string[] {
   if (!pos(v.missionDurationDays) || v.missionDurationDays > LIMITS.missionDays) p.push(`mission duration must be 1 to ${LIMITS.missionDays} days`);
   if (!date(v.createdAt) || !date(v.updatedAt)) p.push("createdAt/updatedAt must be ISO dates");
   const h = v.habitat;
-  const habitatOk = obj(h) && (h.shape === "rectangle" || (h.shape === "cylinder" && h.width === h.length)) && (h.wallThickness === undefined || inRange(h.wallThickness, 0, 2)) && (h.floorPitch === undefined || inRange(h.floorPitch, 0.1, 25)) && pos(h.width) && pos(h.length) && pos(h.clearHeight) && h.width <= LIMITS.habitatSide && h.length <= LIMITS.habitatSide && h.clearHeight <= LIMITS.clearHeight;
+  const habitatOk = obj(h) && supportsOk(h.supports) && (h.shape === "rectangle" || (h.shape === "cylinder" && h.width === h.length)) && (h.wallThickness === undefined || inRange(h.wallThickness, 0, 2)) && (h.floorPitch === undefined || inRange(h.floorPitch, 0.1, 25)) && pos(h.width) && pos(h.length) && pos(h.clearHeight) && h.width <= LIMITS.habitatSide && h.length <= LIMITS.habitatSide && h.clearHeight <= LIMITS.clearHeight;
   if (!habitatOk) p.push(`habitat must have a valid rectangular or circular footprint with positive width/length up to ${LIMITS.habitatSide} m and clear height up to ${LIMITS.clearHeight} m`);
   const exitIds = new Set<string>();
   const validOpenings: Exit[] = [];
@@ -43,6 +44,7 @@ export function scenarioProblems(v: unknown): string[] {
   else for (const e of v.exits) {
     if (!obj(e) || !str(e.id, 200) || !e.id || exitIds.has(e.id) || !pos(e.width) || e.width > LIMITS.exitWidth || !obj(e.position) || !num(e.position.x) || !num(e.position.y)
       || (e.state !== undefined && !STATES.includes(e.state)) || (e.emergency !== undefined && typeof e.emergency !== "boolean")
+      || (e.hatches !== undefined && (e.kind === "entrance" || !obj(e.hatches) || typeof e.hatches.inner !== "boolean" || typeof e.hatches.outer !== "boolean"))
       || (e.kind !== undefined && !["entrance", "airlock"].includes(e.kind)) || (e.height !== undefined && !inRange(e.height, 0.1, habitatOk ? h.clearHeight : LIMITS.clearHeight))) {
       p.push("invalid entrance id, dimensions, position or state");
       continue;
@@ -110,7 +112,7 @@ const zoneOk = (z: any) => {
   const c = LIMITS.coordinate;
   return obj(z) && str(z.id, 200) && str(z.name) && ZONE_TYPES.includes(z.type) && obj(z.rect) && inRange(z.rect.x, -c, c) && inRange(z.rect.y, -c, c) && pos(z.rect.width) && pos(z.rect.length) && z.rect.width <= LIMITS.zoneSide && z.rect.length <= LIMITS.zoneSide && (z.notes === undefined || str(z.notes)) && (z.door === undefined || doorOk(z.door))
     && (z.additionalDoors === undefined || (Array.isArray(z.additionalDoors) && z.additionalDoors.length <= 8 && z.additionalDoors.every((d) => doorOk(d) && d.id)
-      && new Set([...(z.door?.id ? [z.door.id] : []), ...z.additionalDoors.map((d) => d.id)]).size === z.additionalDoors.length + (z.door?.id ? 1 : 0))) && (z.crewExcluded === undefined || typeof z.crewExcluded === "boolean") && (z.locked === undefined || typeof z.locked === "boolean");
+      && new Set([...(z.door?.id ? [z.door.id] : []), ...z.additionalDoors.map((d) => d.id)]).size === z.additionalDoors.length + (z.door?.id ? 1 : 0))) && (z.equipmentKg === undefined || inRange(z.equipmentKg, 0, 1e6)) && (z.crewExcluded === undefined || typeof z.crewExcluded === "boolean") && (z.locked === undefined || typeof z.locked === "boolean");
 };
 // Zone ids must be unique across the whole building (selection and routes are keyed by zone id).
 function zoneList(zones: unknown, ids: Set<string>, p: string[], where = "") {
@@ -130,7 +132,7 @@ function buildingProblems(b: unknown, zoneIds: Set<string>, p: string[]) {
   if (b.floors.length > LIMITS.floors - 1) p.push(`at most ${LIMITS.floors} storeys including the ground floor`);
   const floorIds = new Set<string>(["ground"]);
   for (const f of b.floors) {
-    if (!obj(f) || !str(f.id, 200) || !f.id || floorIds.has(f.id) || !str(f.name, 200) || !inRange(f.elevation, -LIMITS.elevation, LIMITS.elevation) || !pos(f.clearHeight) || f.clearHeight > LIMITS.clearHeight || !pos(f.width) || !pos(f.length) || f.width > LIMITS.habitatSide || f.length > LIMITS.habitatSide) {
+    if (!obj(f) || !supportsOk(f.supports) || !str(f.id, 200) || !f.id || floorIds.has(f.id) || !str(f.name, 200) || !inRange(f.elevation, -LIMITS.elevation, LIMITS.elevation) || !pos(f.clearHeight) || f.clearHeight > LIMITS.clearHeight || !pos(f.width) || !pos(f.length) || f.width > LIMITS.habitatSide || f.length > LIMITS.habitatSide) {
       p.push(`invalid floor${obj(f) && typeof f.name === "string" ? ` “${f.name.slice(0, 40)}”` : ""} (unique id, name, elevation ±${LIMITS.elevation} m, size up to ${LIMITS.habitatSide} m, clear height up to ${LIMITS.clearHeight} m)`);
       continue;
     }

@@ -1,5 +1,7 @@
+import { structuralSafety } from "./structuralSafety";
+import { pressureSafety } from "../sim/pressureSafety";
 import { analyseModuleEgress } from "./moduleEgress";
-import { moduleGraph, moduleProblems, modulesOf, moduleScenario } from "./modules";
+import { moduleGraph, moduleGeometryIssues, modulesOf, moduleScenario } from "./modules";
 import { storeyVolumes } from "./volume";
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
 import { audit, overallStatus, scoreFindings } from "./audit";
@@ -13,6 +15,13 @@ import type { AuditResult, Finding, HabitatScenario } from "./types";
 // space rules (volume, required types, sleep, storage) once for the whole building, plus the structural
 // consistency checks (STR-*) and one building-level evacuation estimate.
 export function auditBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = new Date(), be?: BuildingEgress): AuditResult {
+  const baseline = auditGeometry(s, a, now, be);
+  const pressureConfigured = modulesOf(s).some((m) => m.exits.some((e) => e.hatches)) || s.moduleConnections?.some((c) => c.state === "failed" || c.state === "open");
+  const findings = [...baseline.findings, ...structuralSafety(s, a).findings, ...(pressureConfigured ? pressureSafety(s).findings : [])];
+  return { ...baseline, findings, overallStatus: overallStatus(findings) };
+}
+
+function auditGeometry(s: HabitatScenario, a: Assumptions, now: Date, be?: BuildingEgress): AuditResult {
   if (s.modules?.length) return auditModules(s, a, now);
   if (!s.building) return audit(s, a, now, be?.floors.get(GROUND_ID), { viaConnections: be?.floors.get(GROUND_ID)?.routes.some((route) => !!route.via) });
 
@@ -31,7 +40,7 @@ export function auditBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
     const r = audit(floorScenario(s, f.id), a, now, eg.floors.get(f.id), { skipSpace: true, viaConnections: !f.isGround || eg.floors.get(f.id)?.routes.some((route) => !!route.via) });
     occupied += r.metrics.occupiedArea; reachable += r.metrics.reachableZoneCount; total += r.metrics.totalZoneCount;
     for (const x of r.findings)
-      if (x.ruleId !== "EGR-06") findings.push({ ...x, id: `${f.id}|${x.id}`, title: `${f.name}: ${x.title}` });
+      if (x.ruleId !== "EGR-06") findings.push({ ...x, location: { moduleId: "core", floorId: f.id }, id: `${f.id}|${x.id}`, title: `${f.name}: ${x.title}` });
   }
   const ev = eg.evacuation;
   if (ev.groupEstimateS !== null && ev.groupEstimateS > a.evacuationTarget)
@@ -52,23 +61,27 @@ export function auditBuilding(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, 
 function auditModules(s: HabitatScenario, a: Assumptions, now: Date): AuditResult {
   const modules = modulesOf(s), graph = moduleGraph(s), routes = analyseModuleEgress(s, a);
   const layouts = modules.map((m) => ({ module: m, layout: moduleScenario(s, m) }));
-  const results = layouts.map(({ module, layout }) => auditBuilding(layout, a, now, routes.get(module.id)));
+  const results = layouts.map(({ module, layout }) => auditGeometry(layout, a, now, routes.get(module.id)));
   const rows = layouts.flatMap(({ module, layout }) => storeyVolumes(layout).map((row) => ({ ...row, isolated: module.isolated })));
   const floorArea = rows.reduce((sum, row) => sum + row.area, 0);
   const accessible = rows.reduce((sum, row) => sum + (row.isolated ? 0 : row.accessible), 0);
-  const findings = results.flatMap((r, i) => r.findings.filter((f) => f.category !== "space").map((f) => ({
-    ...f, id: `${modules[i].id}|${f.id}`, title: `${modules[i].name}: ${f.title}`,
+  const findings: Finding[] = results.flatMap((r, i) => r.findings.filter((f) => f.category !== "space").map((f) => ({
+    ...f, location: { ...f.location, moduleId: modules[i].id }, id: `${modules[i].id}|${f.id}`, title: `${modules[i].name}: ${f.title}`,
   })));
   findings.push(...audit({ ...s, zones: layouts.flatMap(({ layout }) => allZones(layout)) }, a, now, routes.get(modules[0].id)?.floors.get(GROUND_ID), { volumeM3: accessible }).findings.filter((f) => f.category === "space"));
   for (const id of graph.disconnected) {
     const module = modules.find((m) => m.id === id)!;
-    findings.push({ id: `MOD-01:${id}`, ruleId: "MOD-01", category: "egress", severity: "warning", title: `${module.name} is disconnected from the core`,
+    findings.push({ id: `MOD-01:${id}`, ruleId: "MOD-01", category: "egress", severity: "warning", title: `${module.name} is disconnected from the core`, location: { moduleId: id }, evidence: { reachableFromCore: false },
       message: "There is no traversable passage to the core module.", recommendation: "Check passage state and module isolation.", affectedZoneIds: [] });
   }
-  for (const id of graph.bridges) findings.push({ id: `MOD-02:${id}`, ruleId: "MOD-02", category: "egress", severity: "warning", title: "Inter-module single point of failure",
+  for (const id of graph.bridges) {
+    const link = graph.edges.find((c) => c.id === id)!;
+    findings.push({ location: { moduleId: link.from }, affectedModuleIds: [link.from, link.to], evidence: { passageId: id, widthM: link.width }, id: `MOD-02:${id}`, ruleId: "MOD-02", category: "egress", severity: "warning", title: "Inter-module single point of failure",
     message: "Closing this passage separates part of the module network.", recommendation: "Provide another passage or a local emergency exit.", affectedZoneIds: [] });
-  for (const [index, problem] of moduleProblems(s).entries()) findings.push({ id: `MOD-03:${index}`, ruleId: "MOD-03", category: "structure", severity: "error", title: "Invalid module geometry",
-    message: problem, recommendation: "Adjust module positions or passage dimensions.", affectedZoneIds: [] });
+  }
+  for (const issue of moduleGeometryIssues(s)) findings.push({ id: `MOD-03:${issue.id}`, ruleId: "MOD-03", category: "structure", severity: "error", title: "Invalid module geometry",
+    location: { moduleId: issue.moduleIds[0], floorId: GROUND_ID }, affectedModuleIds: issue.moduleIds, evidence: issue.evidence,
+    message: issue.message, recommendation: "Adjust module positions or passage dimensions.", affectedZoneIds: [] });
   const scoreBreakdown = scoreFindings(findings, a);
   const sum = (key: "occupiedArea" | "reachableZoneCount" | "totalZoneCount") => results.reduce((n, result) => n + result.metrics[key], 0);
   return { findings, scoreBreakdown, score: scoreBreakdown.reduce((n, b) => n + b.score, 0), overallStatus: overallStatus(findings),

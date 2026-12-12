@@ -62,7 +62,7 @@ export const SYSTEM_ROOM: Record<SystemKey, ZoneType> = { o2Generator: "storage"
 
 export type AirNode = { kind: "room" | "hall" | "airlock"; zoneId: string | null; floorId: string; name: string; v: number; x: number; y: number; exitId?: string };
 // `ref` identifies what closes the link (a zone id: that room's door and dampers; a connection id: its hatches).
-export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; at: { floorId: string; x: number; y: number }[] };
+export type AirLink = { a: number; b: number; ref: string; kind: "door" | "stair" | "shaft" | "airlock"; name: string; duct: boolean; doorOpen: boolean; sealed?: boolean; at: { floorId: string; x: number; y: number }[] };
 export type Network = {
   nodes: AirNode[]; links: AirLink[]; room: Map<string, number>; hall: Map<string, number>; volumeM3: number; equipment: Record<SystemKey, number>; refs: Map<string, number[]>;
   nodeRefs: string[][]; rooms: number[]; equipmentNodes: number[]; byType: Partial<Record<ZoneType, number[]>>; // lookups precomputed for the per-step code
@@ -178,6 +178,7 @@ export function nodeReadings(air: Air, net: Network, i: number) {
 // airflow visuals (M16), so both show the same numbers.
 export function linkFlow(air: Air, net: Network, k: number, fans: boolean): { q: number; dp: number } {
   const l = net.links[k], a = l.a, b = l.b, na = net.nodes[a], nb = net.nodes[b];
+  if (l.sealed) return { q: 0, dp: 0 };
   if (l.kind === "airlock" && !hatchOpen(air, net.nodes[a].exitId!, "inner")) return { q: 0, dp: 0 }; // M18: a shut pressure hatch is sealed
   let q = ATMOS.leakM3s, dp = 0;
   if (!air.closed.length || !air.closed.includes(l.ref)) {
