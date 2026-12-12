@@ -211,6 +211,13 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600;
 /* ---- Right column: one tab bar (stays mounted, so keyboard focus is kept) + the active panel ---- */
 .right-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); border-left: 1px solid var(--line); }
 .right-col > .panel { flex: 1; min-height: 0; border-left: 0; }
+/* The Audit tab stacks three panels (results, volume, report). Splitting the height three ways left the score
+   breakdown and findings in a small inner scroll box, so the column scrolls as one and the tab bar stays put. */
+.right-col.tab-audit { overflow-y: auto; max-height: 100%; }
+.right-col.tab-audit > .panel { flex: none; overflow: visible; }
+.right-col > .tabs { flex: none; }
+.right-col.tab-audit > .tabs { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.right-col.tab-audit .status-card { scroll-margin-top: 48px; }
 .tabs { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--muted); font-weight: 600; }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
