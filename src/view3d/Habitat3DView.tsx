@@ -1647,7 +1647,7 @@ export default function Habitat3DView({ visible, project, drillOverlay, twinMode
             </div>
           </details>
         </div>}
-        {!presentation && <p className="view3d-note">Schematic 3D: wall heights, windows and furniture are illustrative and do not affect any check. All measurements come from the 2D plan. {MODE_HELP[renderMode]}</p>}
+        {!presentation && <p className="view3d-note" title={`Wall heights, windows and furniture are illustrative and do not affect any check. ${MODE_HELP[renderMode]}`}>Schematic 3D · measurements come from the 2D plan</p>}
       </div>
       {engData && !motion && (
         <aside className={`eng-legend src-${engData.source}`} aria-label="Engineering overlay legend">

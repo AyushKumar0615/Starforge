@@ -358,7 +358,6 @@ export function App() {
   };
 
   useEffect(() => {
-    setConsoleView(true);
     setViewMode("3d");
     setOpened3d(true);
     setEnv({ surroundings: "lunar", hour: 12 });
@@ -390,8 +389,8 @@ export function App() {
 
   const onGuideAction = (a: GuideAction) => {
     closeGuide();
-    if (a === "explore") { setViewMode("3d"); setOpened3d(true); return; } // keeps Mission Control if it is open
     setConsoleView(false);
+    if (a === "explore") { setViewMode("3d"); setOpened3d(true); return; }
     if (a === "edit2d") { setViewMode("2d"); return; }
     setViewMode("3d"); setOpened3d(true);
     if (a === "audit") runAudit();
@@ -410,42 +409,41 @@ export function App() {
     setTimeout(press, 50);
   };
   const TAB_HELP = {
-    audit: "Safety check: exit routes for every room, then a scored audit of the whole layout.",
-    safety: "Structure, pressure and module checks, plus the emergency drill: fire, pressure leak or power failure, and who gets out.",
-    optimize: "Suggested layout changes with measured before/after values. Nothing changes until you press Apply.",
-    life: "Air, water and power for the crew over time. Press Run to start the simulation.",
-    mission: "Fly a full simulated mission with a copy of this layout, including an emergency you choose.",
+    audit: "Score the layout and see exit routes",
+    safety: "Structure checks and the emergency drill",
+    optimize: "Suggested fixes (nothing changes until Apply)",
+    life: "Air, water and power over time",
+    mission: "Fly a simulated mission",
   } as const;
   const tabBar = (
     <div className="tabs" role="tablist" aria-label="Right panel">
       {(["audit", "safety", "optimize", "life", "mission"] as const).map((t, i, all) => (
         <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => { setTab(t); setPreview(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; setTab(n); setPreview(null); document.getElementById(`tab-${n}`)?.focus(); } }}
-          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{t === "audit" ? "Audit & routes" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life support${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
+          tabIndex={tab === t ? 0 : -1} title={TAB_HELP[t]}>{t === "audit" ? "Audit" : t === "safety" ? "Safety" : t === "optimize" ? "Optimize" : t === "life" ? `Life${ls.status !== "nominal" ? " !" : ""}` : `Mission${mission.active && (mission.view?.status !== "nominal" || mission.active.state.fire?.active) ? " !" : ""}`}</button>
       ))}
     </div>
   );
-  const tabIntro = <p className="tab-intro">{TAB_HELP[tab]}</p>;
 
   return (
     <div className={`app${consoleView ? " mission-console" : ""}`}>
       <header className="topbar">
-        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div><div className="brand-sub">Designing Humanity Beyond Earth</div></div></div>
+        <div className="brand"><span className="logo" aria-hidden>◎</span><div><div className="brand-name">HABITERRA</div></div></div>
         <div className="current">
           <span className="current-name">{project.name || "Untitled"}</span>
           <span className={`save-state ${dirty ? "dirty" : ""}`}>{!saved ? "Not saved" : dirty ? "Unsaved changes" : "Saved"}</span>
         </div>
         <nav className="mc-navigation" aria-label="Workspace">
           <button className={`btn${consoleView ? " active" : ""}`} aria-pressed={consoleView} onClick={openConsole}>Mission Control</button>
-          <button className={`btn${!consoleView ? " active" : ""}`} aria-pressed={!consoleView} onClick={() => { setConsoleView(false); setViewMode("2d"); }}>Habitat Editor</button>
+          <button className={`btn${!consoleView ? " active" : ""}`} aria-pressed={!consoleView} onClick={() => { setConsoleView(false); setViewMode("2d"); }}>Editor</button>
         </nav>
         <div className="actions">
-          <button className="btn ghost guide-btn" onClick={() => setGuideOpen(true)} title="Quick tour and plain-language glossary">? Guide</button>
+          <button className="btn ghost guide-btn" onClick={() => setGuideOpen(true)} title="Quick tour and plain-language glossary">? Help</button>
           <button className="btn ghost" onClick={() => replaceScenario(blankScenario())}>New</button>
-          <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Replace the canvas with the demo layout (contains intentional issues)">Load demo</button>
-          <button className="btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
+          <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Load the demo layout (has issues on purpose)">Demo</button>
+          <button className="btn" onClick={() => setLibOpen(true)} title="Open, rename, import or export saved layouts">Layouts ({library.length})</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
-          <button className="btn primary" onClick={runAudit} aria-busy={auditing}>{auditing ? "Auditing…" : "Run habitat audit"}</button>
+          <button className="btn primary" onClick={runAudit} aria-busy={auditing} title="Check the layout and score it out of 100">{auditing ? "Auditing…" : "Run audit"}</button>
         </div>
       </header>
       {notice && <div className="warn-box banner" role="alert">{notice} <button className="btn small" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
@@ -459,11 +457,11 @@ export function App() {
             selected={moduleId} onSelect={chooseModule} onInspect={() => navigate("safety")} onReset={() => setCameraReset((value) => value + 1)} onZoom={(factor) => setCameraZoom({ factor })}
             safety={twinSafety} onSafety={setTwinSafety} />}
           <div className="stage-bar">
-            <div className="view-toggle" role="group" aria-label="View">
+            {!consoleView && <div className="view-toggle" role="group" aria-label="View">
               {(["2d", "3d"] as const).map((v) => (
-                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan editor" : "3D habitat"}</button>
+                <button key={v} className={`btn small${viewMode === v ? " active" : ""}`} aria-pressed={viewMode === v} onClick={() => { setViewMode(v); if (v === "3d") setOpened3d(true); }}>{v === "2d" ? "2D plan" : "3D"}</button>
               ))}
-            </div>
+            </div>}
             <button className="btn small" onClick={undo} disabled={!undoStack.length} aria-keyshortcuts="Meta+Z Control+Z"
               title={undoStack.length ? `${undoLabel(undoStack.at(-1)!.e)} (⌘Z / Ctrl+Z)` : "Nothing to undo"}>↶ Undo</button>
             <button className="btn small" onClick={redo} disabled={!redoStack.length} aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
@@ -476,12 +474,12 @@ export function App() {
                   </select>
                 </label>
               )}
-              <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})…` : "+ Floors…"}</button>
+              <button className="btn small" onClick={() => setFloorsOpen(true)} title="Add, rename and compare storeys; stairs, elevators, ladders and utility shafts">{multi ? `Floors (${floors.length})` : "+ Floor"}</button>
             </div>
-            {viewMode === "2d" && <label className="toggle"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap to 0.5 m grid</label>}
-            <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show exit routes</label>
-            {viewMode === "2d" && <span className="legend"><span className="lg-route" /> Clear route <span className="lg-route restricted" /> Narrow route <span className="lg-bottleneck" /> Bottleneck (&lt; 1 m) <span className="lg-door" /> Door <span className="lg-clear" /> Exit keep-clear</span>}
-            <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} rooms reach an exit${multi ? (activeFloor === GROUND_ID ? "" : " via stairs/ladders") : ""}`}</span>
+            {viewMode === "2d" && <label className="toggle" title="Snap to a 0.5 m grid"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /> Snap</label>}
+            <label className="toggle"><input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Exit routes</label>
+            {viewMode === "2d" && <span className="legend" title="Dashed blue: clear route · dotted amber: narrow route · hatched: bottleneck under 1 m · white bar: door · green hatch: keep exit clear"><span className="lg-route" /> Clear <span className="lg-route restricted" /> Narrow <span className="lg-bottleneck" /> Bottleneck</span>}
+            <span className="legend right">{dragging ? "Routes update when you release" : `${egress.reachable.size}/${view.zones.length} rooms reach an exit`}</span>
           </div>
           <div className="canvas-wrap">
             {viewMode === "2d" && view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
@@ -523,7 +521,6 @@ export function App() {
         </section>
         <div className="right-col" hidden={consoleView}>
         {tabBar}
-        {tabIntro}
         {/* Both panels stay mounted (the inactive one is hidden), so switching tabs never cancels a running
             search or loses suggestions, progress or the apply history. */}
         {multi && !project.modules?.length ? (
@@ -548,10 +545,10 @@ export function App() {
           extra={<><ThresholdsPanel thresholds={thresholds} /><StressTestPanel project={projectSource.current} profile={thresholds.profile} environment={env.surroundings} onReport={(report, stale) => setStressRun(report ? { report, stale, json } : null)} /></>} /></ErrorBoundary>}
         <ErrorBoundary label="Life support simulation" hidden={tab !== "life"}><LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} /></ErrorBoundary>
         <ErrorBoundary label="Missions" hidden={tab !== "mission"}><MissionPanel hidden={tab !== "mission"} mission={mission} layout={project} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} /></ErrorBoundary>
+        <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
         {tab === "audit" && <div className="panel volume-panel"><VolumeBreakdown scenario={project} moduleId={moduleId} /></div>}
         {tab === "audit" && <ReportPanel result={result} currentJson={json} layoutName={project.name} saved={library} auditing={auditing} onRun={runAudit} suggestions={optSuggestions}
           thresholds={thresholdsForReport(thresholds.profile, thresholds.fingerprint)} stressTests={stressRun ? stressSectionsForReport(stressRun.report, stressRun.stale || stressRun.json !== json) : null} />}
-        <ErrorBoundary label="The audit panel" hidden={tab !== "audit"} resetKey={result}><ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} layoutId={project.id} zoneName={(id) => allZones(scenario).find((z) => z.id === id)?.name ?? id} /></ErrorBoundary>
         </div>
         {consoleView && <ErrorBoundary label="Mission Control" className="mc-error"><MissionControl project={projectSource.current} audit={!stale ? result?.audit : null} auditing={auditing} readings={consoleReadings}
           mission={consoleMission} rooms={missionRooms} sandbox={ls} outlook={consoleMission ? mission.outlook : null} outlookAt={mission.outlookInfo?.at} env={controlEnv} running={consoleMission ? mission.running : ls.running}

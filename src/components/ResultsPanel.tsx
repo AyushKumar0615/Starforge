@@ -53,7 +53,7 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
       <h2>Layout audit</h2>
         <div className="empty-state">
           <p>Checks have not been run on this layout yet.</p>
-          <button className="btn primary" onClick={onRun}>Run habitat audit</button>
+          <button className="btn primary" onClick={onRun}>Run audit</button>
           <p className="hint">Checks bounds, overlap, volume per crew, neighbour conflicts, noise separation, and emergency egress.</p>
         </div>
         <Disclaimer />

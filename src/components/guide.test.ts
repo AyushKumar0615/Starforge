@@ -19,8 +19,8 @@ describe("first-run guide", () => {
   });
   it("lists the five start-here steps and a glossary; renders nothing when closed", () => {
     const html = renderToString(createElement(GuideDialog, { open: true, onClose: () => {}, onAction: () => {} }));
-    for (const b of ["Show the 3D view", "Run the audit", "Open the drill", "Open Optimize", "Open the 2D editor"]) expect(html).toContain(b);
-    expect(html).toContain("What do these words mean?");
+    for (const b of ["3D view", "Run audit", "Open drill", "Optimize", "2D editor"]) expect(html).toContain(b);
+    expect(html).toContain("Glossary");
     expect(renderToString(createElement(GuideDialog, { open: false, onClose: () => {}, onAction: () => {} }))).toBe("");
   });
 });
