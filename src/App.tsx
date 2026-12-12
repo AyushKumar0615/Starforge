@@ -57,6 +57,8 @@ import { analyseBuildingEgress } from "./domain/buildingEgress";
 import { auditInputKey } from "./domain/audit";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
+import { HULL_SOURCES } from "./domain/hull";
+import { HULL_EXAMPLES } from "./domain/hullPresets";
 import { addZone, blankScenario, newId } from "./scenarioOps";
 import { LIMITS, withSuffix } from "./domain/validate";
 import { commitLayouts, loadLayouts, STORAGE_KEY } from "./storage";
@@ -631,6 +633,11 @@ export function App() {
     if (st.target === "layouts") { setLibOpen(true); return; }
     goWorkspace(st.target.workspace, st.target.tab);
   };
+  // Real-world examples; a 0 g one (rocket section) moves the view to orbit and opens it in 3D.
+  const loadExample = (x: HabitatScenario) => {
+    replaceScenario(x);
+    if (x.hull?.microgravity) { setEnv((e) => ({ ...e, surroundings: "orbit" })); setViewMode("3d"); setOpened3d(true); }
+  };
   // ---- Command palette: existing handlers only (src/shell/appCommands.ts) ----
   const commands = paletteOpen ? buildCommands({
     workspace,
@@ -675,6 +682,14 @@ export function App() {
               <button onClick={(e) => { closeMenu(e); setLibOpen(true); }}>Layouts…<small>Open, compare, import and export</small></button>
             </div>
           </details>
+          <details className="menu">
+            <summary className="btn ghost" aria-label="Rocket section" title="Real spacecraft interiors, several decks, 0 g">🚀 Rocket</summary>
+            <div className="menu-list">
+              {HULL_EXAMPLES.filter((x) => x.kind === "rocket" || x.kind === "capsule").map((x) => (
+                <button key={x.kind} onClick={(e) => { closeMenu(e); loadExample(x.make()); }} title={HULL_SOURCES[x.kind]}>{x.label.replace("Rocket section: ", "")}<small>{x.summary}</small></button>
+              ))}
+            </div>
+          </details>
           <button className="btn ghost lib-btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
           <button className={`btn${sameAsDefaults(thresholds) ? "" : " active"}`} onClick={() => setThrOpen(true)} title="View and edit the safety thresholds (prototype assumptions)">Thresholds{sameAsDefaults(thresholds) ? "" : " · custom"}</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
@@ -690,7 +705,7 @@ export function App() {
 
       <main className={`workspace${consoleView ? " mc-workspace" : workspace === "intelligence" ? " di-workspace" : workspace === "safety" || workspace === "emergency" || workspace === "life" || workspace === "missionsim" || workspace === "reports" ? " safety-workspace" : ""}${workspace === "twin" ? " twin-focus" : ""}`}>
         <div className="mc-editor-slot" hidden={consoleView}>
-        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} onLoadExample={(x) => { replaceScenario(x); }} />
+        <ScenarioPanel reservedOpenings={passageOpenings(project, moduleId)} moduleSelected={moduleId !== CORE} moduleControls={<ModulesPanel affectedModules={comparison?.affectedModules} scenario={project} selected={moduleId} route={showRoutes && !dragging && selectedId ? building.chains.get(selectedId) : undefined} onSelect={chooseModule} onChange={updateProject} />} upperStorey={activeFloor !== GROUND_ID} scenario={view} onChange={(v) => updateView(() => v)} onAddZone={add} canAdd={canAdd} storeyName={multi ? floorInfo(scenario, activeFloor).name : undefined} onLoadExample={loadExample} />
         </div>
         <section className="stage" aria-label={consoleView ? "Digital twin" : "Habitat editor"}>
           {consoleView && <TwinHeader project={project} mode={twinMode} onMode={setTwinMode} coverage={coverageOverlay} onCoverage={(on) => { setCoverageOverlay(on); if (on) requestEngineering((n) => n + 1); }}

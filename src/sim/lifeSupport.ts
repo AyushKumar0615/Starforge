@@ -1,4 +1,6 @@
 import { storeyVolumes } from "../domain/volume";
+import { hullVolume } from "../domain/hull";
+import { floorsOf } from "../domain/building";
 import { modulesOf, moduleScenario } from "../domain/modules";
 import type { HabitatScenario } from "../domain/types";
 
@@ -116,7 +118,9 @@ export function habitatOf(s: HabitatScenario): Habitat {
     }), { crew: s.crewSize, volumeM3: 0, floorAreaM2: 0, hullAreaM2: 0 });
   }
   const fs = storeyVolumes(s);
-  const volumeM3 = fs.reduce((t, f) => t + f.gross, 0);
+  // A 0 g shell (rocket stage, capsule) is one open cabin: the air fills the whole shell, not just the
+  // rooms' clear height.
+  const volumeM3 = s.hull?.microgravity ? hullVolume(s.hull, s.habitat.width, s.habitat.length, floorsOf(s), true) : fs.reduce((t, f) => t + f.gross, 0);
   const floorAreaM2 = fs.reduce((t, f) => t + f.area, 0);
   const top = fs[fs.length - 1], bottom = fs[0];
   const hullAreaM2 = fs.reduce((t, f) => t + (f.habitat.shape === "cylinder" ? Math.PI * f.habitat.width : 2 * (f.habitat.width + f.habitat.length)) * f.habitat.clearHeight, 0) + top.area + bottom.area;
