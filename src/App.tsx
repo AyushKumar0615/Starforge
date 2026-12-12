@@ -3,9 +3,17 @@ import { HabitatCanvas } from "./components/HabitatCanvas";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { OptimizePanel, type PreviewData } from "./components/OptimizePanel";
 import { ResultsPanel } from "./components/ResultsPanel";
+import { StressTestPanel } from "./components/StressTestPanel";
 import { RouteAnalysis } from "./components/RouteAnalysis";
 import { ScenarioPanel } from "./components/ScenarioPanel";
 import { FloorsDialog } from "./components/FloorsDialog";
+import { ThresholdsDialog } from "./components/ThresholdsDialog";
+import { buildAuditReport, type OptimizerSummary, type StressSummary } from "./report/auditReport";
+import { reportMarkdown } from "./report/markdown";
+import { reportPdf } from "./report/pdf";
+import { downloadFile, reportFileName } from "./report/download";
+import { DEFAULT_THRESHOLDS, evacuationOf, loadThresholds, sameAsDefaults, saveThresholds, toAssumptions, toLifeLimits, toStressConfig, type Thresholds } from "./thresholds";
+import { ASSUMPTIONS } from "./domain/assumptions";
 import { connectionsOn, floorInfo, floorOfZone, floorScenario, floorsOf, GROUND_ID, withFloorScenario } from "./domain/building";
 import { AuditClient } from "./audit/auditClient";
 import { LifeSupportPanel } from "./components/LifeSupportPanel";
@@ -13,21 +21,24 @@ import { useLifeSupport } from "./sim/useLifeSupport";
 import { MissionPanel } from "./components/MissionPanel";
 import { DESTINATION_LABEL, habitatFor, missionClock, PHASE_LABEL } from "./mission/mission";
 import { useMission } from "./mission/useMission";
-import { hourOf, SYSTEM_LABEL } from "./sim/lifeSupport";
+import { hourOf, LIMITS_LS, SYSTEM_LABEL } from "./sim/lifeSupport";
 import type { Surroundings } from "./view3d/environment";
 import { missionImmersive, sandboxImmersive } from "./view3d/immersiveInput";
 import type { MissionAction } from "./mission/mission";
 import { analyseBuildingEgress } from "./domain/buildingEgress";
+import { auditInputKey } from "./domain/audit";
 import { demoBuilding, demoScenario } from "./domain/sample";
 import type { AuditResult, DailyTrip, Finding, HabitatScenario, Rect, ZoneType } from "./domain/types";
 import { addZone, blankScenario, newId } from "./scenarioOps";
 import { LIMITS, withSuffix } from "./domain/validate";
 import { loadLayouts, saveLayouts } from "./storage";
+import { loadResults, saveResults, type SavedResults, type SavedStress } from "./results";
 import { applyUndo, redoFor, snapshot, undoLabel, UNDO_LIMIT, type UndoEntry } from "./undo";
 import type { Recommendation } from "./optimize/explain";
 import { asNewLayout } from "./optimize/alternatives";
 
 const initialLibrary = loadLayouts();
+const initialResults = loadResults();
 // Three.js loads only when the 3D view is first opened (separate chunk); 2D users never download it.
 const Habitat3DView = lazy(() => import("./view3d/Habitat3DView"));
 
@@ -48,7 +59,41 @@ export function App() {
   const [notice, setNotice] = useState<string | undefined>(initialLibrary.warning);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ ids: string[]; findingId: string | null }>({ ids: [], findingId: null });
-  const [result, setResult] = useState<{ audit: AuditResult; json: string } | null>(null);
+  const [result, setResult] = useState<{ audit: AuditResult; json: string; key: string; assumptions?: unknown; thresholds?: Thresholds } | null>(null);
+  // M22: the last optimizer run and stress test, as their panels report them (for the audit report).
+  const [optSummary, setOptSummary] = useState<OptimizerSummary | null>(null);
+  const [stressSummary, setStressSummary] = useState<StressSummary | null>(null);
+  // M23: stress-test results saved with layouts (src/results.ts). `restored` is the entry for the open layout
+  // (changed only when another layout is opened, so a run in progress is never interrupted); `latestStress`
+  // is what the panel last reported, written to storage when the layout is saved.
+  const [results, setResults] = useState<SavedResults>(initialResults.results);
+  const [restored, setRestored] = useState<SavedStress | null>(() => initialResults.results[scenario.id] ?? null);
+  const latestStress = useRef<SavedStress | null>(null);
+  // M21: editable safety thresholds (per browser). The engines receive derived objects; at defaults these are the
+  // original constants, so every result is unchanged until a threshold is edited.
+  const [thr, setThr] = useState(() => loadThresholds());
+  const thresholds = thr.thresholds;
+  const [thrOpen, setThrOpen] = useState(false);
+  const assumptions = useMemo(() => toAssumptions(thresholds), [thresholds]);
+  const lifeLimits = useMemo(() => toLifeLimits(thresholds), [thresholds]);
+  const stressConfig = useMemo(() => toStressConfig(thresholds), [thresholds]);
+  const missionSnapshot = useMemo(() => ({ ...(lifeLimits !== LIMITS_LS ? { limits: lifeLimits } : {}), ...(assumptions !== ASSUMPTIONS ? { evacuation: evacuationOf(thresholds) } : {}) }), [lifeLimits, assumptions, thresholds]);
+  // M22: the audit report is built from the audit result, the exact layout it ran on (its JSON snapshot) and the
+  // thresholds it used, plus the optimizer and stress-test results the panels report (each marked if stale).
+  const exportReport = (kind: "pdf" | "md") => {
+    if (!result) return;
+    const audited = JSON.parse(result.json) as HabitatScenario;
+    const layout = audited.id === scenario.id ? { ...audited, name: scenario.name } : audited; // a rename alone does not change the audit
+    const report = buildAuditReport({ layout, audit: result.audit, assumptions: (result.assumptions as typeof assumptions | undefined) ?? ASSUMPTIONS, thresholds: result.thresholds ?? thresholds,
+      auditStale: stale, optimizer: optSummary, stress: stressSummary, site: DESTINATION_LABEL[env.surroundings], generatedAt: new Date().toISOString() });
+    if (kind === "md") downloadFile(reportFileName(layout.name, "md"), reportMarkdown(report), "text/markdown");
+    else downloadFile(reportFileName(layout.name, "pdf"), reportPdf(report), "application/pdf");
+  };
+  // M23: both warnings are kept when the layouts and the thresholds were unreadable at start-up.
+  useEffect(() => {
+    for (const w of [thr.warning, initialResults.warning]) if (w) setNotice((n) => (!n ? w : n.includes(w) ? n : `${n} ${w}`));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveThr = (t: Thresholds) => { const err = saveThresholds(t); if (!err) setThr({ thresholds: t }); return err; };
   const [showRoutes, setShowRoutes] = useState(true);
   const [snap, setSnap] = useState(true);
   const [libOpen, setLibOpen] = useState(false);
@@ -64,10 +109,14 @@ export function App() {
   // JSON of the scenario as last loaded or saved; differs once the user edits.
   const [baseline, setBaseline] = useState(() => JSON.stringify(scenario));
 
-  const json = JSON.stringify(scenario);
+  // M23: serialised once per change (large buildings: about 1 ms per 2,000 rooms), not on every render.
+  const json = useMemo(() => JSON.stringify(scenario), [scenario]);
   const saved = library.find((l) => l.id === scenario.id);
-  const dirty = !saved || JSON.stringify(saved) !== json;
-  const stale = !!result && result.json !== json;
+  const savedJson = useMemo(() => (saved ? JSON.stringify(saved) : null), [saved]);
+  const dirty = savedJson !== json;
+  // M23: stale by content: what the audit depends on (not name or timestamps), and the layout thresholds' values.
+  const auditKey = useMemo(() => auditInputKey(scenario), [scenario]);
+  const stale = !!result && (result.key !== auditKey || JSON.stringify((result.thresholds ?? DEFAULT_THRESHOLDS).layout) !== JSON.stringify(thresholds.layout));
   // Routes are recomputed after each completed edit, not on every pointer move of a drag.
   const [dragging, setDragging] = useState(false);
   const routeSource = useRef(scenario);
@@ -76,7 +125,7 @@ export function App() {
   const activeFloor = floorsOf(scenario).some((f) => f.id === floorId) ? floorId : GROUND_ID;
   const view = useMemo(() => floorScenario(scenario, activeFloor), [scenario, activeFloor]);
   const multi = floorsOf(scenario).length > 1 || !!scenario.building?.connections.length;
-  const building = useMemo(() => analyseBuildingEgress(routeSource.current), [routeSource.current]);
+  const building = useMemo(() => analyseBuildingEgress(routeSource.current, assumptions), [routeSource.current, assumptions]); // eslint-disable-line react-hooks/exhaustive-deps
   const egress = building.floors.get(activeFloor) ?? building.floors.get(GROUND_ID)!;
   const routeView = useMemo(() => floorScenario(routeSource.current, activeFloor), [routeSource.current, activeFloor]); // eslint-disable-line react-hooks/exhaustive-deps
   const setFloorId = (id: string) => { if (id !== activeFloor) { setFloorIdState(id); setPreview(null); } };
@@ -102,20 +151,30 @@ export function App() {
     setSelectedId(null);
     setHighlight({ ids: [], findingId: null });
     setResult(null);
+    setRestored(results[s.id] ?? null);
     return true;
   };
   const save = () => {
     const s = { ...scenario, updatedAt: new Date().toISOString() };
-    if (persist(saved ? library.map((l) => (l.id === s.id ? s : l)) : [...library, s])) { setScenario(s); setBaseline(JSON.stringify(s)); }
+    const next = library.map((l) => (l.id === s.id ? s : l));
+    if (!persist(saved ? next : [...library, s])) return;
+    setScenario(s); setBaseline(JSON.stringify(s));
+    // M23: the current stress-test result is saved with the layout (its own key; layouts are untouched).
+    const stress: SavedResults = { ...results };
+    if (latestStress.current) stress[s.id] = latestStress.current; else delete stress[s.id];
+    setResults(stress);
+    const err = saveResults(stress, [...library.map((l) => l.id), s.id]);
+    if (err) setNotice(err);
   };
   const runAudit = () => {
-    const at = json, s = scenario;
+    const at = json, k = auditKey, s = scenario;
     auditClient.current ??= new AuditClient();
     setAuditing(true);
-    auditClient.current.run(s).then((o) => {
+    const a = assumptions;
+    auditClient.current.run(s, new Date(), a !== ASSUMPTIONS ? a : undefined).then((o) => {
       if (o.kind === "superseded") return;
       setAuditing(false);
-      setResult({ audit: o.result, json: at });
+      setResult({ audit: o.result, json: at, key: k, assumptions: a, thresholds });
       if (o.fallbackReason) setNotice(`Audit ran on the main thread (${o.fallbackReason}).`);
     });
   };
@@ -187,7 +246,7 @@ export function App() {
   const stableSelect = useCallback((id: string | null) => selectRef.current(id), []);
   const showFinding = (f: Finding) => { goToZone(f.affectedZoneIds[0] ?? null); setHighlight({ ids: f.affectedZoneIds, findingId: f.id }); setSelectedId(f.affectedZoneIds[0] ?? null); };
   const floors = floorsOf(scenario);
-  const ls = useLifeSupport(scenario, env.surroundings, env.hour);
+  const ls = useLifeSupport(scenario, env.surroundings, env.hour, lifeLimits !== LIMITS_LS ? lifeLimits : undefined);
   // M13: an open mission drives the 3D view (its destination, clock, life support, events); otherwise the
   // M12 sandbox does. While the sandbox runs, its clock drives the time of day; paused, the slider moves it.
   const mission = useMission();
@@ -214,6 +273,7 @@ export function App() {
   const missionInfo = mission.active && mission.view ? {
     name: mission.active.name, clock: missionClock(mission.active.state.t), phase: mission.active.state.outcome === "running" ? PHASE_LABEL[mission.view.phase] : mission.active.state.outcome === "complete" ? "Mission complete" : "Mission failed",
     destination: DESTINATION_LABEL[mission.active.destination], health: mission.active.state.health, markers: mission.view.markers,
+    ...(mission.active.limits ? { limits: mission.active.limits } : {}),
     fireZoneId: mission.active.state.fire?.active ? mission.active.state.fire.zoneId : null, evacuated: mission.active.state.evacuated,
     failed: (mLs?.failed ?? []).map((k) => SYSTEM_LABEL[k]), crew: habitatFor(mission.active).crew,
     ...(mission.view.rooms?.length ? { rooms: mission.view.rooms, links: mission.view.links } : {}),
@@ -249,6 +309,7 @@ export function App() {
           <button className="btn ghost" onClick={() => replaceScenario(blankScenario())}>New</button>
           <button className="btn ghost" onClick={() => replaceScenario(demoScenario())} title="Replace the canvas with the demo layout (contains intentional issues)">Load demo</button>
           <button className="btn" onClick={() => setLibOpen(true)}>Layouts ({library.length})</button>
+          <button className={`btn${sameAsDefaults(thresholds) ? "" : " active"}`} onClick={() => setThrOpen(true)} title="View and edit the safety thresholds (prototype assumptions)">Thresholds{sameAsDefaults(thresholds) ? "" : " · custom"}</button>
           <button className="btn" onClick={save} disabled={!dirty}>Save</button>
           <button className="btn primary" onClick={runAudit} aria-busy={auditing}>{auditing ? "Auditing…" : "Run habitat audit"}</button>
         </div>
@@ -286,7 +347,7 @@ export function App() {
           <div className="canvas-wrap">
             {view.zones.length === 0 && <div className="canvas-empty">{multi ? `${floorInfo(scenario, activeFloor).name} is empty.` : "Empty habitat."} Add zones from the palette on the left.</div>}
             <div className="canvas-2d" hidden={viewMode !== "2d"}>
-              <HabitatCanvas scenario={view} connections={connectionsOn(scenario, activeFloor)} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
+              <HabitatCanvas assumptions={assumptions} scenario={view} connections={connectionsOn(scenario, activeFloor)} selectedId={selectedId} highlightIds={highlight.ids} flaggedIds={flagged} egress={egress} showRoutes={showRoutes && !dragging} preview={dragging ? null : preview} snap={snap} onDragActive={setDragging} onSelect={select} onRectChange={setRect} onRecordRect={recordRect} onDelete={deleteZone} />
             </div>
             {opened3d && (
               <Suspense fallback={<p className="view3d-loading" role="status">Loading 3D view…</p>}>
@@ -309,18 +370,19 @@ export function App() {
             <p className="hint">The audit, evacuation routes and 3D view cover every storey. To optimize one storey's room arrangement, duplicate the layout and remove the other storeys and connections in Floors….</p>
           </section>
         ) : (
-          <OptimizePanel visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
+          <OptimizePanel onSummary={setOptSummary} assumptions={assumptions} visible={tab === "optimize"} scenario={routeSource.current} dragging={dragging} previewId={preview?.recId ?? null} onPreview={setPreview} onApply={applyRecommendation} onTripsChange={setTrips}
             onOpenAlternative={(alt) => replaceScenario(asNewLayout(alt, newId(), new Date().toISOString()))} />
         )}
         <LifeSupportPanel hidden={tab !== "life"} ls={ls} env={env.surroundings} />
-        <MissionPanel hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
-        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
+        <MissionPanel snapshot={missionSnapshot} hidden={tab !== "mission"} mission={mission} layout={scenario} onOpenLayout={(s) => replaceScenario(s)} onLocate={(id) => { goToZone(id); setSelectedId(id); }} />
+        <ResultsPanel hidden={tab !== "audit"} routes={<RouteAnalysis assumptions={assumptions} scenario={routeView} egress={egress} dragging={dragging} selectedId={selectedId} onSelect={stableSelect} />} stress={<StressTestPanel saved={restored} onResult={(s, k) => { setStressSummary(s); latestStress.current = s && k ? { key: k, result: s.result } : null; }} config={stressConfig} limits={lifeLimits !== LIMITS_LS ? lifeLimits : undefined} assumptions={assumptions !== ASSUMPTIONS ? assumptions : undefined} layout={routeSource.current} destination={env.surroundings} onHighlight={(ids) => setHighlight({ ids, findingId: null })} onSelect={stableSelect} />} assumptions={(result?.assumptions as typeof assumptions | undefined) ?? assumptions} onEditThresholds={() => setThrOpen(true)} onExport={exportReport} result={result?.audit ?? null} stale={stale} onRun={runAudit} onFinding={showFinding} activeFindingId={highlight.findingId} />
         </div>
       </main>
 
       <FloorsDialog open={floorsOpen} onClose={() => setFloorsOpen(false)} scenario={scenario} egress={building} floorId={activeFloor}
         onChange={(s) => { setScenario(s); setPreview(null); }} onGoTo={(id) => { setFloorId(id); setSelectedId(null); }}
         onLoadDemo={() => { if (replaceScenario(demoBuilding())) setFloorsOpen(false); }} />
+      <ThresholdsDialog open={thrOpen} thresholds={thresholds} onClose={() => setThrOpen(false)} onSave={saveThr} />
       <LibraryDialog open={libOpen} onClose={() => setLibOpen(false)} layouts={library} currentId={scenario.id} warning={notice}
         onOpen={(s) => { if (replaceScenario(s)) setLibOpen(false); }}
         onDuplicate={(s) => { const now = new Date().toISOString(); const copy = { ...s, id: newId(), name: withSuffix(s.name, " (copy)"), createdAt: now, updatedAt: now }; if (persist([...library, copy]) && replaceScenario(copy)) setLibOpen(false); }}

@@ -123,8 +123,10 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     }
   // ACC-01 (M11): accessibility of door openings (clear width), an assumption, not a standard.
   for (const z of s.zones)
-    if (z.door && (z.door.width ?? a.doorWidth) < a.accessibleDoorWidth)
-      f.push(finding("ACC-01", "warning", "egress", [z], `Door of ${z.name} is narrower than the accessible width`, `${z.name}'s door is ${z.door.width} m wide; the prototype accessible clear width is ${a.accessibleDoorWidth} m (wheelchair or stretcher access).`, `Widen ${z.name}'s door to at least ${a.accessibleDoorWidth} m.`, { doorWidthM: z.door.width!, accessibleWidthM: a.accessibleDoorWidth }));
+    if (z.door && (z.door.width ?? a.doorWidth) < a.accessibleDoorWidth) {
+      const w = z.door.width ?? a.doorWidth; // M23: a door without its own width has the default width
+      f.push(finding("ACC-01", "warning", "egress", [z], `Door of ${z.name} is narrower than the accessible width`, `${z.name}'s door is ${w} m wide${z.door.width === undefined ? " (default width)" : ""}; the prototype accessible clear width is ${a.accessibleDoorWidth} m (wheelchair or stretcher access).`, `Widen ${z.name}'s door to at least ${a.accessibleDoorWidth} m.`, { doorWidthM: w!, accessibleWidthM: a.accessibleDoorWidth }));
+    }
   const noDoor = s.zones.filter((z) => !z.door);
   if (noDoor.length)
     f.push(finding("EGR-05", "info", "egress", noDoor, `${noDoor.length} zone(s) have no door set`, `Routes for ${noDoor.map((z) => z.name).slice(0, 5).join(", ")}${noDoor.length > 5 ? ", …" : ""} assume the zone can be left from any side (layouts saved before doors existed).`, "Select each zone and set its door side in the inspector.", { zones: noDoor.length }));
@@ -156,3 +158,7 @@ export function audit(s: HabitatScenario, a: Assumptions = ASSUMPTIONS, now = ne
     auditedAt: now.toISOString(),
   };
 }
+
+// M23: what an audit result depends on (geometry, rooms, doors, exits, crew, mission length, storeys). Name, id and
+// timestamps are left out, so saving or renaming a layout does not make a valid audit look stale.
+export const auditInputKey = (s: HabitatScenario) => JSON.stringify([s.crewSize, s.missionDurationDays, s.habitat, s.exits, s.zones, s.building ?? null]);

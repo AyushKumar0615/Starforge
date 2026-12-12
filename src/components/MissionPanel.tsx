@@ -5,16 +5,17 @@ import { DESTINATION_LABEL, MISSION, missionClock, missionEnd, PHASE_LABEL, prog
 import { MISSION_SPEEDS, type MissionRunner } from "../mission/useMission";
 import { ACTIVITY_LABEL, activityOf, efficiency, ROLE_LABEL } from "../mission/crew";
 import { compareReports, missionReport, reportMarkdown } from "../mission/report";
-import { crewRoom, DEFAULT_ALLOC, foodPerDay, type Alloc, type RoomState } from "../mission/mission";
+import { crewRoom, DEFAULT_ALLOC, foodPerDay, type Alloc, type Evacuation, type RoomState } from "../mission/mission";
 import { allZones } from "../domain/building";
-import { hourOf } from "../sim/lifeSupport";
+import { hourOf, type LifeLimits } from "../sim/lifeSupport";
 import { SYSTEM_LABEL, SYSTEMS } from "../sim/lifeSupport";
 
 // MISSION CONTROL (M13). Everything shown comes from the mission engine (src/mission/mission.ts): status,
 // timeline, simulated crew health, objectives, alerts, reserves, trends over the whole mission and the event
 // log; every button is a crew action applied to the simulation. Crew health is a simulated exposure score.
 
-type Props = { hidden?: boolean; mission: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void; onLocate?: (zoneId: string) => void };
+// M21: `snapshot` = the active thresholds a new mission keeps (limits, evacuation timing); absent = defaults.
+type Props = { snapshot?: { limits?: LifeLimits; evacuation?: Evacuation }; hidden?: boolean; mission: MissionRunner; layout: HabitatScenario; onOpenLayout: (s: HabitatScenario) => void; onLocate?: (zoneId: string) => void };
 // Saves a text file locally (no upload anywhere).
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
@@ -42,7 +43,7 @@ function Chart({ data, k, label, unit, lo, hi }: { data: Sample[]; k: keyof Samp
   );
 }
 
-export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocate }: Props) {
+export function MissionPanel({ snapshot, hidden, mission: M, layout, onOpenLayout, onLocate }: Props) {
   const [form, setForm] = useState({ name: "Mission 1", destination: "lunar" as Destination, crew: layout.crewSize, durationDays: 30, kind: "breach" as ScenarioKind, atHour: 30, seed: 1, ops: true, shifts: "staggered" as "single" | "staggered", resupplyDays: 0, failures: true, spares: 4, autoRepair: true, spatial: true, physics: true });
   const [cmp, setCmp] = useState<[string, string]>(["", ""]);
   // The crew default follows the current layout until the user edits it.
@@ -56,7 +57,7 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocat
       {!a ? (
         <>
           <h3>New mission</h3>
-          <form className="m-form" onSubmit={(e) => { e.preventDefault(); M.create({ name: form.name.trim() || "Mission", layout, destination: form.destination, crew: form.crew, durationDays: form.durationDays, emergency: { kind: form.kind, atHour: form.atHour }, seed: form.seed, ops: form.ops ? { shifts: form.shifts, resupplyDays: form.resupplyDays, failures: form.failures, spares: form.spares, autoRepair: form.autoRepair, spatial: form.spatial, physics: form.spatial && form.physics } : undefined }); }}>
+          <form className="m-form" onSubmit={(e) => { e.preventDefault(); M.create({ name: form.name.trim() || "Mission", layout, destination: form.destination, crew: form.crew, durationDays: form.durationDays, emergency: { kind: form.kind, atHour: form.atHour }, seed: form.seed, ...snapshot, ops: form.ops ? { shifts: form.shifts, resupplyDays: form.resupplyDays, failures: form.failures, spares: form.spares, autoRepair: form.autoRepair, spatial: form.spatial, physics: form.spatial && form.physics, evacTransit: form.spatial && form.physics } : undefined }); }}>
             <label className="field"><span className="field-label">Name</span><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <div className="row2">
               <label className="field"><span className="field-label">Destination</span><select value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value as Destination })}>{(Object.keys(DESTINATION_LABEL) as Destination[]).map((d) => <option key={d} value={d}>{DESTINATION_LABEL[d]} (transit {MISSION.transitDays[d]} d)</option>)}</select></label>
@@ -83,7 +84,7 @@ export function MissionPanel({ hidden, mission: M, layout, onOpenLayout, onLocat
                 </div>
                 <label className="toggle"><input type="checkbox" checked={form.autoRepair} onChange={(e) => setForm({ ...form, autoRepair: e.target.checked })} /> Standing order: free crew start repairs themselves (untick to make every repair a mission-control decision)</label>
                 <label className="toggle"><input type="checkbox" checked={form.spatial} onChange={(e) => setForm({ ...form, spatial: e.target.checked, kind: !e.target.checked && form.kind === "contamination" ? "none" : form.kind })} /> Room-level atmosphere (M15): air, pressure, temperature and contaminants per room, ventilation between rooms, isolation</label>
-                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics (M18): breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments</label>}
+                {form.spatial && <label className="toggle"><input type="checkbox" checked={form.physics} onChange={(e) => setForm({ ...form, physics: e.target.checked })} /> Room physics (M18): breach orifice flow, airlocks, equipment heat in its room, ducted thermal control, per-room ventilation units, experiments; evacuation takes each person's route time (M20)</label>}
                 <p className="hint">Individual simulated crew with a daily schedule, crew-time repairs with spare kits, food and resupply. Unticked: the M13 model (one aggregate crew).</p>
               </> : <p className="hint">M13 model: one aggregate crew, fixed repair times.</p>}
             </fieldset>

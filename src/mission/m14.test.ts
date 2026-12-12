@@ -7,6 +7,7 @@ import { activityOf, metabolicFactor, roster, SCHEDULE_MEAN, scheduledActivity, 
 import { advanceMission, applyAction, createMission, failurePlan, habitatFor, MISSION, missionMarkers, opsStart, type Mission, type MissionState, type Ops, type ScenarioKind } from "./mission";
 import { loadMissions, missionProblems, saveMissions } from "./missionStore";
 import { compareReports, missionReport, reportMarkdown } from "./report";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const H = 3600, D = 86400;
@@ -265,7 +266,7 @@ describe("mission report and comparison (M14)", () => {
 });
 
 describe("performance (M14, measured)", () => {
-  it("30-day M14 mission, 48 h forecast and the advisor", () => {
+  perfIt("30-day M14 mission, 48 h forecast and the advisor", () => {
     const m = make("none", { failures: true, resupplyDays: 10, shifts: "staggered", autoRepair: true }, { days: 30 }); // standing order keeps it going for the full 30 days
     const fire = make("fire", {}, { days: 30, atHour: 50 });
     let t = performance.now();

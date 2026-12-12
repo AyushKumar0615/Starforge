@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
 import type { HabitatScenario } from "../domain/types";
 import { newId } from "../scenarioOps";
-import { hoursToUnsafe, overall, ratesPerHour, readings } from "../sim/lifeSupport";
+import { hoursToUnsafe, overall, ratesPerHour, readings, type LifeLimits } from "../sim/lifeSupport";
 import { adviseSteps, forecast, type Advice } from "./advisor";
-import { advanceMission, airFlows, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type MissionAction, type Ops, type ScenarioKind } from "./mission";
+import { advanceMission, airFlows, airLinks, applyAction, createMission, habitatFor, missionMarkers, phaseAt, roomStates, type Destination, type Mission, type Evacuation, type MissionAction, type Ops, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, saveMissions } from "./missionStore";
 import { ForecastClient, type ForecastResult } from "./forecastClient";
 import { logistics } from "./logistics";
@@ -110,7 +110,7 @@ export function useMission() {
     advice: advice && active && advice.id === active.id ? { ...advice, stale: advice.base !== active.state } : null, runAdvisor, clearAdvice: () => { adviceRun.current++; setAdvice(null); },
     // Apply the first recommended step; the rest of the plan stays (it was computed assuming this step).
     applyAdvice: () => { const st = advice?.result?.steps[0]; const m = ref.current; if (!st || !m) return; const next = applyAction(m, m.state, st.action, evacuationS); if (next !== m.state) { setActive({ ...m, state: next }); setDirty(true); } setAdvice({ ...advice!, base: next, result: { ...advice!.result!, steps: advice!.result!.steps.slice(1) } }); },
-    create: (p: { name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; ops?: Ops }) => {
+    create: (p: { name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; ops?: Ops; limits?: LifeLimits; evacuation?: Evacuation }) => {
       if (ref.current && dirty) saveActive();
       const m = createMission({ ...p, id: newId(), now: new Date().toISOString() });
       setRunning(false);

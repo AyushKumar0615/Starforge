@@ -5,6 +5,7 @@ import { demoScenario } from "../domain/sample";
 import type { HabitatScenario, HabitatZone, ZoneType } from "../domain/types";
 import { rectToBox, toScene, VIEW3D } from "./coords";
 import { buildSceneModel, COLORS } from "./sceneModel";
+import { best, perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const build = (s: HabitatScenario, extra: Partial<Parameters<typeof buildSceneModel>[0]> = {}) => buildSceneModel({ scenario: s, egress: analyseEgress(s), ...extra });
@@ -85,15 +86,13 @@ describe("scene model: routes, selection, preview", () => {
 });
 
 describe("scene model: 200 zones", () => {
-  it("builds quickly", () => {
+  perfIt("builds quickly", () => {
     const types: ZoneType[] = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"];
     const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
     const big: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };
     const eg = analyseEgress(big);
-    buildSceneModel({ scenario: big, egress: eg });
-    const t = performance.now();
     const m = buildSceneModel({ scenario: big, egress: eg });
-    const ms = performance.now() - t;
+    const ms = best(() => buildSceneModel({ scenario: big, egress: eg }), 5);
     expect(m.lines.length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(50);
     console.log(`overlays, 200 zones: ${ms.toFixed(1)} ms, ${m.patches.length} patches, ${m.lines.length} lines`);

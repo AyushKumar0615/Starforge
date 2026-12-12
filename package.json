@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "npm run test:unit && npm run test:perf",
+    "test:unit": "vitest run",
+    "test:perf": "ORBITAL_PERF=1 vitest run --no-file-parallelism -t '\\[perf\\]'",
     "test:watch": "vitest"
   },
   "dependencies": {

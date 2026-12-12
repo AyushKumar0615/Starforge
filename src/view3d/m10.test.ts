@@ -11,6 +11,7 @@ import { exitDistanceAt, headBob, NAV, navWorld, spawnAstronaut, stepAstronaut, 
 import { routePose } from "./walker";
 import { buildStoreys, furnitureEverywhere } from "./storeys";
 import { buildStructure, defaultWallSettings, HULL, type Part } from "./structure";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const lo = (p: Part, k: "x" | "z") => p.box.centre[k] - p.box.size[k] / 2;
@@ -195,7 +196,7 @@ describe("performance fixes", () => {
 });
 
 describe("performance at scale: 10 storeys × 200 rooms", () => {
-  it("an edit on one storey re-runs evacuation for that storey only (measured against a cold run)", () => {
+  perfIt("an edit on one storey re-runs evacuation for that storey only (measured against a cold run)", () => {
     const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
     const rooms = (p: string) => Array.from({ length: 200 }, (_, i) => ({ id: `${p}z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south" as const, offset: 0.75 } }));
     const ids = ["ground", ...Array.from({ length: 9 }, (_, i) => `f${i + 1}`)];

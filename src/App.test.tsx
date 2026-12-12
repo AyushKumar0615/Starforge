@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -163,5 +163,30 @@ describe("Mission tab (M13, server-rendered)", () => {
     expect(html).toMatch(/Airborne contaminants/);
     expect(html).toMatch(/Expected: /);
     expect(html).toMatch(/Other first steps considered/);
+  });
+
+  // M23: running the audit used to wipe a stress-test result that was on screen. ResultsPanel returned a
+  // different <aside> for "no result yet", which put `stress` at another position in the tree, so React
+  // rebuilt StressTestPanel and the result it held was gone. Everything around `stress` must stay identical
+  // in both states; then React keeps the same component instance.
+  it("REGRESSION: the stress panel keeps its place whether or not an audit has run", async () => {
+    const { ResultsPanel } = await import("./components/ResultsPanel");
+    const { audit } = await import("./domain/audit");
+    const { demoScenario } = await import("./domain/sample");
+    const STRESS = createElement("div", { "data-testid": "stress" });
+    // React decides what to keep by position among its siblings, so that is what this checks: the panel is
+    // called directly and its children are compared. Rendering to HTML cannot see it (the markup around
+    // `stress` is identical either way; only its index among the children moves).
+    const children = (result: import("./domain/types").AuditResult | null) =>
+      Children.toArray((ResultsPanel({
+        routes: createElement("div", { "data-testid": "routes" }), stress: STRESS,
+        result, stale: false, onRun: () => {}, onFinding: () => {}, activeFindingId: null,
+      }) as ReactElement<{ children: ReactNode }>).props.children);
+    const at = (list: ReturnType<typeof children>) => list.findIndex((c) => isValidElement(c) && (c.props as Record<string, unknown>)["data-testid"] === "stress");
+    const empty = children(null);
+    const withResult = children(audit(demoScenario("2026-01-01T00:00:00.000Z"), undefined, new Date("2026-01-01T00:00:00.000Z")));
+    expect(at(empty)).toBeGreaterThanOrEqual(0);
+    expect(at(withResult)).toBe(at(empty)); // same slot → React keeps the same StressTestPanel instance
+    expect(withResult.length).toBe(empty.length); // and the same number of siblings around it
   });
 });

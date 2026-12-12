@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { ASSUMPTIONS } from "../domain/assumptions";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { doorSegment, exitClearance, exitWall, type EgressAnalysis } from "../domain/egress";
 import { round } from "../domain/geometry";
 import type { HabitatScenario, HabitatZone, Point, Rect, Route, VerticalConnection } from "../domain/types";
@@ -7,6 +7,7 @@ import { sameRect } from "../undo";
 import { ZONE_META } from "../zoneMeta";
 
 type Props = {
+  assumptions?: Assumptions; // M21: active thresholds (exit keep-clear depth)
   scenario: HabitatScenario;
   selectedId: string | null;
   highlightIds: string[];
@@ -28,7 +29,7 @@ const CONN_CODE = { stair: "STAIR", elevator: "LIFT", ladder: "LADDER", shaft: "
 const M = 1.2; // margin around the habitat, metres
 const STEP = ASSUMPTIONS.gridStep;
 
-export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, connections = [] }: Props) {
+export function HabitatCanvas({ assumptions, scenario, selectedId, highlightIds, flaggedIds, egress, showRoutes, snap, onSelect, onRectChange, onRecordRect, onDragActive, onDelete, preview, connections = [] }: Props) {
   const { width: W, length: L } = scenario.habitat;
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; mode: "move" | "resize"; start: Point; rect: Rect } | null>(null);
@@ -45,8 +46,10 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
 
   const startDrag = (e: PointerEvent, id: string, mode: "move" | "resize", rect: Rect) => {
     e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
     drag.current = { id, mode, start: toMetres(e), rect };
+    // Capture keeps the drag alive outside the zone, but it throws if the pointer is already gone (a very
+    // fast tap, a cancelled touch). Move, up and cancel are on the SVG root, so the drag works without it.
+    try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* drag continues uncaptured */ }
     onDragActive(true);
     onSelect(id);
   };
@@ -108,7 +111,7 @@ export function HabitatCanvas({ scenario, selectedId, highlightIds, flaggedIds, 
       <rect x={0} y={0} width={W} height={L} className="boundary" />
 
       {scenario.exits.map((e) => {
-        const c = exitClearance(e, W, L);
+        const c = exitClearance(e, W, L, assumptions);
         const vertical = ["west", "east"].includes(exitWall(e, W, L));
         const h = e.width / 2;
         return (

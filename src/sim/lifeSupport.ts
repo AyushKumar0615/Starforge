@@ -43,6 +43,7 @@ export type Habitat = {
   waterScale?: number; // M15: crew activity multiplier on water use (default 1)
   zonal?: Zonal; // M15: room-network model replacing the lumped gas-and-heat section (absent = M12 lumped model)
   crewAt?: number[]; // M15: crew metabolic load per zonal node (person-equivalents at the daily average)
+  limits?: LifeLimits; // M21: status limits (absent = LIMITS_LS defaults)
 };
 // M15 hook (implemented in atmosphere.ts): advances gases and heat per room and writes the habitat totals
 // (s.n, s.tempC) back, so power, water and every caller keep working; `worst` gives the worst habitable room.
@@ -204,6 +205,8 @@ export const LIMITS_LS = {
   temp: { caution: [18, 27], unsafe: [10, 35] }, waterDays: { caution: 3, unsafe: 1 }, battery: { caution: 0.2, unsafe: 0.05 },
   tox: { caution: 1, unsafe: 20 }, // M15 airborne contaminants (mg/m³): prototype assumption, not an exposure standard
 };
+// M21: the limits as a type, so a mission or the thresholds panel can carry its own copy.
+export type LifeLimits = { o2: { caution: number; unsafe: number }; co2: { caution: number; unsafe: number }; pressure: { caution: number; unsafe: number }; temp: { caution: number[]; unsafe: number[] }; waterDays: { caution: number; unsafe: number }; battery: { caution: number; unsafe: number }; tox: { caution: number; unsafe: number } };
 const low = (v: number, l: { caution: number; unsafe: number }): Status => (v < l.unsafe ? "unsafe" : v < l.caution ? "caution" : "nominal");
 const high = (v: number, l: { caution: number; unsafe: number }): Status => (v > l.unsafe ? "unsafe" : v > l.caution ? "caution" : "nominal");
 const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
@@ -211,7 +214,7 @@ const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 export function readings(s: LsState, h: Habitat, env: Environment): Reading[] {
   // M15 zonal: gas and temperature readings are those of the worst habitable room (named in the note).
   const w = h.zonal && s.air ? h.zonal.worst(s) : null;
-  const p = w ? { o2: w.o2, co2: w.co2, total: w.total } : pressures(s, h), L = LIMITS_LS, tempC = w ? w.temp : s.tempC;
+  const p = w ? { o2: w.o2, co2: w.co2, total: w.total } : pressures(s, h), L = h.limits ?? LIMITS_LS, tempC = w ? w.temp : s.tempC;
   const at = (k: keyof ZonalWorst["where"]) => (w ? `; worst room: ${w.where[k]}` : "");
   const waterDays = s.waterKg / Math.max(1e-9, h.crew * LS.waterPerCrewKgDay * (s.systems.recycler && !s.shed.includes("recycler") ? 1 - LS.recyclerRecovery : 1));
   const t = L.temp;
@@ -242,7 +245,7 @@ export function ratesPerHour(s: LsState, h: Habitat, env: Environment) {
 
 // Hours until a reading crosses its unsafe limit at the current rate (null = not heading there).
 export function hoursToUnsafe(s: LsState, h: Habitat, env: Environment): Partial<Record<"o2" | "co2" | "pressure" | "battery" | "water", number>> {
-  const p = pressures(s, h), r = ratesPerHour(s, h, env), L = LIMITS_LS, out: Partial<Record<"o2" | "co2" | "pressure" | "battery" | "water", number>> = {};
+  const p = pressures(s, h), r = ratesPerHour(s, h, env), L = h.limits ?? LIMITS_LS, out: Partial<Record<"o2" | "co2" | "pressure" | "battery" | "water", number>> = {};
   const until = (v: number, limit: number, rate: number, falling: boolean) => (falling ? (rate < -1e-9 && v > limit ? (v - limit) / -rate : undefined) : rate > 1e-9 && v < limit ? (limit - v) / rate : undefined);
   const set = (k: keyof typeof out, v: number | undefined) => { if (v !== undefined) out[k] = round(v, 1); };
   // O2 is regulated while the generator runs (and has water): no forecast for a held quantity.

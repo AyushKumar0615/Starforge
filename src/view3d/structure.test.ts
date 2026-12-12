@@ -6,6 +6,7 @@ import type { HabitatScenario, HabitatZone, Rect } from "../domain/types";
 import { toScene } from "./coords";
 import { FURNISH, layoutFurniture, placeFurniture } from "./furniture";
 import { buildStructure, cut, defaultWallSettings, HULL, itemBounds, type Part } from "./structure";
+import { best, perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 9);
@@ -179,14 +180,12 @@ describe("furniture", () => {
 });
 
 describe("architecture: 200 zones", () => {
-  it("builds in well under a frame budget per rebuild and stays instancing-friendly", () => {
+  perfIt("builds in well under a frame budget per rebuild and stays instancing-friendly", () => {
     const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
     const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
     const big: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };
-    buildStructure(big);
-    const t0 = performance.now();
     const st = buildStructure(big);
-    const ms = performance.now() - t0;
+    const ms = best(() => buildStructure(big), 5);
     expect(new Set(st.parts.filter((p) => p.zoneId).map((p) => p.zoneId)).size).toBe(200);
     expect(ms).toBeLessThan(200); // generous for parallel runs
     console.log(`architecture, 200 zones: ${ms.toFixed(1)} ms, ${st.parts.length} parts, ${st.colliders.length} colliders`);

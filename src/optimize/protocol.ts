@@ -1,3 +1,4 @@
+import type { Assumptions } from "../domain/assumptions";
 import type { HabitatScenario } from "../domain/types";
 import { generateAlternative, type Alternative, type AlternativeSpec } from "./alternatives";
 import { EvaluationCache } from "./cache";
@@ -9,11 +10,12 @@ import { optimize, type Progress, type SearchOptions, type SearchResult, type St
 // it can be tested without a real Worker; worker.ts is a thin wrapper around it.
 
 // Options that can cross the worker boundary (no functions).
-export type WorkerSearchOptions = Omit<SearchOptions, "now" | "shouldCancel" | "cache" | "onProgress" | "onStep">;
+// M21: `assumptions` (optional, cloneable) are the thresholds the run uses; absent = the defaults.
+export type WorkerSearchOptions = Omit<SearchOptions, "now" | "shouldCancel" | "cache" | "onProgress" | "onStep"> & { assumptions?: Assumptions };
 
 export type ToWorker =
   | { type: "run"; runId: number; scenario: HabitatScenario; options: WorkerSearchOptions }
-  | { type: "alternatives"; runId: number; scenario: HabitatScenario; specs: AlternativeSpec[]; moves: MoveOptions }
+  | { type: "alternatives"; runId: number; scenario: HabitatScenario; specs: AlternativeSpec[]; moves: MoveOptions; assumptions?: Assumptions }
   | { type: "clear-cache" };
 
 export type FromWorker =
@@ -32,7 +34,7 @@ export function createHandler(cache = new EvaluationCache()) {
       const { runId, specs } = msg;
       try {
         specs.forEach((spec, index) => {
-          const alternative = generateAlternative(msg.scenario, spec, msg.moves, { cache, onProgress: (progress) => post({ type: "alt-progress", runId, index, total: specs.length, progress }) });
+          const alternative = generateAlternative(msg.scenario, spec, msg.moves, { cache, onProgress: (progress) => post({ type: "alt-progress", runId, index, total: specs.length, progress }) }, msg.assumptions);
           post({ type: "alternative", runId, index, alternative });
         });
         post({ type: "alternatives-done", runId });
@@ -44,13 +46,14 @@ export function createHandler(cache = new EvaluationCache()) {
     if (msg.type !== "run") return;
     const { runId } = msg;
     try {
+      const { assumptions, ...options } = msg.options;
       const result = optimize(msg.scenario, {
-        ...msg.options,
+        ...options,
         cache,
         onProgress: (progress) => post({ type: "progress", runId, progress }),
         onStep: (step, index) => post({ type: "step", runId, index, step }),
-      });
-      post({ type: "done", runId, result, recommendations: explain(result), cache: { hits: cache.hits, misses: cache.misses, entries: cache.size } });
+      }, assumptions);
+      post({ type: "done", runId, result, recommendations: explain(result, assumptions), cache: { hits: cache.hits, misses: cache.misses, entries: cache.size } });
     } catch (e) {
       post({ type: "error", runId, message: e instanceof Error ? e.message : String(e) });
     }

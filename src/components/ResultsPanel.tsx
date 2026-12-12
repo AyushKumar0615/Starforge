@@ -1,37 +1,47 @@
-import { ASSUMPTIONS } from "../domain/assumptions";
+import { ASSUMPTIONS as DEFAULT_ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import type { AuditResult, Finding } from "../domain/types";
 
 import type { ReactNode } from "react";
 
-type Props = { hidden?: boolean; routes: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
+type Props = { hidden?: boolean; routes: ReactNode; stress?: ReactNode; assumptions?: Assumptions; onEditThresholds?: () => void; onExport?: (kind: "pdf" | "md") => void; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null };
 
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, activeFindingId }: Props) {
-  if (!result)
-    return (
-      <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
-          {routes}
-      <h2>Layout audit</h2>
-        <div className="empty-state">
-          <p>Checks have not been run on this layout yet.</p>
-          <button className="btn primary" onClick={onRun}>Run habitat audit</button>
-          <p className="hint">Checks bounds, overlap, volume per crew, neighbour conflicts, noise separation, and emergency egress.</p>
-        </div>
-        <Disclaimer />
-      </aside>
-    );
-  const errors = result.findings.filter((f) => f.severity === "error");
-  const warnings = result.findings.filter((f) => f.severity !== "error");
-  const m = result.metrics;
+// One panel for both states, never one per state: `routes` and `stress` must keep their position in the
+// tree. React rebuilds a child that moves, and a rebuilt StressTestPanel loses the result it is holding —
+// running the audit used to wipe a stress-test result that was on screen (M23).
+export function ResultsPanel(props: Props) {
+  const { hidden, routes, stress, result, onRun } = props;
   return (
     <aside className="panel right" role="tabpanel" aria-labelledby="tab-audit" hidden={hidden}>
       {routes}
       <h2>Layout audit</h2>
+      {result ? <AuditBody {...props} result={result} /> : <EmptyState onRun={onRun} />}
+      {stress}
+      <Disclaimer />
+    </aside>
+  );
+}
+
+const EmptyState = ({ onRun }: { onRun: () => void }) => (
+  <div className="empty-state">
+    <p>Checks have not been run on this layout yet.</p>
+    <button className="btn primary" onClick={onRun}>Run habitat audit</button>
+    <p className="hint">Checks bounds, overlap, volume per crew, neighbour conflicts, noise separation, and emergency egress.</p>
+  </div>
+);
+
+function AuditBody({ assumptions, onEditThresholds, onExport, result, stale, onRun, onFinding, activeFindingId }: Props & { result: AuditResult }) {
+  const ASSUMPTIONS = assumptions ?? DEFAULT_ASSUMPTIONS; // M21: show the thresholds the audit used
+  const errors = result.findings.filter((f) => f.severity === "error");
+  const warnings = result.findings.filter((f) => f.severity !== "error");
+  const m = result.metrics;
+  return (
+    <>
       {stale && (
         <div className="stale" role="status">
-          Layout changed since this audit. <button className="btn small" onClick={onRun}>Re-run</button>
+          The layout or the thresholds changed since this audit. <button className="btn small" onClick={onRun}>Re-run</button>
         </div>
       )}
       <div className={`status-card ${result.overallStatus}${stale ? " is-stale" : ""}`}>
@@ -41,6 +51,13 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
         </div>
         <div className="score"><span className="score-num">{result.score}</span><span className="score-max">/100</span></div>
       </div>
+      {onExport && (
+        <div className="report-export" role="group" aria-label="Export audit report">
+          <span className="hint">Audit report{stale ? " (for the audited layout; re-run for the current one)" : ""}:</span>
+          <button className="btn small" onClick={() => onExport("pdf")}>Export PDF</button>
+          <button className="btn small" onClick={() => onExport("md")}>Export Markdown</button>
+        </div>
+      )}
 
       <section>
         <h3>Score breakdown</h3>
@@ -97,10 +114,9 @@ export function ResultsPanel({ hidden, routes, result, stale, onRun, onFinding, 
           <li>Storeys (M9): vertical travel counts as {ASSUMPTIONS.stairDistancePerMetre} m of walking per metre climbed on stairs and {ASSUMPTIONS.ladderDistancePerMetre} m on emergency ladders; elevators and utility shafts are never escape routes; minimum slab between storeys {ASSUMPTIONS.minSlabThickness} m (STR-01). Structural (STR) checks compare layout geometry only and are not engineering calculations.</li>
           <li>Scoring: each category starts at its maximum; −{ASSUMPTIONS.deduction.error} per error, −{ASSUMPTIONS.deduction.warning} per warning, floor 0.</li>
         </ul>
-        <p className="hint">Edit in <code>src/domain/assumptions.ts</code>.</p>
+        <p className="hint">Team-chosen prototype assumptions, not verified standards. {onEditThresholds ? <button className="btn small link" onClick={onEditThresholds}>Edit thresholds</button> : null}</p>
       </details>
-      <Disclaimer />
-    </aside>
+    </>
   );
 }
 

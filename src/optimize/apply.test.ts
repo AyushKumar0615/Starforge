@@ -7,6 +7,7 @@ import { evaluationKey } from "./cache";
 import { explain } from "./explain";
 import { ALL_MOVES } from "./moves";
 import { optimize } from "./search";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const result = optimize(demoScenario(T), { ...ALL_MOVES, preset: "balanced" });
@@ -96,7 +97,7 @@ describe("apply history: stale detection with undo/redo", () => {
 });
 
 describe("200-zone layout: sequential apply with fresh validation", () => {
-  it("applies all suggestions in order, each re-validated, within a reasonable time per check", () => {
+  perfIt("applies all suggestions in order, each re-validated, within a reasonable time per check", () => {
     const types: ZoneType[] = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"];
     const zones: HabitatZone[] = Array.from({ length: 200 }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 2 + (i % 20) * 2.5 + 0.5 * (i % 2), y: 2 + Math.floor(i / 20) * 5.5, width: 1.5, length: 2 }, door: { side: "south", offset: 0.75 } }));
     const big: HabitatScenario = { ...demoScenario(T), habitat: { shape: "rectangle", width: 60, length: 60, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 30 }, width: 1 }], crewSize: 40, zones };

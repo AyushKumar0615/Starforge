@@ -7,6 +7,7 @@ import { missionImmersive } from "../view3d/immersiveInput";
 import { markerLayer } from "../view3d/atmosphereView";
 import { AIRLOCK, buildNetwork, linkFlow, nodeValues, orificeRate, PHYS } from "./atmosphere";
 import { readings } from "./lifeSupport";
+import { perfIt } from "../testing/perf";
 
 // M18 PHYSICS & ENVIRONMENTAL INTELLIGENCE: regression tests for the extended zonal model (docs/M18_PHYSICS.md).
 const T = "2026-01-01T00:00:00.000Z";
@@ -238,15 +239,14 @@ describe("M18 performance (large habitats)", () => {
   const types = ["sleep", "hygiene", "food", "work", "storage", "exercise", "medical"] as const;
   const grid = (n: number, cols: number): HabitatScenario => ({ ...demoBuilding(T), building: undefined, habitat: { shape: "rectangle" as const, width: cols * 2.9 + 2, length: Math.ceil(n / cols) * 5.6 + 2, clearHeight: 3 }, exits: [{ id: "e", position: { x: 0, y: 3 }, width: 1 }], crewSize: 12,
     zones: Array.from({ length: n }, (_, i) => ({ id: `z${i}`, type: types[i % 7], name: `Z${i}`, rect: { x: 1 + (i % cols) * 2.9, y: 1 + Math.floor(i / cols) * 5.6, width: 2.6, length: 4 }, door: { side: "south" as const, offset: 0.8 } })) });
-  it("benchmark: one simulated day on 3-deck, 200 and 800 rooms, M15 vs M18 physics (before M18: 0.006 / 0.023 / 0.079 ms per 10 s step)", () => {
+  perfIt("benchmark: one simulated day on 3-deck, 200 and 800 rooms, M15 vs M18 physics (before M18: 0.006 / 0.023 / 0.079 ms per 10 s step)", () => {
     for (const [name, layout] of [["3-deck demo", demoBuilding(T)], ["200 rooms", grid(200, 20)], ["800 rooms", grid(800, 40)]] as const) {
-      const time = (physics: boolean) => {
-        const m = make({ layout, ops: { physics } }), s = start(m, 0);
-        let best = Infinity;
-        for (let r = 0; r < 2; r++) { const t0 = performance.now(); const e = advanceMission(m, s, D); best = Math.min(best, performance.now() - t0); expect(e.outcome).toBe("running"); } // a full day in both models
-        return best;
-      };
-      const m15 = time(false), m18 = time(true);
+      const day = (physics: boolean) => { const m = make({ layout, ops: { physics } }), s = start(m, 0); return () => expect(advanceMission(m, s, D).outcome).toBe("running"); }; // a full simulated day, from the same state each time
+      const a = day(false), b = day(true);
+      a(); b(); // warm-up (JIT)
+      // M15 and M18 alternate, so both see the same machine conditions; the minimum of 3 is the least disturbed run.
+      let m15 = Infinity, m18 = Infinity;
+      for (let r = 0; r < 3; r++) { let t = performance.now(); a(); m15 = Math.min(m15, performance.now() - t); t = performance.now(); b(); m18 = Math.min(m18, performance.now() - t); }
       console.log(`M18 bench ${name}: 1 day (8640 steps) M15 ${m15.toFixed(0)} ms, M18 ${m18.toFixed(0)} ms (${(m18 / 8640).toFixed(4)} ms/step; ×${(m18 / m15).toFixed(2)})`);
       expect(m18).toBeLessThan(m15 * 1.6 + 50); // no major regression
       if (name === "800 rooms") expect(m18 / 8640).toBeLessThan(0.25); // a 1 h/s UI tick (90 steps) stays well under a frame budget

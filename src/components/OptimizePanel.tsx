@@ -1,23 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ASSUMPTIONS } from "../domain/assumptions";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { round } from "../domain/geometry";
 import type { DailyTrip, HabitatScenario, HabitatZone, Route } from "../domain/types";
 import { COMPARE_ROWS, type Alternative } from "../optimize/alternatives";
 import { AlternativesView } from "./AlternativesView";
 import { checkRecommendation, historyView, pushApplied, startHistory, type ApplyHistory, type Check } from "../optimize/apply";
-import { evaluationKey } from "../optimize/cache";
-import { OptimizerClient, type RunOutcome } from "../optimize/client";
+import { layoutKey, OptimizerClient, type RunOutcome } from "../optimize/client";
 import { evaluateFull, type Evaluation } from "../optimize/constraints";
 import { explain, SUGGESTION_DISCLAIMER, type Delta, type Recommendation } from "../optimize/explain";
 import { efficiencyCost, PRESETS, type PresetId } from "../optimize/metrics";
 import type { MoveOptions } from "../optimize/moves";
 import type { Phase, Progress, SearchResult, SearchStatus } from "../optimize/search";
 import { NumberField } from "./NumberField";
+import type { OptimizerSummary } from "../report/auditReport";
 import { PlanThumb } from "./PlanThumb";
 
 export type PreviewData = { recId: string; from: HabitatZone[]; to: HabitatZone[]; routes: Route[]; valid: boolean };
 
 type Props = {
+  onSummary?: (s: OptimizerSummary | null) => void; // M22: last run, for the audit report
+  assumptions?: Assumptions; // M21: the active thresholds (default: the shipped assumptions)
   visible: boolean; // hidden panels keep their state (run, worker, suggestions) but skip current-layout metrics
   scenario: HabitatScenario; // frozen during a drag, so nothing here recomputes on pointer moves
   dragging: boolean;
@@ -45,7 +47,7 @@ const MoveSwitches: { key: keyof MoveOptions; label: string }[] = [
   { key: "allowMove", label: "Move zones" }, { key: "allowDoor", label: "Change doors" }, { key: "allowRotate", label: "Rotate 90°" }, { key: "allowSwap", label: "Swap zones" },
 ];
 
-export function OptimizePanel({ visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative }: Props) {
+export function OptimizePanel({ onSummary, assumptions = ASSUMPTIONS, visible, scenario, dragging, previewId, onPreview, onApply, onTripsChange, onOpenAlternative }: Props) {
   const client = useRef<OptimizerClient | null>(null);
   const [preset, setPreset] = useState<PresetId>("balanced");
   const [moves, setMoves] = useState<MoveOptions>({ allowMove: true, allowDoor: true, allowRotate: true, allowSwap: true });
@@ -61,19 +63,27 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   const [altRunning, setAltRunning] = useState(false);
 
   useEffect(() => () => client.current?.dispose(), []);
-  const key = evaluationKey(scenario);
+  const key = layoutKey(scenario, assumptions);
   useEffect(() => setChecks(new Map()), [key]); // fresh checks belong to one layout only
   const view = run ? historyView(history, key) : { stale: false, applied: new Set<string>() };
+  // M22: report the last run (suggestions, which are applied to the layout as it is now, which were rejected).
+  useEffect(() => {
+    if (!onSummary) return;
+    if (!run) { onSummary(null); return; }
+    const d = (x: Delta) => `${x.label} ${x.before === null ? "-" : round(x.before)} -> ${x.after === null ? "-" : round(x.after)}${x.unit ? " " + x.unit : ""}`;
+    onSummary({ preset: PRESETS[run.preset].label, status: STATUS[run.status], stale: view.stale,
+      suggestions: run.recs.map((r) => ({ what: r.what, why: r.why, phase: r.phase, applied: view.applied.has(r.id), rejected: rejected.has(r.id), improves: r.improves.map(d), worsens: r.worsens.map(d) })) });
+  }, [run, history, rejected, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const getClient = () => (client.current ??= new OptimizerClient());
   const start = async () => {
     onPreview(null);
     setRunning(true); setProgress(null); setFound(0); setMessage("");
-    const outcome = await getClient().run(scenario, { preset, ...moves }, { onProgress: setProgress, onStep: (_s, i) => setFound(i + 1) });
+    const outcome = await getClient().run(scenario, { preset, ...moves, ...(assumptions !== ASSUMPTIONS ? { assumptions } : {}) }, { onProgress: setProgress, onStep: (_s, i) => setFound(i + 1) });
     setRunning(false);
     if (outcome.kind === "failed") { setMessage(`The optimizer could not run: ${outcome.message}. Your layout is unchanged.`); return; }
     const result = outcome.kind === "done" ? outcome.result : null;
-    const recs = outcome.kind === "done" ? outcome.recommendations : explain({ preset, steps: outcome.steps } as SearchResult);
+    const recs = outcome.kind === "done" ? outcome.recommendations : explain({ preset, steps: outcome.steps } as SearchResult, assumptions);
     setRun({ outcome, result, recs, status: outcome.kind === "done" ? outcome.result.status : "cancelled", preset });
     setHistory(startHistory(outcome.inputKey)); setRejected(new Set()); setChecks(new Map());
     setMessage(recs.length ? `${recs.length} suggestion${recs.length > 1 ? "s" : ""} found. Nothing has been changed yet.` : "No improvements found under the current settings.");
@@ -83,7 +93,7 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   const check = (rec: Recommendation): Check => {
     const cached = checks.get(rec.id);
     if (cached) return cached;
-    const c = checkRecommendation(scenario, rec);
+    const c = checkRecommendation(scenario, rec, assumptions);
     setChecks((m) => new Map(m).set(rec.id, c));
     return c;
   };
@@ -98,17 +108,17 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
   };
   const apply = (rec: Recommendation) => {
     if (view.stale) return;
-    const c = checkRecommendation(scenario, rec); // always re-check at the moment of applying
+    const c = checkRecommendation(scenario, rec, assumptions); // always re-check at the moment of applying
     if (!c.ok || !c.next) { setChecks((m) => new Map(m).set(rec.id, c)); setMessage(`Not applied: ${c.reasons.join("; ")}.`); return; }
     onPreview(null);
-    setHistory((h) => pushApplied(h, key, rec.id, evaluationKey(c.next!)));
+    setHistory((h) => pushApplied(h, key, rec.id, layoutKey(c.next!, assumptions)));
     onApply(rec, c.next);
     setMessage(`Applied: ${rec.what}. Undo with ⌘Z / Ctrl+Z.`);
   };
   const reject = (rec: Recommendation) => { if (previewId === rec.id) onPreview(null); setRejected((r) => new Set(r).add(rec.id)); };
 
   // Current-layout metrics: evaluated once per completed edit, never during a drag.
-  const current = useMemo(() => (visible && optView === "suggestions" ? evaluateFull(scenario) : null), [key, visible, optView]); // eslint-disable-line react-hooks/exhaustive-deps
+  const current = useMemo(() => (visible && optView === "suggestions" ? evaluateFull(scenario, assumptions) : null), [key, visible, optView]); // eslint-disable-line react-hooks/exhaustive-deps
   const original: Evaluation | null = run?.result?.baseline ?? null;
   const optimized: Evaluation | null = run?.result?.final ?? null;
   const weights = PRESETS[run?.preset ?? preset].weights;
@@ -190,11 +200,11 @@ export function OptimizePanel({ visible, scenario, dragging, previewId, onPrevie
         </section>
       )}
 
-      {current && <MetricsSection current={current} original={original} optimized={optimized} J={J} originalScenario={run?.result?.baseline.scenario ?? null} optimizedScenario={run?.result?.final.scenario ?? null} currentScenario={scenario} />}
+      {current && <MetricsSection walkingSpeed={assumptions.walkingSpeed} current={current} original={original} optimized={optimized} J={J} originalScenario={run?.result?.baseline.scenario ?? null} optimizedScenario={run?.result?.final.scenario ?? null} currentScenario={scenario} />}
       </div>
 
       <div role="tabpanel" aria-labelledby="opt-tab-alternatives" hidden={optView !== "alternatives"}>
-        <AlternativesView visible={visible && optView === "alternatives"} scenario={scenario} dragging={dragging} moves={moves} client={getClient} otherRunning={running}
+        <AlternativesView assumptions={assumptions} visible={visible && optView === "alternatives"} scenario={scenario} dragging={dragging} moves={moves} client={getClient} otherRunning={running}
           onRunningChange={setAltRunning} previewId={previewId} onPreview={onPreview} onOpen={onOpenAlternative} />
       </div>
 
@@ -253,7 +263,7 @@ function RecCard({ rec, status, stale, check, previewing, onPreview, onApply, on
 // the M7 alternatives comparison (src/optimize/alternatives.ts).
 const ROWS = COMPARE_ROWS;
 
-function MetricsSection({ current, original, optimized, J, originalScenario, optimizedScenario, currentScenario }: { current: Evaluation; original: Evaluation | null; optimized: Evaluation | null; J: (e: Evaluation) => number; originalScenario: HabitatScenario | null; optimizedScenario: HabitatScenario | null; currentScenario: HabitatScenario }) {
+function MetricsSection({ current, original, optimized, J, originalScenario, optimizedScenario, currentScenario, walkingSpeed = ASSUMPTIONS.walkingSpeed }: { walkingSpeed?: number; current: Evaluation; original: Evaluation | null; optimized: Evaluation | null; J: (e: Evaluation) => number; originalScenario: HabitatScenario | null; optimizedScenario: HabitatScenario | null; currentScenario: HabitatScenario }) {
   const cols = [original && { name: "Original", e: original }, { name: "Current", e: current }, optimized && { name: "All applied", e: optimized }].filter(Boolean) as { name: string; e: Evaluation }[];
   return (
     <section aria-labelledby="opt-metrics">
@@ -286,7 +296,7 @@ function MetricsSection({ current, original, optimized, J, originalScenario, opt
           </tr>
         </tbody>
       </table>
-      <p className="hint"><b>Measured</b>: computed from the layout's geometry on the 0.5 m grid model. <b>Estimate</b>: also depends on assumed values (walking speed {ASSUMPTIONS.walkingSpeed} m/s, response time, daily trip frequencies, goal weights). Neither is validated against a real habitat or crew.</p>
+      <p className="hint"><b>Measured</b>: computed from the layout's geometry on the 0.5 m grid model. <b>Estimate</b>: also depends on assumed values (walking speed {walkingSpeed} m/s, response time, daily trip frequencies, goal weights). Neither is validated against a real habitat or crew.</p>
     </section>
   );
 }

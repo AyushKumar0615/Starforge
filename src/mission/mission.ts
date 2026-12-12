@@ -1,9 +1,10 @@
 import { allZones, floorOfZone, floorScenario } from "../domain/building";
 import type { HabitatScenario } from "../domain/types";
 import { prng } from "../optimize/prng";
-import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
+import { habitatOf, initialState, isRunning, LS, LIMITS_LS, overall, pressures, readings, step, SYSTEM_LABEL, SYSTEMS, batteryCapacity, generationKW, hourOf, loadKW, type Environment, type Habitat, type LifeLimits, type LsState, type Reading, type Status, type SystemKey } from "../sim/lifeSupport";
 import { ATMOS, buildNetwork, copyAir, hatchOpen, initialAir, isIsolated, linkFlow, nodeReadings, nodeStatus, nodeValues, PHYS, SYSTEM_ROOM, zonalFor, type Network, type NodeValues } from "../sim/atmosphere";
 import { analyseBuildingEgress } from "../domain/buildingEgress";
+import { ASSUMPTIONS, type Assumptions } from "../domain/assumptions";
 import { ACTIVITY_FACTOR, ACTIVITY_ROOM, activityOf, efficiency, fatigueRate, metabolicFactor, roomFor, roster, SCHEDULE_MEAN, type Activity, type CrewMember, type Shifts } from "./crew";
 export { SYSTEM_ROOM };
 
@@ -52,7 +53,10 @@ export type Sample = { t: number; o2: number; co2: number; pressure: number; tem
 export type Repair = { target: RepairTarget; doneAt: number; crewId?: string; workH?: number; doneH?: number }; // M14: crew-hours of work (doneAt = estimate)
 export type Fire = { zoneId: string; floorId: string; active: boolean; outAt: number | null; burnS?: number; damaged?: boolean };
 // M14 operations settings; a mission without `ops` (every M13 mission) runs the M13 model unchanged.
-export type Ops = { shifts: Shifts; resupplyDays: number; failures: boolean; spares: number; autoRepair?: boolean; spatial?: boolean; physics?: boolean }; // autoRepair: standing order, free crew start repairs themselves; spatial: M15 room-level model; physics: M18 (needs spatial)
+export type Ops = { shifts: Shifts; resupplyDays: number; failures: boolean; spares: number; autoRepair?: boolean; spatial?: boolean; physics?: boolean;
+  evacTransit?: boolean; // M20 (room-level missions): evacuating crew stay in their room until they reach the exit along their route
+  continueAfterLoss?: boolean; // M20 (stress test only): keep simulating after the crew is lost (records crewLostAt instead of ending)
+}; // autoRepair: standing order, free crew start repairs themselves; spatial: M15 room-level model; physics: M18 (needs spatial)
 // M15 allocation priorities: water for O2 generation or kept for the crew; which systems power protects; food ration.
 export type Alloc = { water: "oxygen" | "crew"; power: "air" | "thermal"; ration: 1 | 0.75 };
 export const DEFAULT_ALLOC: Alloc = { water: "oxygen", power: "air", ration: 1 };
@@ -75,15 +79,31 @@ export type MissionState = {
   crew?: CrewMember[]; foodKg?: number; spares?: number; resupplies?: number; nextPlan?: number; stats?: Stats; shelterS?: number;
   // M15 (only with ops.spatial): crew sheltering in a room, crew who could not reach the exit (id → node), priorities.
   refuge?: string | null; stranded?: Record<string, number>; alloc?: Alloc;
+  transit?: Record<string, { node: number; until: number }>; // M20: evacuating crew still on their way out (node they leave from, arrival time)
+  crewLostAt?: number | null; // M20: when the crew was lost in a continueAfterLoss run
 };
 export type Mission = {
   id: string; name: string; createdAt: string; updatedAt: string;
   destination: Destination; crew: number; durationDays: number; seed: number;
-  emergency: { kind: ScenarioKind; atHour: number }; // hours into habitat operations
+  emergency: { kind: ScenarioKind; atHour: number; zoneId?: string }; // hours into habitat operations; zoneId (M19): the room it happens in (absent = seeded choice)
   layoutName: string; layout: HabitatScenario; // snapshot, so the mission is self-contained and reproducible
   ops?: Ops; plan?: PlannedFailure[]; // M14
+  // M21 (optional snapshots taken at creation; absent = the defaults, so older missions replay unchanged):
+  limits?: LifeLimits; // life-support status limits (also the crew-harm thresholds)
+  evacuation?: Evacuation; // evacuation timing used by route-timed evacuation
   state: MissionState;
 };
+export type Evacuation = { responseTime: number; exitHeadway: number; walkingSpeed: number };
+export const limitsOf = (m: Pick<Mission, "limits">): LifeLimits => m.limits ?? LIMITS_LS;
+// One object per snapshot (cached), so caches keyed by assumptions keep working step after step.
+const evacA = new WeakMap<Evacuation, Assumptions>(), limKey = new WeakMap<LifeLimits, string>();
+const assumptionsOf = (m: Pick<Mission, "evacuation">): Assumptions => {
+  if (!m.evacuation) return ASSUMPTIONS;
+  let a = evacA.get(m.evacuation);
+  if (!a) evacA.set(m.evacuation, (a = { ...ASSUMPTIONS, ...m.evacuation }));
+  return a;
+};
+const limitsKey = (l: LifeLimits) => { let k = limKey.get(l); if (k === undefined) limKey.set(l, (k = JSON.stringify(l))); return k; };
 
 // TIMELINE
 export type Phase = { kind: PhaseKind; start: number; end: number };
@@ -103,13 +123,14 @@ export const netOf = (m: Pick<Mission, "layout" | "ops">) => buildNetwork(m.layo
 // M15: a spatial mission's habitat volume is its room network's, and the zonal model replaces the lumped air.
 // Cached per layout snapshot (the engine asks every step); callers never mutate the result.
 const habitats = new WeakMap<HabitatScenario, Map<string, Habitat>>();
-export function habitatFor(m: Pick<Mission, "layout" | "crew" | "ops">): Habitat {
-  const key = `${m.crew}:${m.ops?.spatial ? 1 : 0}${m.ops?.spatial && m.ops.physics ? "p" : ""}`;
+export function habitatFor(m: Pick<Mission, "layout" | "crew" | "ops"> & Partial<Pick<Mission, "limits">>): Habitat {
+  const key = `${m.crew}:${m.ops?.spatial ? 1 : 0}${m.ops?.spatial && m.ops.physics ? "p" : ""}${m.limits ? limitsKey(m.limits) : ""}`;
   let byKey = habitats.get(m.layout);
   const hit = byKey?.get(key);
   if (hit) return hit;
   let h: Habitat = { ...habitatOf(m.layout), crew: m.crew };
   if (m.ops?.spatial) { const net = netOf(m); h = { ...h, volumeM3: net.volumeM3, zonal: zonalFor(net) }; }
+  if (m.limits) h = { ...h, limits: m.limits }; // M21: readings and forecasts use the mission's limits
   if (!byKey) habitats.set(m.layout, (byKey = new Map()));
   byKey.set(key, h);
   return h;
@@ -127,7 +148,7 @@ function objectivesFor(kind: ScenarioKind, days: number, ops: boolean): Objectiv
 }
 const recoverWhat = (k: ScenarioKind) => ({ none: "", breach: "seal the breach and repressurise above 90 kPa", power: "restore power", o2: "repair the O₂ generator and bring O₂ back above 19 kPa", malfunction: "repair the failed equipment", fire: "put the fire out, with the crew safe", contamination: "stop the leak and bring every room below 1 mg/m³" }[k]);
 
-export type NewMission = { id: string; name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number }; seed: number; now: string; ops?: Ops };
+export type NewMission = { id: string; name: string; layout: HabitatScenario; destination: Destination; crew: number; durationDays: number; emergency: { kind: ScenarioKind; atHour: number; zoneId?: string }; seed: number; now: string; ops?: Ops; limits?: LifeLimits; evacuation?: Evacuation };
 // Seeded random equipment failures (exponential inter-failure times from a per-system MTBF), fixed at creation.
 export function failurePlan(seed: number, days: number): PlannedFailure[] {
   const rnd = prng(seed + 7), out: PlannedFailure[] = [];
@@ -146,7 +167,7 @@ export function createMission(p: NewMission): Mission {
     log: [{ t: 0, kind: "phase", severity: "info", text: `Launch: ${p.crew} crew to ${DESTINATION_LABEL[p.destination].toLowerCase()} for ${p.durationDays} days` }],
     history: [], nextSample: 0, sampleEvery: MISSION.historyEveryS, objectives: objectivesFor(p.emergency.kind, p.durationDays, !!p.ops), outcome: "running",
   };
-  const m: Mission = { id: p.id, name: p.name, createdAt: p.now, updatedAt: p.now, destination: p.destination, crew: p.crew, durationDays: p.durationDays, seed: p.seed, emergency: p.emergency, layoutName: p.layout.name, layout: p.layout, state };
+  const m: Mission = { id: p.id, name: p.name, createdAt: p.now, updatedAt: p.now, destination: p.destination, crew: p.crew, durationDays: p.durationDays, seed: p.seed, emergency: p.emergency, layoutName: p.layout.name, layout: p.layout, state, ...(p.limits ? { limits: p.limits } : {}), ...(p.evacuation ? { evacuation: p.evacuation } : {}) };
   if (!p.ops) return m;
   const o = p.ops;
   m.ops = o;
@@ -163,7 +184,8 @@ export function createMission(p: NewMission): Mission {
 export function scenarioTarget(m: Pick<Mission, "seed" | "layout" | "emergency">): { zoneId: string | null; system: SystemKey | null } {
   const rnd = prng(m.seed);
   const zones = allZones(m.layout);
-  const zoneId = zones.length ? zones[Math.floor(rnd() * zones.length)].id : null;
+  const pick = zones.length ? zones[Math.floor(rnd() * zones.length)].id : null; // always drawn, so the system choice below never changes
+  const zoneId = m.emergency.zoneId && zones.some((z) => z.id === m.emergency.zoneId) ? m.emergency.zoneId : pick; // M19: a chosen room
   const system = m.emergency.kind === "o2" ? "o2Generator" : m.emergency.kind === "malfunction" ? SYSTEMS[Math.floor(rnd() * SYSTEMS.length)] : null;
   return { zoneId, system };
 }
@@ -173,10 +195,11 @@ export const missionClock = fmtT;
 const log = (s: MissionState, kind: LogEntry["kind"], severity: LogEntry["severity"], text: string) => { s.log = [...s.log, { t: s.t, kind, severity, text }].slice(-400); };
 
 // Crew-health change per hour from the current readings (simulated exposure score; see MISSION.harm).
-export function healthRatePerH(rs: Reading[], ls: LsState, fireInCabin: boolean, evacuated: boolean): number {
+export function healthRatePerH(rs: Reading[], ls: LsState, fireInCabin: boolean, evacuated: boolean, L: LifeLimits = LIMITS_LS): number {
   if (evacuated) return 0; // sheltered at the exit / airlock with suit supplies (not modelled further)
   const v = (k: string) => rs.find((r) => r.key === k)!.value;
-  const H = MISSION.harm;
+  // M21: harm starts at the (configurable) unsafe limits; the harm rates stay MISSION.harm's. Defaults are equal to before.
+  const H = { ...MISSION.harm, o2: [[L.o2.unsafe, MISSION.harm.o2[0][1]]], co2: [[L.co2.unsafe, MISSION.harm.co2[0][1]]], pressure: [[L.pressure.unsafe, MISSION.harm.pressure[0][1]]] } as const;
   let harm = 0;
   const band = (x: number, bands: readonly (readonly [number, number])[], below: boolean) => { for (const [lim, rate] of bands) if (below ? x < lim : x > lim) return rate; return 0; };
   harm += band(v("o2"), H.o2, true) + band(v("co2"), H.co2, false) + band(v("pressure"), H.pressure, true);
@@ -203,7 +226,7 @@ function recovered(m: Mission, s: MissionState, h: Habitat): boolean {
   if (k === "o2") return !failed.includes("o2Generator") && p.o2 >= 19;
   if (k === "malfunction") return failed.length === 0;
   if (k === "fire") return !s.fire?.active && !s.evacuated;
-  if (k === "contamination") return !ls.events.leak && (w ? w.tox < LIMITS_LS.tox.caution : true);
+  if (k === "contamination") return !ls.events.leak && (w ? w.tox < limitsOf(m).tox.caution : true);
   return true;
 }
 
@@ -372,7 +395,7 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
   const minOf = (cs: CrewMember[]) => Math.min(...cs.map((c) => c.health));
   const before = ops ? minOf(s.crew!) : s.health;
   if (ops) updateCrew(m, s, rs, ls, acts, dt, st, net, where);
-  else s.health = Math.max(0, Math.min(100, s.health + (healthRatePerH(rs, ls, !!s.fire?.active, s.evacuated) * dt) / 3600));
+  else s.health = Math.max(0, Math.min(100, s.health + (healthRatePerH(rs, ls, !!s.fire?.active, s.evacuated, limitsOf(m)) * dt) / 3600));
   const worst = ops ? minOf(s.crew!) : s.health; // M14: objectives and alerts use the worst crew member
   s.lowestHealth = Math.min(s.lowestHealth, worst);
   for (const lim of [MISSION.impaired, MISSION.critical]) if (before >= lim && worst < lim) log(s, "health", lim === MISSION.critical ? "unsafe" : "caution", `Crew health below ${lim} % (simulated)${ops ? `: ${s.crew!.filter((c) => c.health < lim).map((c) => c.name).join(", ")}` : ""}`);
@@ -381,7 +404,10 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
     if (recovered(m, s, h)) { s.emergency = { ...s.emergency, recoveredAt: s.t }; setObjective(s, "recover", "met", `recovered after ${((s.t - s.emergency.at!) / 3600).toFixed(1)} h`); }
     else if (s.t - s.emergency.at! > MISSION.recoverWithinH * 3600) setObjective(s, "recover", "failed");
   }
-  if (worst <= 0) {
+  if (worst <= 0 && m.ops?.continueAfterLoss) {
+    // M20 (stress test): record the loss once and keep simulating, so room conditions keep evolving.
+    if (s.crewLostAt == null) { s.crewLostAt = s.t; log(s, "health", "unsafe", "Crew lost (simulated); the simulation continues for the stress test"); }
+  } else if (worst <= 0) {
     s.outcome = "failed";
     for (const o of s.objectives) if (o.status === "pending") setObjective(s, o.id, "failed");
     log(s, "health", "unsafe", "Crew lost (simulated): mission failed");
@@ -400,10 +426,12 @@ export function stepMission(m: Mission, s0: MissionState, dt = MISSION.stepS): M
 
 // M15: the node a crew member is in (-1: outside at the exit). Repairs happen where the fault is; isolated rooms
 // are avoided (the activity moves to another room of its type, else any open room, else the circulation).
-export function crewNode(m: Pick<Mission, "layout">, s: Pick<MissionState, "stranded" | "evacuated" | "refuge">, c: CrewMember, i: number, a: Activity, ls: LsState | null): number {
+export function crewNode(m: Pick<Mission, "layout">, s: Pick<MissionState, "stranded" | "evacuated" | "refuge"> & Partial<Pick<MissionState, "transit" | "t">>, c: CrewMember, i: number, a: Activity, ls: LsState | null): number {
   const net = netOf(m), air = ls?.air, ground = net.hall.get("ground")!;
   const stuck = s.stranded?.[c.id];
   if (stuck !== undefined) return stuck;
+  const go = s.evacuated ? s.transit?.[c.id] : undefined; // M20: still walking out of the room they left from
+  if (go && s.t !== undefined && s.t < go.until) return go.node;
   if (a === "sheltering" && s.evacuated) return -1;
   if (a === "repair" && c.task) {
     if (c.task === "breach" && air && air.breachAt !== null) return air.breachAt;
@@ -424,6 +452,21 @@ function unreachable(layout: HabitatScenario) {
   return e;
 }
 
+// M20: walking time to the exterior exit per room (egress engine, includes stairs) and the shortest per storey
+// (for crew in a storey's circulation space). Cached per layout snapshot.
+const timeCache = new WeakMap<HabitatScenario, Map<Assumptions, { zones: Map<string, number>; floors: Map<string, number> }>>();
+function routeTimes(layout: HabitatScenario, a: Assumptions = ASSUMPTIONS) {
+  let byA = timeCache.get(layout);
+  if (!byA) timeCache.set(layout, (byA = new Map()));
+  let t = byA.get(a);
+  if (!t) {
+    const b = analyseBuildingEgress(layout, a), zones = new Map<string, number>(), floors = new Map<string, number>();
+    for (const [fid, eg] of b.floors) for (const r of eg.routes) { zones.set(r.zoneId, r.timeS); floors.set(fid, Math.min(floors.get(fid) ?? Infinity, r.timeS)); }
+    byA.set(a, (t = { zones, floors }));
+  }
+  return t;
+}
+
 // Where a crew member is (M14): the room for the activity; a repair happens in the room holding the equipment.
 export const crewRoom = (m: Pick<Mission, "layout" | "ops" | "state">, c: CrewMember, i: number, a: Activity) => m.ops?.spatial ? spatialRoom(m, c, i, a) : roomFor(m.layout, a, i, a === "repair" && c.task ? (c.task in SYSTEM_ROOM ? SYSTEM_ROOM[c.task as SystemKey] : "storage") : null);
 // M15 shape of crewRoom (zoneId "": the storey's circulation).
@@ -436,13 +479,13 @@ function spatialRoom(m: Pick<Mission, "layout" | "state">, c: CrewMember, i: num
 // M15 (net given): exposure is each person's own room (smoke and chemicals are the room's contaminants);
 // outside at the exit nobody is exposed; repairs of a breach or leak are done in suits (no exposure).
 function updateCrew(m: Mission, s: MissionState, rs: Reading[], ls: LsState, acts: Activity[], dt: number, st: Status, net: Network | null = null, where: number[] = []) {
-  const base = healthRatePerH(rs, ls, false, s.evacuated), hrs = dt / 3600, O = MISSION.ops;
+  const L = limitsOf(m), base = healthRatePerH(rs, ls, false, s.evacuated, L), hrs = dt / 3600, O = MISSION.ops;
   const crewH = { ...s.stats!.crewH };
   s.shelterS = s.evacuated ? (s.shelterS ?? 0) + dt : 0;
   const byNode = new Map<number, number>();
   const rateAt = (n: number) => {
     let r = byNode.get(n);
-    if (r === undefined) { const nr = nodeReadings(ls.air!, net!, n); r = healthRatePerH(nr, ls, nr[4].status === "unsafe", false); byNode.set(n, r); }
+    if (r === undefined) { const nr = nodeReadings(ls.air!, net!, n, L); r = healthRatePerH(nr, ls, nr[4].status === "unsafe", false, L); byNode.set(n, r); }
     return r;
   };
   const perCrew = net ? { ...s.stats!.perCrew } : null;
@@ -551,13 +594,21 @@ export function applyAction(m: Mission, s0: MissionState, a: MissionAction, evac
       if (m.ops?.spatial && s.crew) {
         const net = netOf(m), u = unreachable(m.layout), hour = hourOf(ls), stranded: Record<string, number> = {};
         s.crew.forEach((c, i) => { const n = crewNode(m, s, c, i, activityOf(c, hour, false, !!s.refuge), ls), nd = net.nodes[n]; if (nd && ((nd.zoneId && u.zones.has(nd.zoneId)) || u.floors.has(nd.floorId))) stranded[c.id] = n; });
+        // M20: with evacTransit, each person reaches the exit after the response time, their own route's walking
+        // time and the exit queue (egress engine and its assumptions); until then they are exposed in their room.
+        if (m.ops.evacTransit) {
+          const times = routeTimes(m.layout, assumptionsOf(m)), leaving = s.crew.map((c, i) => ({ c, n: crewNode(m, s, c, i, activityOf(c, hour, false, !!s.refuge), ls) })).filter((x) => !(x.c.id in stranded));
+          const walk = (n: number) => { const nd = net.nodes[n]; return nd?.zoneId ? times.zones.get(nd.zoneId) ?? 0 : times.floors.get(nd?.floorId ?? "") ?? 0; };
+          leaving.sort((x, y) => walk(x.n) - walk(y.n) || x.c.id.localeCompare(y.c.id));
+          s.transit = Object.fromEntries(leaving.map((x, k) => [x.c.id, { node: x.n, until: s.t + assumptionsOf(m).responseTime + walk(x.n) + k * assumptionsOf(m).exitHeadway }]));
+        }
         s.stranded = stranded; s.refuge = null;
         const names = s.crew.filter((c) => c.id in stranded).map((c) => `${c.name} (${net.nodes[stranded[c.id]].name})`);
         if (names.length) stuck = `; no route to the exit for ${names.join(", ")}: they stay where they are`;
       }
       s.evacuated = true; log(s, "action", "caution", `Crew evacuating to the exit${evacuationS !== null ? ` (evacuation model estimate ${Math.round(evacuationS)} s)` : ""}${stuck}`);
     } else return s0; break;
-    case "return": if (s.evacuated && !s.fire?.active) { s.evacuated = false; if (s.stranded) s.stranded = {}; log(s, "action", "info", "Crew back inside the habitat"); } else return s0; break;
+    case "return": if (s.evacuated && !s.fire?.active) { s.evacuated = false; if (s.stranded) s.stranded = {}; if (s.transit) s.transit = {}; log(s, "action", "info", "Crew back inside the habitat"); } else return s0; break;
     case "isolate": {
       if (!m.ops?.spatial || !ls.air) return s0;
       const net = netOf(m), ids = net.refs.get(a.ref);
@@ -709,7 +760,7 @@ export function roomStates(m: Mission): RoomState[] {
   const net = netOf(m), hour = hourOf(s.ls), count = net.nodes.map(() => 0);
   (s.crew ?? []).forEach((c, i) => { const n = crewNode(m, s, c, i, activityOf(c, hour, s.evacuated, !!s.refuge), s.ls); if (n >= 0) count[n]++; });
   return net.nodes.map((nd, i) => {
-    const v = nodeValues(air, net, i), st = nodeStatus(v);
+    const v = nodeValues(air, net, i), st = nodeStatus(v, limitsOf(m));
     const worst = (["o2", "co2", "pressure", "temp", "tox"] as const).filter((k) => st[k] === st.status && st.status !== "nominal");
     const r: RoomState = { node: i, zoneId: nd.zoneId, floorId: nd.floorId, name: nd.name, kind: nd.kind, values: v, status: st.status, worst, isolated: isIsolated(air, net, i), crew: count[i] };
     if (nd.zoneId && air.ventOff?.includes(nd.zoneId)) r.ventOff = true;

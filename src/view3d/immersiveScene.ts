@@ -28,7 +28,7 @@ export type FlowInput = { kind: "door" | "stair" | "shaft" | "airlock"; open: bo
 export type ImmersiveData = {
   scenario: HabitatScenario; ls: LsState | null; generationKW: number; batteryFrac: number; sunDir: { x: number; y: number };
   repairs: { target: string; progress: number }[];
-  rooms: { zoneId: string | null; floorId: string; values: NodeValues; isolated: boolean }[] | null;
+  rooms: { zoneId: string | null; floorId: string; values: NodeValues; isolated: boolean; status?: Status }[] | null;
   flows: FlowInput[]; crew: CrewInput[];
   fire: { zoneId: string; floorId: string; x: number; y: number } | null;
   breach: { floorId: string; x: number; y: number; kPa: number } | null;
@@ -207,7 +207,7 @@ export class Immersive {
     const d = this.data!, c = new THREE.Color(), dirty = new Set<THREE.InstancedMesh>();
     for (const p of this.panels) {
       const r = d.rooms?.find((x) => x.zoneId === p.zoneId);
-      const st = r ? (r.isolated ? "isolated" : nodeStatus(r.values as NV).status) : d.overall ?? "nominal";
+      const st = r ? (r.isolated ? "isolated" : r.status ?? nodeStatus(r.values as NV).status) : d.overall ?? "nominal"; // M21: the mission's status (its own limits)
       if (st === p.status) continue;
       p.status = st;
       const mesh = this.panelMeshes.get(p.floorId)!.screen;

@@ -1,7 +1,7 @@
 import { allZones, floorsOf, GROUND_ID, servedFloors } from "../domain/building";
 import { doorSegment, exitWall } from "../domain/egress";
 import type { HabitatScenario, ZoneType } from "../domain/types";
-import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
+import { hourOf, isRunning, LIMITS_LS, LS, M, molesAt, outsideTempC, R, thermalCapacityW, type Air, type Environment, type LifeLimits, type LsState, type Status, type SystemKey, type Zonal, type ZonalWorst } from "./lifeSupport";
 
 // SPATIAL LIFE SUPPORT (M15, pure, deterministic). A ZONAL model: every room is a well-mixed node, plus one
 // circulation node ("hall") per storey for the floor space outside rooms. Nodes are linked through each room's
@@ -136,8 +136,8 @@ export const isIsolated = (air: Air, net: Network, i: number) => net.nodes[i].ki
 // Where people live: rooms and circulation (not airlocks).
 export const habitable = (net: Network, i: number) => net.nodes[i].kind !== "airlock";
 
-const L = LIMITS_LS;
-export function nodeStatus(v: NodeValues): { status: Status; o2: Status; co2: Status; pressure: Status; temp: Status; tox: Status } {
+// M21: limits are a parameter (default: LIMITS_LS), so missions can use their own snapshot.
+export function nodeStatus(v: NodeValues, L: LifeLimits = LIMITS_LS): { status: Status; o2: Status; co2: Status; pressure: Status; temp: Status; tox: Status } {
   const lo = (x: number, l: { caution: number; unsafe: number }): Status => (x < l.unsafe ? "unsafe" : x < l.caution ? "caution" : "nominal");
   const hi = (x: number, l: { caution: number; unsafe: number }): Status => (x > l.unsafe ? "unsafe" : x > l.caution ? "caution" : "nominal");
   const temp: Status = v.temp < L.temp.unsafe[0] || v.temp > L.temp.unsafe[1] ? "unsafe" : v.temp < L.temp.caution[0] || v.temp > L.temp.caution[1] ? "caution" : "nominal";
@@ -146,8 +146,8 @@ export function nodeStatus(v: NodeValues): { status: Status; o2: Status; co2: St
   return { ...r, status: all.includes("unsafe") ? "unsafe" : all.includes("caution") ? "caution" : "nominal" };
 }
 // Readings for one node in the shape crew-health rules use (keys o2, co2, pressure, temp, tox).
-export function nodeReadings(air: Air, net: Network, i: number) {
-  const v = nodeValues(air, net, i), st = nodeStatus(v);
+export function nodeReadings(air: Air, net: Network, i: number, L: LifeLimits = LIMITS_LS) {
+  const v = nodeValues(air, net, i), st = nodeStatus(v, L);
   return [
     { key: "o2", label: "O₂", value: v.o2, unit: "kPa", status: st.o2, note: "" }, { key: "co2", label: "CO₂", value: v.co2, unit: "kPa", status: st.co2, note: "" },
     { key: "pressure", label: "Pressure", value: v.total, unit: "kPa", status: st.pressure, note: "" }, { key: "temp", label: "Temperature", value: v.temp, unit: "°C", status: st.temp, note: "" },

@@ -244,3 +244,16 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JS
 7. MacBook Air: three-deck physics mission at 1 day/s stays responsive; 3D with all layers on as smooth as M17 on Medium.
 8. Narrow screens / mobile: experiment controls wrap; the Layers dropdown fits and is tappable.
 9. An M15 mission saved before M18 opens and continues unchanged.
+
+## S. State that must survive a view change (M23)
+
+1. Stress test, then audit: run the stress test, wait for the resilience score, then **Run habitat audit**.
+   The stress result stays on screen, the button still reads "Re-run stress test", and the exported report
+   contains the stress section. (It used to disappear: the panel moved in the tree and React rebuilt it.)
+2. Audit, then stress test: the reverse order leaves both results on screen.
+3. Open another layout: the stress panel shows that layout's saved result, or nothing if it has none; it
+   never shows the previous layout's result.
+4. Two tabs: open ORBITAL in two tabs, save a layout in tab A, then save in tab B. Tab B refuses with
+   "Another tab saved layouts after this tab loaded them…", tab A's layout is still in the library, and
+   after reloading tab B its save works normally.
+5. Optimize tab: switching tabs while a search runs does not cancel it (the panel is hidden, not unmounted).

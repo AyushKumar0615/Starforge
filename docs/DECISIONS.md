@@ -278,3 +278,74 @@ Record meaningful decisions here so the team and Claude Code stay aligned.
 **Decision:** extend the M15 room network (`atmosphere.ts`) with orifice-flow breaches, airlock nodes with hatches, equipment heat in its room with cold plates, duct-dependent thermal control and per-room ventilation units, selected by a saved `ops.physics` flag; airlock nodes are appended after the rooms; experiments are ordinary mission actions; 3D layers only filter the existing mission inputs.
 
 **Reason:** the brief asks for physical consequences without a duplicate engine or breaking saved missions. Appending nodes keeps room indices, the flag keeps M13–M15 replays identical, and routing every experiment through `applyAction` makes the dashboard, forecast, advisor, saves and 3D see one state. Coefficients remain prototype assumptions.
+
+## D-035 — The stress test reuses the mission engine (M19/M20)
+
+**Decision:** run five emergencies through the real mission engine (`createMission` / `advanceMission`), each with no response and with a scripted crew response, plus an evacuation for room-based emergencies; give each emergency its own window (24 h, or 72 h for power and O₂); offer automatic, per-room-type and chosen-room modes; add the `continueAfterLoss` and `evacTransit` mission flags; label every score a heuristic.
+
+**Reason:** a second physics model would be a second source of truth, and a numbers-only "resilience score" would be exactly the AI-style assessment this project refuses. Reusing the engine makes every stress figure traceable to the same simulation the Mission tab shows.
+
+## D-036 — Editable thresholds, converted back to the original constants at defaults (M21)
+
+**Decision:** keep the editable thresholds in `src/thresholds.ts` (schema 1, stored per browser under `orbital.thresholds`) and derive engine inputs with `toAssumptions` / `toLifeLimits` / `toStressConfig`, which **return the original constant objects when every value is at its default**. Missions snapshot the `limits` and `evacuation` they were created with.
+
+**Reason:** results must stay bit-identical until a user actually edits a value, so the existing tests and benchmarks keep measuring the same thing, and identity comparisons (`assumptions !== ASSUMPTIONS`) can decide cheaply whether to pass thresholds to a worker. Snapshotting lets a reloaded mission reproduce exactly even after the thresholds change.
+
+## D-037 — A hand-written PDF writer for the audit report (M22)
+
+**Decision:** build the report as a pure document model (`src/report/auditReport.ts`) and render it to Markdown and to PDF 1.4 with a hand-written writer using the base-14 fonts Helvetica and Helvetica-Bold; build it from the audit result, the exact layout JSON that audit ran on and the threshold snapshot at audit time, never from the current editor state.
+
+**Reason:** zero budget and no backend rule out a PDF service, and a PDF library would be a large dependency for one feature. The writer is deterministic and offline. The trade-off is accepted and documented: Western European text only, and no tagging (the Markdown export is the accessible alternative). Building from the audited snapshot means the exported numbers always match the audit; later edits only mark it stale.
+
+## D-038 — Timing assertions in a separate, sequential pass (M23)
+
+**Decision:** move every timing assertion into `[perf]` tests (`perfIt` from `src/testing/perf.ts`) that run only under `npm run test:perf`, one file at a time, measured best-of-N after a warm-up; `npm run test:unit` holds the functional tests and no timing assertions; `npm test` runs both.
+
+**Reason:** timing checks in the parallel suite measured the machine, not the code — the M18 800-room benchmark failed at 0.31 ms per step in the full suite and passed at 0.18 ms alone. Lowering the limits would have hidden a real property. Sequential measurement makes the figures reproducible (within about 1 % of running each file alone) without weakening any limit; two were in fact tightened.
+
+**Follow-up:** Vitest's default 5 s **per-test timeout** turned out to be a timing assertion of the same kind, left behind in the functional pass: heavy deterministic simulations (1–5 s of CPU) failed it whenever the 42 parallel files saturated the machine, including on the third of three consecutive `npm test` runs with nothing else on the machine. `vite.config.ts` therefore sets `testTimeout: 30_000`, roughly three times the worst figure measured under ten competing processes and still short enough to catch a hang. No assertion or benchmark limit was changed. One test file was fixed rather than given more time (`src/results.test.ts` was running a full stress test per case).
+
+## D-039 — The optimizer's stale key covers the other storeys and connections; the cache key does not (M23)
+
+**Decision:** `layoutKey` (used by `isStale` and by the Optimize panel's apply history) is `evaluationKey` plus the serialised storeys and connections, so adding or editing a storey or a connection marks a run stale. `evaluationKey`, the evaluation cache key, stays scoped to one storey.
+
+**Reason:** the two keys answer different questions. The cache asks "is this exactly the single-storey evaluation I already did?", and widening it would needlessly discard valid cached work. Staleness asks "could anything the user sees have changed since this run?", and the answer has to include the rest of the building.
+
+**Scope, after checking in the browser:** the symptom originally recorded for this bug (B1 — "adding a storey leaves the suggestions looking current") does not occur, because `App.tsx` replaces the Optimize panel with a "single-storey layouts only" notice for any multi-storey layout. The key is still widened so `isStale` is correct for every caller, but **floor names are excluded**: the optimizer only runs on single-storey layouts, where the one reachable change is renaming the ground storey (`building.groundName`), and a rename must not invalidate a valid run — the same rule the audit key follows via `auditInputKey`. The real user-visible fix that came out of this was in `OptimizePanel`, which built its apply-history key with the default assumptions and compared it against one built with the active assumptions, so any custom threshold made the panel stale the moment a suggestion was applied.
+
+## D-040 — Stress-test results are saved beside layouts; optimizer runs are not (M23)
+
+**Decision:** store stress-test results in their own key (`src/results.ts`, `orbital.results`, schema 1), keyed by layout id and carrying the `stressKey` they were computed for; write on layout save, restore on open, drop results for deleted layouts, keep unreadable data under `orbital.results.unreadable-backup`, and never let a storage failure block saving the layout. Do not store optimizer runs.
+
+**Reason:** an additive key leaves the layout format, the JSON export and layout comparison untouched, so layouts saved earlier load unchanged. The optimizer is different in kind: a restorable run means storing the whole `SearchResult` with its evaluations (megabytes), while storing only the report summary would put a section in the report that the panel cannot show — a misleading state. Suggestions are re-validated against the current layout before every preview and apply anyway, so re-running is both cheap and honest.
+
+## D-041 — Panels that hold state keep a fixed position in the tree (M23)
+
+**Decision:** `ResultsPanel` renders one `<aside>` and puts the "no audit yet" / "audit done" choice *inside*
+it, so `routes`, `stress` and the disclaimer always sit at the same index among its children. The audit body
+lives in an `AuditBody` component in the same file. A test compares the index of the `stress` child in both
+states, not the rendered HTML.
+
+**Reason:** React keeps a child only while it stays in the same position; a child that moves is destroyed and
+rebuilt. The old panel returned a different `<aside>` per state, which moved `stress` from index 3 to index 7,
+so running the audit rebuilt `StressTestPanel` and discarded the result it was holding — about 30 seconds of
+simulation lost with no message, and the audit report's stress section empty at exactly the moment a user
+would export it. This is the same rule the Optimize panel already follows (it is hidden, never unmounted, so
+a tab switch cannot cancel a running search); this decision records it so it is not re-learned a third time.
+The HTML around `stress` is identical in both states, so only a positional test can catch a regression.
+
+## D-042 — A save is refused when another tab wrote first (M23)
+
+**Decision:** `saveLayouts` re-reads the stored record and compares its `savedAt` stamp with the one this tab
+last read or wrote (module state in `src/storage.ts`). If they differ it returns `CONFLICT` and writes
+nothing; the app shows the message and the save does not happen. Merging is not attempted.
+
+**Reason:** each tab holds the library copy it read when it opened, and a save writes that whole copy back, so
+the second tab to save silently erased everything the first had saved since — unrecoverable data loss from an
+ordinary action (two tabs open during a demo). Refusing is honest and costs five lines; merging two divergent
+libraries would need conflict rules nobody has asked for, and guessing wrong also loses work. The stamp lives
+in module state because a tab has one `localStorage` and this file is its only writer.
+
+**Not covered:** `orbital.missions`, `orbital.results` and `orbital.thresholds` have the same weakness. They
+were left alone deliberately — each store has a different shape, and saved layouts are what a user would
+actually lose.

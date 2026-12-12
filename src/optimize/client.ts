@@ -1,3 +1,4 @@
+import type { Assumptions } from "../domain/assumptions";
 import type { HabitatScenario } from "../domain/types";
 import { generateAlternative, type Alternative, type AlternativeSpec } from "./alternatives";
 import { EvaluationCache, evaluationKey } from "./cache";
@@ -36,8 +37,14 @@ export type AltOutcome =
 export type AltCallbacks = { onProgress?: (index: number, total: number, p: Progress) => void; onAlternative?: (alt: Alternative, index: number) => void };
 
 // Key of everything that affects results; a result is stale when the current layout's key differs.
-export const layoutKey = (s: HabitatScenario) => evaluationKey(s);
-export const isStale = (outcome: { inputKey: string }, current: HabitatScenario) => outcome.inputKey !== layoutKey(current);
+// M21: keys include the assumptions, so results go stale when thresholds change.
+// M23: and the storeys and connections around this one, so adding a storey or a connection makes a run
+// stale even though the search itself is single-storey (evaluationKey, the cache key, stays scoped to one
+// storey). Floor names are left out for the same reason the audit key leaves names out: renaming the
+// ground storey (the only rename possible while the optimizer is available) must not invalidate a run.
+export const layoutKey = (s: HabitatScenario, a?: Assumptions) =>
+  evaluationKey(s, a) + "\u0000" + JSON.stringify([s.building?.floors ?? [], s.building?.connections ?? []]);
+export const isStale = (outcome: { inputKey: string }, current: HabitatScenario, a?: Assumptions) => outcome.inputKey !== layoutKey(current, a);
 
 export const FALLBACK_WORK_BUDGET = 500_000; // ≈ 35 evaluations at 60 m (≈ 0.7 s pause); the whole search on small layouts
 
@@ -55,7 +62,7 @@ export class OptimizerClient {
 
   // Step-by-step suggestions (M6).
   run(scenario: HabitatScenario, options: WorkerSearchOptions, cb: RunCallbacks = {}): Promise<RunOutcome> {
-    const inputKey = layoutKey(scenario);
+    const inputKey = layoutKey(scenario, options.assumptions);
     const steps: Step[] = [];
     return this.launch<RunOutcome>((runId) => ({ type: "run", runId, scenario, options }), {
       onMessage: (m, finish) => {
@@ -66,9 +73,10 @@ export class OptimizerClient {
       },
       inline: (reason) => {
         const budget = Math.min(options.workBudget ?? DEFAULT_WORK_BUDGET, FALLBACK_WORK_BUDGET);
-        const result = optimize(scenario, { ...options, workBudget: budget, cache: this.inlineCache, onProgress: cb.onProgress, onStep: cb.onStep });
+        const { assumptions, ...rest } = options;
+        const result = optimize(scenario, { ...rest, workBudget: budget, cache: this.inlineCache, onProgress: cb.onProgress, onStep: cb.onStep }, assumptions);
         result.notes.push(`The background worker was unavailable (${reason}), so the search ran in the page with a smaller budget; the app may have paused briefly.`);
-        return { kind: "done", result, recommendations: explain(result), inputKey, viaWorker: false, fallbackReason: reason };
+        return { kind: "done", result, recommendations: explain(result, assumptions), inputKey, viaWorker: false, fallbackReason: reason };
       },
       cancelled: () => ({ kind: "cancelled", steps: steps.filter(Boolean), inputKey }),
       failed: (message) => ({ kind: "failed", message, inputKey }),
@@ -76,10 +84,10 @@ export class OptimizerClient {
   }
 
   // Alternative layouts (M7): one full search per spec, sent back one by one. Cancel keeps finished ones.
-  runAlternatives(scenario: HabitatScenario, specs: AlternativeSpec[], moves: MoveOptions, cb: AltCallbacks = {}): Promise<AltOutcome> {
-    const inputKey = layoutKey(scenario);
+  runAlternatives(scenario: HabitatScenario, specs: AlternativeSpec[], moves: MoveOptions, cb: AltCallbacks = {}, assumptions?: Assumptions): Promise<AltOutcome> {
+    const inputKey = layoutKey(scenario, assumptions);
     const done: Alternative[] = [];
-    return this.launch<AltOutcome>((runId) => ({ type: "alternatives", runId, scenario, specs, moves }), {
+    return this.launch<AltOutcome>((runId) => ({ type: "alternatives", runId, scenario, specs, moves, ...(assumptions ? { assumptions } : {}) }), {
       onMessage: (m, finish) => {
         if (m.type === "alt-progress") cb.onProgress?.(m.index, m.total, m.progress);
         else if (m.type === "alternative") { done[m.index] = m.alternative; cb.onAlternative?.(m.alternative, m.index); }
@@ -89,7 +97,7 @@ export class OptimizerClient {
       inline: (reason) => {
         const budget = Math.floor(FALLBACK_WORK_BUDGET / Math.max(1, specs.length));
         const alts = specs.map((spec, i) => {
-          const alt = generateAlternative(scenario, spec, moves, { cache: this.inlineCache, workBudget: budget, onProgress: (p) => cb.onProgress?.(i, specs.length, p) });
+          const alt = generateAlternative(scenario, spec, moves, { cache: this.inlineCache, workBudget: budget, onProgress: (p) => cb.onProgress?.(i, specs.length, p) }, assumptions);
           alt.notes.push(`The background worker was unavailable (${reason}), so this alternative was generated in the page with a smaller budget.`);
           cb.onAlternative?.(alt, i);
           return alt;

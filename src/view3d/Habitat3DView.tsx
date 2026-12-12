@@ -16,7 +16,7 @@ import { doorColliders, doorTargetWith, leafKey, leafOffset, nearestDoor, stepDo
 import { groundShades, LIGHTING, LIGHTING_LABEL, milkyWay, starColours, starPositions, SURROUNDINGS, SURROUNDINGS_LABEL, type Lighting, type Surroundings } from "./environment";
 import { CROUCH, exitDistanceAt, GAIT, headBob, linkInReach, navWorld, spawnAstronaut, stepAstronaut, transfer, type Astronaut, type Gravity, type NavWorld, type Transfer } from "./navigation";
 import { atExit, drillResult, nearestLights, roomAt, SIM_LABEL, simState, sunAt, type SimMode } from "./simulation";
-import type { LsState, Reading, Status } from "../sim/lifeSupport";
+import type { LifeLimits, LsState, Reading, Status } from "../sim/lifeSupport";
 import { makeAstronaut, swing } from "./astronaut";
 import { craters, MOONS, ROCK_COUNT, rocks, SKY, terrainHeight } from "./terrain";
 import { colourTexture, earthData, moonData, setDetail as setSurface, withDetail } from "./materials";
@@ -64,6 +64,7 @@ type Props = {
   // M13: the open mission (null = none): status strip, event markers (fire, failed equipment, breach).
   mission?: { name: string; clock: string; phase: string; destination: string; health: number; markers: { kind: "fire" | "failure" | "breach" | "crew" | "leak"; floorId: string; x: number; y: number; label: string; health?: number }[]; fireZoneId: string | null; evacuated: boolean; failed: string[]; crew: number;
     // M15 (spatial missions): per-room conditions and ventilation links (door/hatch points, open or isolated).
+    limits?: LifeLimits; // M21: the mission's own status limits (absent = defaults)
     rooms?: { zoneId: string | null; floorId: string; name: string; values: NodeValues; status: "nominal" | "caution" | "unsafe"; isolated: boolean; kind?: "room" | "hall" | "airlock"; exitId?: string }[];
     links?: { floorId: string; x: number; y: number; kind: "door" | "stair" | "shaft" | "airlock"; open: boolean; ducted: boolean }[] } | null;
   // M16: the immersive layer's live input (mission or sandbox) and the commands it can send (V at a unit,
@@ -661,7 +662,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   // a small post at every door/hatch link (green: ducted and open, blue: open without fans, red: isolated).
   // Rebuilt only when a colour or link state changes (colours are quantised), so a running mission redraws rarely.
   const roomZones = useMemo(() => new Map(allZones(scenario).map((z) => [z.id, z.rect])), [scenario]);
-  const airKey = !mission?.rooms || (airMetric === "off" && !simLayers.vents) ? "" : JSON.stringify([airMetric, simLayers.vents, mission.rooms.map((r) => airMetric !== "off" && (r.zoneId || r.exitId) ? airColor(airMetric, r.values, r.status) + (r.isolated ? "i" : "") : ""), simLayers.vents && mission.links?.map((l) => `${l.open ? 1 : 0}${l.ducted ? 1 : 0}`)]);
+  const airKey = !mission?.rooms || (airMetric === "off" && !simLayers.vents) ? "" : JSON.stringify([airMetric, simLayers.vents, mission.rooms.map((r) => airMetric !== "off" && (r.zoneId || r.exitId) ? airColor(airMetric, r.values, r.status, mission.limits) + (r.isolated ? "i" : "") : ""), simLayers.vents && mission.links?.map((l) => `${l.open ? 1 : 0}${l.ducted ? 1 : 0}`)]);
   const airlockRects = useMemo(() => new Map(airlocks(scenario).map((a) => [a.exitId, a.rect])), [scenario]);
   const airObjs = useRef<THREE.Object3D[]>([]);
   useEffect(() => {
@@ -676,7 +677,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
       const rect = r.zoneId ? roomZones.get(r.zoneId) : r.exitId ? airlockRects.get(r.exitId) : null, g = groupOn(r.floorId); // M18: airlocks too
       if (!rect || !g) continue;
       const c = toScene(scenario.habitat, { x: rect.x + rect.width / 2, y: rect.y + rect.length / 2 }, VIEW3D.cellLift * 4);
-      const tint = new THREE.Mesh(new THREE.PlaneGeometry(rect.width * 0.96, rect.length * 0.96), new THREE.MeshBasicMaterial({ color: airColor(airMetric as AirMetric, r.values, r.status), transparent: true, opacity: r.isolated ? 0.25 : 0.4, depthWrite: false, toneMapped: false }));
+      const tint = new THREE.Mesh(new THREE.PlaneGeometry(rect.width * 0.96, rect.length * 0.96), new THREE.MeshBasicMaterial({ color: airColor(airMetric as AirMetric, r.values, r.status, mission!.limits), transparent: true, opacity: r.isolated ? 0.25 : 0.4, depthWrite: false, toneMapped: false }));
       tint.rotation.x = -Math.PI / 2; tint.position.set(c.x, c.y, c.z); tint.name = `air:${r.name}`;
       g.add(tint);
     }
@@ -1100,7 +1101,7 @@ export default function Habitat3DView({ visible, scenario, building, floorId, on
   const sel = allZones(scenario).find((z) => z.id === selectedId);
   // M16: in a room-level mission the helmet reads the room (or storey circulation) the astronaut stands in.
   const hereRoom = hud && mission?.rooms ? (mission.rooms.find((r) => hud.zoneId && r.zoneId === hud.zoneId) ?? mission.rooms.find((r) => !r.zoneId && r.floorId === hud.floorId)) : null;
-  const hereAir = hereRoom ? { name: hereRoom.name, v: hereRoom.values, st: nodeStatus(hereRoom.values) } : null;
+  const hereAir = hereRoom ? { name: hereRoom.name, v: hereRoom.values, st: nodeStatus(hereRoom.values, mission?.limits) } : null;
   const selFloor = selectedId ? fs.find((f) => f.id === floorOfZone(scenario, selectedId)) : undefined;
   const totalRooms = fs.reduce((n, f) => n + floorScenario(scenario, f.id).zones.length, 0);
   const summary = !multi ? models.get(fs[0].id)?.summary ?? "" : `3D view of a ${fs.length}-storey habitat (${fs.map((f) => `${f.name} at ${f.elevation} m`).join(", ")}) with ${totalRooms} rooms and ${scenario.building?.connections.length ?? 0} vertical connections. ${[...building.floors.values()].reduce((n, e) => n + e.routes.length, 0)} evacuation routes, ${building.unreachable.length} rooms without a route${building.disconnectedFloors.length ? `, ${building.disconnectedFloors.length} storeys without a stair or ladder to the exit` : ""}${findings ? `, ${findings.filter((f) => f.severity === "error").length} rule errors from the last audit` : ""}.`;

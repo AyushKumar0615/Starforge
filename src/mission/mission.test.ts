@@ -3,6 +3,7 @@ import { demoBuilding } from "../domain/sample";
 import { pressures, LS } from "../sim/lifeSupport";
 import { advanceMission, applyAction, createMission, habitatFor, MISSION, missionEnd, missionMarkers, opsStart, phaseAt, progress, reserves, scenarioTarget, timeline, type Mission, type MissionState, type ScenarioKind } from "./mission";
 import { duplicateMission, loadMissions, MISSION_KEY, missionProblems, saveMissions } from "./missionStore";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const H = 3600, D = 86400;
@@ -33,7 +34,7 @@ describe("mission timeline and lifecycle (M13)", () => {
     expect(end.health).toBe(100);
     expect(end.history.length).toBeGreaterThan(100);
   });
-  it("a 180-day Mars transit is skipped in jumps (nothing to simulate) and costs almost nothing", () => {
+  perfIt("a 180-day Mars transit is skipped in jumps (nothing to simulate) and costs almost nothing", () => {
     const m = make("none", { destination: "mars" });
     const t = performance.now();
     const s = run(m, m.state, opsStart(m) - 10);
@@ -218,7 +219,7 @@ describe("mission persistence (M13)", () => {
 });
 
 describe("benchmark (M13)", () => {
-  it("a 30-day lunar mission with a fire runs to completion", () => {
+  perfIt("a 30-day lunar mission with a fire runs to completion", () => {
     const m = make("fire", { days: 30 });
     const t = performance.now();
     let s = toOps(m, 6 * H + 60);

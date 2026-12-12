@@ -19,6 +19,7 @@ import { ColliderIndex, navWorld } from "./navigation";
 import { buildStoreys } from "./storeys";
 import { defaultWallSettings, type Collider } from "./structure";
 import { craters, MOONS, ROCK_COUNT, rocks } from "./terrain";
+import { best, perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const KINDS = Object.keys(DETAIL) as DetailKind[];
@@ -38,11 +39,8 @@ describe("procedural PBR materials (M17)", () => {
       for (let i = 0; i < data.length; i += 4) { const x = data[i] / 127.5 - 1, y = data[i + 1] / 127.5 - 1; expect(x * x + y * y).toBeLessThanOrEqual(1.02); }
     }
   });
-  it("texture generation fits the start-up budget and GPU memory budget (P3)", () => {
-    const t0 = performance.now();
-    for (const k of KINDS) detailData(k);
-    earthData(); moonData(); solarCellData(6, 10);
-    const ms = performance.now() - t0;
+  perfIt("texture generation fits the start-up budget and GPU memory budget (P3)", () => {
+    const ms = best(() => { for (const k of KINDS) detailData(k); earthData(); moonData(); solarCellData(6, 10); }, 3, false); // cold first run included in the minimum
     const bytes = KINDS.reduce((n, k) => n + DETAIL[k].size ** 2 * 4 * (4 / 3), 0) + (256 * 128 + 128 * 64 + 96 * 160) * 4 * (4 / 3);
     console.log(`M17 textures: ${ms.toFixed(0)} ms to generate all, ${(bytes / 1048576).toFixed(2)} MB with mipmaps`);
     expect(ms).toBeLessThan(600); // budget 150 ms in a browser; generous here for parallel test runs
@@ -381,7 +379,7 @@ describe("crew routing performance (M17.2)", () => {
     expect(worst).toBeLessThan(40); // budget 4 ms + at most one move; generous for parallel test load
     I.dispose();
   });
-  it("benchmark: 40 moves on the 3-deck demo, 200 rooms and 800 rooms (before M17.2: 2.6 / 326 / 1164 ms)", () => {
+  perfIt("benchmark: 40 moves on the 3-deck demo, 200 rooms and 800 rooms (before M17.2: 2.6 / 326 / 1164 ms)", () => {
     for (const [name, s, fid] of [["3-deck demo", demoBuilding(T), "ground"], ["200 rooms", big, "ground"], ["800 rooms", grid(800, 40), "ground"]] as const) {
       const w = name === "200 rooms" ? world : extendWorld(navWorld(s, buildStoreys(s, defaultWallSettings(s))), s, equipmentUnits(s)), f = w.floors.get(fid)!;
       const R = new Router([...f.colliders, ...(w.obstacles.get(fid) ?? [])], f.bounds), zs = floorScenario(s, fid).zones, st = { ...routeStats };
@@ -393,7 +391,7 @@ describe("crew routing performance (M17.2)", () => {
       }
       const g = R.coarse ?? R.fineGrid();
       console.log(`M17.2 bench ${name}: grid ${g.cell} m ${g.nx}×${g.nz}; 40 moves ${total.toFixed(1)} ms, worst move ${worst.toFixed(1)} ms; ${routeStats.searches - st.searches} searches, ${routeStats.cacheHits - st.cacheHits} cache hits, ${routeStats.expanded - st.expanded} nodes expanded; buffers ${((g.nx * g.nz * 12) / 1048576).toFixed(2)} MB once`);
-      expect(total).toBeLessThan(name === "800 rooms" ? 600 : 300); // generous under parallel load
+      expect(total).toBeLessThan(name === "800 rooms" ? 600 : 300);
     }
   }, 60000);
 });

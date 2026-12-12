@@ -3,6 +3,7 @@ import { auditBuilding } from "../domain/buildingAudit";
 import { demoBuilding, demoScenario } from "../domain/sample";
 import type { HabitatScenario, HabitatZone, ZoneType } from "../domain/types";
 import { AuditClient, BACKGROUND_ROOMS, handleAuditRequest, needsBackground, type AuditReply, type AuditRequest, type AuditWorkerLike } from "./auditClient";
+import { perfIt } from "../testing/perf";
 
 const T = "2026-01-01T00:00:00.000Z";
 const now = new Date(T);
@@ -62,7 +63,7 @@ describe("background audit (M11)", () => {
     const silent = await new AuditClient(() => new FakeWorker("silent"), 50).run(tower(2), now);
     expect(silent).toMatchObject({ kind: "done", viaWorker: false, fallbackReason: "background audit timed out" });
   }, 60_000);
-  it("benchmark: main-thread time of a 10 × 200 audit vs the worker path (main thread only posts and receives)", async () => {
+  perfIt("benchmark: main-thread time of a 10 × 200 audit vs the worker path (main thread only posts and receives)", async () => {
     const s = tower(10);
     let t = performance.now();
     auditBuilding(s, undefined, now);

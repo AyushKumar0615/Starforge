@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HabitatScenario } from "../domain/types";
-import { advance, habitatOf, hourOf, hoursToUnsafe, initialState, overall, ratesPerHour, readings, type Environment, type LsState, type SystemKey } from "./lifeSupport";
+import { advance, habitatOf, hourOf, hoursToUnsafe, initialState, overall, ratesPerHour, readings, type Environment, type LifeLimits, type LsState, type SystemKey } from "./lifeSupport";
 
 // LIFE-SUPPORT RUNNER (M12): owns the simulation state for the App, ticks it while running, keeps a short
 // history for the dashboard's trend lines, and exposes the crew's controls. One instance is shared by the
@@ -11,8 +11,9 @@ export const TICK_MS = 250;
 export const HISTORY = 240;
 export type Sample = { t: number; o2: number; co2: number; pressure: number; temp: number; battery: number; water: number };
 
-export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour: number) {
-  const h = useMemo(() => habitatOf(scenario), [scenario.crewSize, scenario.habitat, scenario.building]); // eslint-disable-line react-hooks/exhaustive-deps
+export function useLifeSupport(scenario: HabitatScenario, env: Environment, hour: number, limits?: LifeLimits) {
+  // M21: the status limits come from the thresholds panel (absent = defaults); changing them does not restart the run.
+  const h = useMemo(() => ({ ...habitatOf(scenario), ...(limits ? { limits } : {}) }), [scenario.crewSize, scenario.habitat, scenario.building, limits]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${h.crew}|${h.volumeM3}|${h.floorAreaM2}|${h.hullAreaM2}`;
   const [state, setStateRaw] = useState<LsState>(() => initialState(h, hour));
   // The latest state lives in a ref too, so ticks and crew actions never race (no side effects in updaters).
