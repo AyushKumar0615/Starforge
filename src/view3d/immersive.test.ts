@@ -6,7 +6,7 @@ import type { HabitatScenario } from "../domain/types";
 import { advanceMission, applyAction, createMission, missionMarkers, opsStart, type Mission, type Ops, type ScenarioKind } from "../mission/mission";
 import { missionProblems } from "../mission/missionStore";
 import { buildNetwork } from "../sim/atmosphere";
-import { generationKW, habitatOf, initialState, LS, outsideTempC, step, SYSTEMS, type LsState } from "../sim/lifeSupport";
+import { generationKW, solarPeakKW, sunlightAt, habitatOf, initialState, LS, outsideTempC, step, SYSTEMS, type LsState } from "../sim/lifeSupport";
 import { makeAstronaut } from "./astronaut";
 import { toScene } from "./coords";
 import { placeFurniture } from "./furniture";
@@ -205,7 +205,7 @@ describe("Earth analog site (M16)", () => {
     expect(outsideTempC("earth", 12)).toBeGreaterThan(15);
     expect(outsideTempC("earth", 0)).toBeCloseTo(8, 6);
     const s = demoScenario(T), h = habitatOf(s), l = initialState(h, 12);
-    expect(generationKW(l, h, "earth")).toBeCloseTo(generationKW(l, h, "lunar") * LS.earthSolarFactor, 9);
+    expect(generationKW(l, h, "earth")).toBeCloseTo(solarPeakKW(h, "earth") * sunlightAt("earth", 12) * LS.earthSolarFactor, 9); // surface sizing changed the lunar array; Earth keeps the old rule
     let x = l; for (let i = 0; i < 8640; i++) x = step(x, h, "earth");
     expect(x.tempC).toBeGreaterThan(15); expect(x.tempC).toBeLessThan(30);
     const m = mk("none", {}, demoScenario(T), "earth"), done = advanceMission(m, m.state, 4 * 86400);
