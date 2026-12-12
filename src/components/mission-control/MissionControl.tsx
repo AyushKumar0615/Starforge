@@ -13,6 +13,7 @@ import { generationKW, isRunning, loadKW, SYSTEMS, type Environment, type Readin
 import type { LifeSupport } from "../../sim/useLifeSupport";
 import type { DrillOverlay } from "../EmergencyDrillPanel";
 import { ConsolePanel, fmt, OperatorLog, Scenarios, Trends } from "./ControlTools";
+import { MissionBrief } from "./MissionBrief";
 
 export const TWIN_MODES = ["Overview", "Life support", "Power", "Thermal", "Structural", "Environment", "Emergency"] as const;
 export type TwinMode = typeof TWIN_MODES[number];
@@ -84,10 +85,12 @@ type Props = {
   onSelectModule: (id: string) => void;
   /** Quick access: the other workspaces and the most recently saved layouts. */
   workflows?: { id: string; label: string; hint: string }[]; onWorkspace?: (id: string) => void;
+  /** Called with the readiness status whenever it or the assessed design changes (workflow indicator). */
+  onReadiness?: (status: string) => void;
   recent?: HabitatScenario[]; currentId?: string; onOpenLayout?: (layout: HabitatScenario) => void; onLibrary?: () => void;
 };
 export function MissionControl({ project, audit, auditing, readings, mission, rooms, sandbox, env, running, drill, coverage,
-  selectedId, outlook, outlookAt, onRun, onPlay, onNavigate, onFinding, onSelectModule, workflows = [], onWorkspace, recent = [], currentId, onOpenLayout, onLibrary }: Props) {
+  selectedId, outlook, outlookAt, onRun, onPlay, onNavigate, onFinding, onSelectModule, workflows = [], onWorkspace, onReadiness, recent = [], currentId, onOpenLayout, onLibrary }: Props) {
   const control = ASSUMPTIONS.control;
   const ls = mission ? mission.state.ls : sandbox.state, h = mission ? habitatFor(mission) : sandbox.habitat;
   const [margin, setMargin] = useState(control.reserveMarginDays);
@@ -129,6 +132,7 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
   const assessed = useMemo(() => readiness({ project, audit, readings, mission, additional: drillEvidence, failed: ls?.failed, simulationTime: ls ? seconds : undefined,
     crewHealthCritical: control.crewHealthCritical, crewHealthWarning: control.crewHealthWarning,
     fatigueWarning: control.fatigueWarning, reserveMarginDays: margin }), [project, audit, readings, mission, ls, seconds, margin, control, drillEvidence]);
+  useEffect(() => { onReadiness?.(assessed.status); }, [assessed.status, project]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = assessed.findings.find((f) => f.id === anomaly) ?? assessed.blockers[0] ?? assessed.warnings[0];
   const diagnosis = active ? diagnose(active) : null;
   const feed = telemetry(readings, receipt?.key === dataKey ? receipt.at : null, wall, running);
@@ -163,6 +167,7 @@ export function MissionControl({ project, audit, auditing, readings, mission, ro
       </>}
     </nav>}
     <div className="mc-left">
+      <MissionBrief project={project} env={env} onEdit={onWorkspace ? () => onWorkspace("designer") : undefined} />
       <ConsolePanel title="Mission status">
         <div className={`mc-readiness ${assessed.blockers.length ? "critical" : assessed.warnings.length ? "warning" : audit ? "nominal" : ""}`}>{assessed.status}</div>
         <dl className="mc-data">

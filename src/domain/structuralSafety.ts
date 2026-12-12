@@ -4,7 +4,15 @@ import { contains } from "./envelope";
 import { area, distance, round } from "./geometry";
 import { connectionGeometry, modulesOf, moduleScenario } from "./modules";
 import { storeyVolumes } from "./volume";
-import type { Finding, HabitatScenario, Point } from "./types";
+import type { Finding, HabitatScenario, HabitatZone, Point } from "./types";
+
+/**
+ * Estimated floor load of one room (kg/m²): its assigned equipment mass plus the prototype occupied-floor
+ * allowance over its footprint. The same value STR-10 compares with the room load limit.
+ */
+export function roomLoadKgM2(z: HabitatZone, a: Assumptions = ASSUMPTIONS) {
+  return ((z.equipmentKg ?? 0) + area(z.rect) * a.safety.occupiedLoadKgM2) / area(z.rect);
+}
 
 export function structuralSafety(s: HabitatScenario, a: Assumptions = ASSUMPTIONS) {
   const limits = a.safety;
@@ -19,7 +27,7 @@ export function structuralSafety(s: HabitatScenario, a: Assumptions = ASSUMPTION
         findings.push({ id: `${ruleId}:${m.id}:${floor.id}:${key}`, ruleId, severity, category: "structure", safetyCategory: "Structural Integrity",
           location: { ...at, point }, affectedZoneIds: zoneIds, title, message, recommendation, evidence });
       const zones = floorScenario(layout, floor.id).zones.filter((z) => contains(habitat, z.rect));
-      const loads = zones.map((z) => ({ z, kg: (z.equipmentKg ?? 0) + area(z.rect) * limits.occupiedLoadKgM2 }));
+      const loads = zones.map((z) => ({ z, density: roomLoadKgM2(z, a), kg: (z.equipmentKg ?? 0) + area(z.rect) * limits.occupiedLoadKgM2 }));
       const equipmentKg = zones.reduce((sum, z) => sum + (z.equipmentKg ?? 0), 0);
       const occupiedM2 = row.occupied / habitat.clearHeight;
       const massKg = equipmentKg + occupiedM2 * limits.occupiedLoadKgM2;
@@ -27,8 +35,7 @@ export function structuralSafety(s: HabitatScenario, a: Assumptions = ASSUMPTION
       if (loadKgM2 > limits.floorLoadLimitKgM2) add("STR-09", "error", "Floor loading exceeds the prototype limit",
         "The estimated average mass per floor area exceeds the configured screening limit.", "Reduce equipment mass or distribute it across floors.",
         { loadKgM2: round(loadKgM2), limitKgM2: limits.floorLoadLimitKgM2, equipmentKg, occupiedM2: round(occupiedM2) });
-      for (const { z, kg } of loads) {
-        const density = kg / area(z.rect);
+      for (const { z, density } of loads) {
         if (density > limits.roomLoadLimitKgM2) add("STR-10", "warning", `${z.name} concentrates floor loading`,
           "The assigned mass is concentrated within this room footprint.", "Spread equipment over a larger footprint or review local support.",
           { loadKgM2: round(density), limitKgM2: limits.roomLoadLimitKgM2, equipmentKg: z.equipmentKg ?? 0 }, [z.id]);

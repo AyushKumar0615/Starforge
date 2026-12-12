@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -10,6 +11,8 @@ const version = commit ? `${pkg.version}+${commit}` : pkg.version;
 export default defineConfig({
   plugins: [react()],
   define: { __APP_VERSION__: JSON.stringify(version) },
+  // Tests read the stylesheet layers as text (src/ui/designSystem.test.tsx); Vitest stubs other CSS.
+  test: { css: { include: [/src\/styles(\.css|\/)/] } },
   // M23: wall-clock benchmarks are skipped in the default run (see src/testing/bench.ts); `npm run test:bench`
   // runs them through vitest.bench.config.ts.
 });

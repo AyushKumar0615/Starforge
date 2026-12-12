@@ -1,27 +1,10 @@
 import { ASSUMPTIONS } from "../domain/assumptions";
-import type { AuditResult, Finding } from "../domain/types";
+import type { AuditResult, Finding, HabitatScenario } from "../domain/types";
+import { FindingExplanation } from "./findings/FindingExplanation";
 
 import { useEffect, useState, type ReactNode } from "react";
-import type { Category } from "../domain/types";
 
-type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; layoutId?: string; zoneName?: (id: string) => string };
-
-// P2: why each kind of problem matters (plain-language context for the rule's own message and evidence).
-export const WHY: Record<Category, string> = {
-  geometry: "Rooms that overlap or leave the hull cannot be built as drawn, and every other check assumes rooms are where the plan puts them.",
-  space: "Floor area and volume per crew member drive long-duration habitability: crowding, privacy, and room for the mission's supplies.",
-  adjacency: "Some rooms should not share a wall: a galley next to hygiene or medical raises contamination and hygiene risks.",
-  noise: "Exercise machines are loud and vibrate; next to sleep, work or medical rooms they disturb rest and focused work.",
-  egress: "In a fire, toxic release or depressurisation every crew member must reach an exit quickly. Blocked, narrow or missing routes slow or prevent evacuation.",
-  structure: "Storeys, stairs and shafts that do not line up cannot be built, and they can break the escape path between decks.",
-};
-// Where to act on a finding in the app.
-const NEXT: Partial<Record<Category, string>> = {
-  geometry: "Optimize tab → Safety repairs proposes a specific move for this, with a before/after check.",
-  egress: "Optimize tab → Safety repairs proposes a move; in the 3D view, ⚠ Emergency drill shows the crew walking the routes.",
-  noise: "Optimize tab suggests a swap or move that adds separation, with measured before/after values.",
-  adjacency: "Optimize tab suggests a swap or move that separates the pair, with measured before/after values.",
-};
+type Props = { hidden?: boolean; routes: ReactNode; volume?: ReactNode; result: AuditResult | null; stale: boolean; onRun: () => void; onFinding: (f: Finding) => void; activeFindingId: string | null; project?: HabitatScenario; layoutId?: string };
 
 type Snapshot = { at: string; result: AuditResult };
 
@@ -41,7 +24,7 @@ export function compareAudits(before: AuditResult, after: AuditResult) {
 export const STATUS_TEXT = { safe: "SAFE", caution: "CAUTION", unsafe: "UNSAFE" } as const;
 const ICON = { error: "✕", warning: "!", info: "i" };
 
-export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onFinding, activeFindingId, layoutId, zoneName }: Props) {
+export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onFinding, activeFindingId, project, layoutId }: Props) {
   // The first audit of a layout becomes the baseline automatically; "Set as baseline" moves it.
   const [base, setBase] = useState<Snapshot | null>(null);
   useEffect(() => setBase(null), [layoutId]);
@@ -96,14 +79,7 @@ export function ResultsPanel({ hidden, routes, volume, result, stale, onRun, onF
                     <p>{f.message}</p>
                     <p className="rec">→ {f.recommendation}</p>
                   </button>
-                  {activeFindingId === f.id && (
-                    <div className="finding-why">
-                      <p><b>Why it matters:</b> {WHY[f.category]}</p>
-                      {f.affectedZoneIds.length > 0 && zoneName && <p><b>Rooms:</b> {f.affectedZoneIds.map(zoneName).join(", ")}</p>}
-                      {f.evidence && Object.keys(f.evidence).length > 0 && <dl className="evidence">{Object.entries(f.evidence).map(([k, v]) => <div key={k}><dt>{k.replace(/([A-Z])/g, " $1").toLowerCase()}</dt><dd className="mono">{String(v)}</dd></div>)}</dl>}
-                      {NEXT[f.category] && <p className="hint">{NEXT[f.category]}</p>}
-                    </div>
-                  )}
+                  {project && <FindingExplanation f={f} project={project} />}
                 </li>
               ))}
             </ul>

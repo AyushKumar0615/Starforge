@@ -47,11 +47,11 @@ describe("App shell (server-rendered)", () => {
 });
 
 describe("Life support tab (M12, server-rendered)", () => {
-  it("the life-support dashboard (Safety & Simulation workspace) is mounted and hidden until chosen", async () => {
+  it("the life-support dashboard (Life Support workspace) is mounted and hidden until chosen", async () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/aria-label="Safety &amp; Simulation"[^>]*>Safety</);
+    expect(html).toMatch(/<span class="nav-label">Life Support<\/span>/);
     expect(html).toMatch(/<section[^>]*ls-panel[^>]*hidden=""[^>]*aria-label="Life support"/);
   });
   it("the dashboard shows the model's readings, thresholds, systems and the not-certified note", async () => {
@@ -182,7 +182,7 @@ describe("Design Intelligence (server-rendered)", () => {
     (globalThis as unknown as { localStorage: unknown }).localStorage = memoryStorage();
     const { App } = await import("./App");
     const html = renderToString(createElement(App));
-    expect(html).toMatch(/<button aria-label="Design Intelligence" title="Design Intelligence: Generate and compare candidate designs">Intelligence</);
+    expect(html).toMatch(/<button class="nav-item" title="Design Intelligence — [^"]+">[\s\S]*?<span class="nav-label">Design Intelligence<\/span>/);
     expect(html).toMatch(/<li class="now"><b>1<\/b>Define mission<\/li>/); // three-stage workflow
     expect(html).toMatch(/<aside class="panel right di" hidden=""[^>]*aria-label="Design Intelligence"/);
     expect(html).toMatch(/Generate candidate designs/);
@@ -197,21 +197,41 @@ describe("UI simplification: workspaces and progressive disclosure (server-rende
     return renderToString(createElement(App));
   };
 
-  it("one navigation lists the five workspaces in order and marks the active one", async () => {
+  it("the sidebar groups the nine workspaces under Mission and Engineering and marks the active one", async () => {
     const html = await render();
-    const nav = html.match(/<nav class="ws-nav" aria-label="Workspaces">([\s\S]*?)<\/nav>/)?.[1] ?? "";
-    const labels = [...nav.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
-    expect(labels).toEqual(["Mission Control", "Habitat Designer", "Design Intelligence", "Digital Twin", "Safety &amp; Simulation"]);
-    // Before the mount effect switches to Mission Control, the server render shows the designer.
+    const nav = html.match(/<nav class="sidebar" aria-label="Workspaces" id="sidebar">([\s\S]*?)<\/nav>/)?.[1] ?? "";
+    const group = (g: string) => [...(nav.match(new RegExp(`id="nav-${g}">${g}</div>([\\s\\S]*?)(?:</div><div class="nav-|$)`))?.[1] ?? "").matchAll(/<span class="nav-label">([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(group("Mission")).toEqual(["Mission Overview", "Habitat Designer", "Design Intelligence", "Mission Reports"]);
+    expect(group("Engineering")).toEqual(["Digital Twin", "Safety &amp; Structural", "Emergency Simulation", "Life Support", "Mission Simulation"]);
+    // Before the mount effect switches to Mission Overview, the server render shows the designer.
     expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(nav).toMatch(/aria-current="page" aria-label="Habitat Designer"/);
+    expect(nav).toMatch(/aria-current="page"[^>]*>[\s\S]*?<span class="nav-label">Habitat Designer/);
     expect(html).toMatch(/data-workspace="designer"/);
+    expect(html).not.toMatch(/class="ws-nav"/); // the old top-bar navigation is gone
+  });
+
+  it("the workflow indicator lists nine stages derived from state and none is locked", async () => {
+    const html = await render();
+    const wf = html.match(/<nav class="workflow" aria-label="Design workflow">([\s\S]*?)<\/nav>/)?.[1] ?? "";
+    const labels = [...wf.matchAll(/<span class="wf-label">([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(labels).toEqual(["Define mission", "Configure habitat", "Design layout", "Evaluate constraints", "Generate alternatives", "Compare designs", "Run simulations", "Review readiness", "Save &amp; export"]);
+    expect(wf).not.toMatch(/disabled/);
+    // Demo design before anything ran: mission, habitat and layout are done; the audit is next.
+    expect(wf).toMatch(/aria-current="step" aria-label="Stage 4, Evaluate constraints: not started\. The audit has not been run"/);
+    expect(wf).toMatch(/Stage 9, Save &amp; export: needs attention\. Not saved/);
+  });
+
+  it("the top bar offers search and commands with the ⌘K shortcut; the palette is closed", async () => {
+    const html = await render();
+    expect(html).toMatch(/<button class="palette-btn-open" aria-keyshortcuts="Meta\+K Control\+K"/);
+    expect(html).toMatch(/<dialog class="dialog palette" aria-label="Search and commands">/);
+    expect(html).not.toMatch(/role="option"/); // nothing is computed until the palette opens
   });
 
   it("the designer shows only its own sub-tabs; safety and simulation tabs are not mixed in", async () => {
     const html = await render();
     const bar = html.match(/<div class="tabs" role="tablist" aria-label="Designer panels">([\s\S]*?)<\/div>/)?.[1] ?? "";
-    expect([...bar.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Properties", "Validation", "Optimize"]);
+    expect([...bar.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Properties", "Validation", "Optimize", "Site"]);
     expect(bar).not.toMatch(/Life support|Mission ops|>Safety</);
     expect(html.match(/role="tablist"/g)?.length).toBeGreaterThanOrEqual(1);
   });
