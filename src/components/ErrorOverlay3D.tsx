@@ -34,28 +34,50 @@ export function useLiveErrors(project: HabitatScenario, assumptions: Assumptions
   return override ? { problems: [], findings: override.filter((f) => f.severity === "error") } : live;
 }
 
-export function ErrorOverlay3D({ errors, onFinding }: { errors: LiveErrors; onFinding: (f: Finding) => void }) {
-  const [open, setOpen] = useState(false);
+export function ErrorOverlay3D({ errors, onOpen }: { errors: LiveErrors; onOpen: () => void }) {
   const count = errors.problems.length + errors.findings.length;
-  useEffect(() => { if (!count) setOpen(false); }, [count]);
   if (!count) return null;
   const label = errors.problems.length ? "Invalid layout" : count === 1 ? errors.findings[0].title : `${count} errors`;
   return (
     <div className="error-overlay-3d" data-testid="error-overlay-3d">
       <div className="error-overlay-anchor">
-        <button className="error-overlay-label" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Show what is wrong">
-          ⚠ {label}
-        </button>
-        {open && (
-          <ul className="error-overlay-list" role="list">
-            {errors.problems.slice(0, 6).map((p, i) => <li key={`p${i}`}>{p}</li>)}
-            {errors.findings.slice(0, 6).map((f) => (
-              <li key={f.id}><button className="linklike" onClick={() => { setOpen(false); onFinding(f); }}>{f.title}</button></li>
-            ))}
-            {count > Math.min(errors.problems.length, 6) + Math.min(errors.findings.length, 6) && <li className="muted">…and more in Audit</li>}
-          </ul>
-        )}
+        <button className="error-overlay-label" onClick={onOpen} title="Show the errors and fixes in the right panel">⚠ {label}</button>
       </div>
     </div>
+  );
+}
+
+/** The live errors in the right sidebar, each with Fix (a verified automatic change) or Show (jump + tip). */
+export function LiveErrorsPanel({ errors, onFix, onShow }: { errors: LiveErrors; onFix: (f: Finding) => boolean; onShow: (f: Finding) => void }) {
+  const [manual, setManual] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const count = errors.problems.length + errors.findings.length;
+  if (!count) return null;
+  const fix = (f: Finding) => {
+    setBusy(f.id);
+    // Let the button show "Fixing…" before the (synchronous) search for a fix runs.
+    setTimeout(() => {
+      const ok = onFix(f);
+      setBusy(null);
+      if (!ok) { setManual((m) => new Set(m).add(f.id)); onShow(f); }
+    }, 0);
+  };
+  return (
+    <section className="live-errors" id="live-errors" aria-label="Errors to fix">
+      <h3>⚠ {count} error{count === 1 ? "" : "s"} to fix</h3>
+      <ul>
+        {errors.problems.map((p, i) => <li key={`p${i}`} className="live-error"><span className="live-error-title">{p}</span></li>)}
+        {errors.findings.map((f) => (
+          <li key={f.id} className="live-error">
+            <button className="linklike live-error-title" onClick={() => onShow(f)} title="Show it in the layout">{f.title}</button>
+            <span className="live-error-tip" title={f.recommendation}>{manual.has(f.id) ? "Fix by hand: " : ""}{f.recommendation}</span>
+            <span className="live-error-actions">
+              {!manual.has(f.id) && <button className="btn small primary" disabled={busy !== null} onClick={() => fix(f)}>{busy === f.id ? "Fixing…" : "Fix"}</button>}
+              <button className="btn small" onClick={() => onShow(f)}>Show</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

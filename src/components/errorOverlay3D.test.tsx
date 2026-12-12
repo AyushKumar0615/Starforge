@@ -5,7 +5,7 @@ import type { Finding } from "../domain/types";
 import { ErrorOverlay3D } from "./ErrorOverlay3D";
 
 const f = (id: string, title: string): Finding => ({ id, ruleId: "GEO-02", severity: "error", category: "geometry", title, message: "", affectedZoneIds: [], recommendation: "" });
-const html = (problems: string[], findings: Finding[]) => renderToString(createElement(ErrorOverlay3D, { errors: { problems, findings }, onFinding: () => {} }));
+const html = (problems: string[], findings: Finding[]) => renderToString(createElement(ErrorOverlay3D, { errors: { problems, findings }, onOpen: () => {} }));
 
 describe("Red error layer on the 3D view", () => {
   it("is absent when the layout has no errors", () => {
