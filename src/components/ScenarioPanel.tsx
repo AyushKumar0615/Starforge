@@ -10,6 +10,7 @@ import { ZONE_META } from "../zoneMeta";
 import { HullPicker } from "./HullPicker";
 import { isRound } from "../domain/hull";
 import { NumberField } from "./NumberField";
+import { TextField } from "./TextField";
 
 type Props = {
   reservedOpenings?: Exit[];
@@ -112,7 +113,7 @@ export function ScenarioPanel({ scenario: s, onChange, onAddZone, canAdd, select
         <h2>Selected zone</h2>
         {!zone ? <p className="empty">Click a zone on the canvas to edit it. Drag to move, drag the corner handle to resize. Keyboard: Tab to a zone, arrows move, Shift+arrows resize, Delete removes.</p> : (
           <div className="inspector">
-            <label className="field"><span className="field-label">Name</span><input value={zone.name} maxLength={LIMITS.textLength} onChange={(e) => updateZone({ name: e.target.value })} /></label>
+            <TextField key={zone.id} label="Name" value={zone.name} maxLength={LIMITS.textLength} required onCommit={(name) => updateZone({ name })} />
             <label className="field"><span className="field-label">Type</span>
               <select value={zone.type} onChange={(e) => updateZone({ type: e.target.value as ZoneType })}>
                 {ZONE_TYPES.map((t) => <option key={t} value={t}>{ZONE_META[t].label}</option>)}
